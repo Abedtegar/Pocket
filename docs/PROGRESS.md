@@ -25,14 +25,14 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 ### Milestone (plan.md bagian 11)
 | # | Status |
 |---|---|
-| M0 Setup Orange Pi, SSH, Tailscale, venv, Mosquitto | **Sebagian**: SSH, venv, Mosquitto, hostname `guardian`, linger user `teen` selesai. Sisa: Tailscale (belum terpasang), `.env` (semua nilai masih **kosong**: Telegram + password web) |
+| M0 Setup Orange Pi, SSH, Tailscale, venv, Mosquitto | **Sebagian**: SSH, venv, Mosquitto, hostname `guardian`, linger user `teen`, **Tailscale** (28-11: `guardian.tail872fdf.ts.net` / 100.93.117.74, operator `teen`, **Funnel** `tailscale funnel --bg 8000` → https://guardian.tail872fdf.ts.net **publik di internet**, HP tidak perlu Tailscale) selesai. `.env`: password web (bcrypt) + `SESSION_SECRET` terisi; terverifikasi lewat jalur publik: API/stream/snapshot 401, WS 403, password salah 401. Sisa: `.env` Telegram (semua nilai masih **kosong**: Telegram + password web) |
 | M1 Firmware kamera MJPEG | **Selesai** (15–28 fps QVGA) |
 | M2 Firmware MAX30102 + MQTT + LWT + tuning | **Sebagian**: hr/status/online/camera/state jalan. Sisa: uji `camera/set` (+ error), LWT saat daya dicabut |
 | M3 Jaringan | Diganti: Wi-Fi modem + mDNS (bagian 2) |
 | M4 Ingest + LED + simulator | Kode jadi. INA219: rumus R100 terverifikasi, tampilan pakai moving average; **28-11 terbaca 0.00 V** (VIN lepas?) dan arus beban Pi belum lewat shunt (K11). Sisa: uji LED, panic, GPS fix di luar, V/A vs multimeter |
 | M5 Preprocess + YOLOv5n + benchmark | Kode jadi; perlu `yolov5n.onnx` COCO + `bench_detector.py` |
 | M6 Event engine + Telegram + speaker + LED | Kode jadi. **Speaker selesai** (Bluetooth HW-BT, lihat bagian 5). Sisa: `.env` Telegram, uji tiap event, outbox, shutdown dengan nilai palsu |
-| M7 Web + PWA | Kode jadi; uji via Tailscale HTTPS |
+| M7 Web + PWA | **Sebagian (28-11)**: dibuka dari HP lewat Funnel (data seluler) + login, **PWA ter-install** di HP. Sisa: cek semua halaman 8.2, alarm < 2 dtk |
 | M7b Rekam dataset | Kode jadi (tervalidasi di smoke test laptop) |
 | M8 Model terlatih | **Tahap 1** (data publik) selesai; sisa data primer kacamata + fine-tune + metrik test set primer |
 | M9 Integrasi + systemd + uji lapangan | **Sebagian**: service systemd enabled & jalan (28-11-2026). Sisa: uji reboot, uji 1 jam tanpa crash, ukur daya/durasi baterai, suhu |
@@ -45,6 +45,7 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 |---|---|---|---|
 | Jaringan lokal | Orange Pi jadi AP `guardian-ap`, subnet `192.168.50.0/24`, IP statis | **Wi-Fi bawaan modem USB 4G** (SSID `SAFE`). Orange Pi, kacamata, dan HP semua jadi klien modem. IP dari DHCP modem | Modem sudah memancarkan Wi-Fi; `wlan0` Orange Pi bebas |
 | Penemuan alamat | IP statis | **mDNS**: Orange Pi = `guardian.local`, kacamata = `guardian-glasses.local` | IP DHCP berubah-ubah |
+| Akses web | Tailscale (perangkat di tailnet) | **Tailscale Funnel = publik**, dilindungi password web (cookie 30 hari). Matikan: `tailscale funnel --https=443 off` | HP pemakai/keluarga tidak perlu app Tailscale |
 | Mosquitto | listener `127.0.0.1` + `192.168.50.1` | `listener 1883 0.0.0.0` (`sbc/deploy/mosquitto-guardian.conf`) | IP Orange Pi tidak tetap. Konsekuensi: broker tanpa password terbuka di Wi-Fi modem dan Tailscale |
 | Pin baterai kacamata | A0 / GPIO1 | **GPIO4 (D3)**, divider 2×100k | Mengikuti wiring lama |
 | Bagian 3 plan.md (`nmcli hotspot`) | Dipakai | **Tidak dipakai**; plan.md belum diperbarui | – |
@@ -96,12 +97,19 @@ Berkas yang **tidak ada di git** dan harus dibuat manual:
 
 ### 4.0 Prioritas per 28-11-2026
 1. Commit perubahan yang menumpuk (power, speaker, Bluetooth, WIRING.md, dll.).
-2. Isi `sbc/.env` (Telegram + `WEB_PASSWORD_HASH` + `SESSION_SECRET`) lalu `sudo systemctl restart guardian`.
-3. Pasang Tailscale (`tailscale serve --bg 8000`) → akses jarak jauh + PWA HTTPS.
+2. Isi Telegram di `sbc/.env` (password web + secret sudah) lalu `sudo systemctl restart guardian`.
+3. ~~Tailscale + Funnel + password web + PWA di HP~~ selesai (28-11).
 4. Nyalakan kacamata dan pastikan `guardian-glasses.local` resolve (28-11 gagal: "Temporary failure in name resolution").
 5. Perbaiki wiring INA219 (0.00 V) dan putuskan K11; ukur V/A dengan multimeter.
 6. Uji tiap event M6 (web: Pengaturan → Simulasikan event) + LED + panic + GPS di luar ruangan.
-7. M9: reboot test, uji 1 jam, ukur daya & suhu.
+7. M9: **reboot test** (lihat 4.0a), uji 1 jam, ukur daya & suhu.
+
+### 4.0a Autostart saat boot (dicek 28-11-2026, **belum diuji dengan reboot sungguhan**)
+Rantai yang semuanya `enabled`: Wi-Fi `SAFE` (NetworkManager, autoconnect) → `mosquitto` → `bluetooth` (AutoEnable default)
+→ `tailscaled` (Funnel tersimpan, otomatis aktif) → `user@1000` (linger `teen`) → `pulseaudio.socket` →
+`guardian.service` (`Restart=always`). Guardian sendiri menyambung HW-BT (bt_audio) dan set sink default.
+Cek setelah reboot: `systemctl is-active guardian tailscaled mosquitto`, `journalctl -u guardian -b | grep -E "Bluetooth siap|berjalan"`,
+buka https://guardian.tail872fdf.ts.net dari HP. Jangan jalankan `python -m guardian` manual (lihat bagian 5).
 
 ### 4.1 Verifikasi kamera tanpa Orange Pi (laptop, bisa kapan saja)
 Laptop tersambung ke Wi-Fi `SAFE`, buka `http://guardian-glasses.local:81/stream`, atau IP dari baris serial
@@ -165,6 +173,7 @@ Setelah stabil: `sudo systemctl enable --now guardian`.
 - 28-11-2026: rumus kalibrasi INA219 terverifikasi untuk shunt R100 (cal=4194, shunt 1.14 mV = 11.4 mA cocok dengan register). V/A/W yang ditampilkan (log, web, DB) kini moving average `power.avg_window_s` (default 10 s); bacaan sesaat ada di `voltage_raw`/`current_raw`. Arus beban Orange Pi belum lewat shunt (masih trial).
 - 28-11-2026: speaker USB C-Media terdeteksi sebagai `card 3: Device` (config pakai nama `CARD=Device`, aman bila nomor berubah). **Port hub 1.3 gagal enumerasi** (dmesg error -32); pakai port lain. Volume kini disetel guardian lewat `amixer -M` sebelum tiap pemutaran (`speaker.volume_pct`, default 100, bisa diubah di web; `mixer_control` otomatis → `Speaker`). Uji speaker: tombol web menunggu hasil aplay dan melaporkan error/volume, atau `tools/check_speaker.py` tanpa guardian. Terverifikasi di perangkat: volume 29% → 100%, test.wav terputar.
 - 28-11-2026: soundcard USB bermasalah (wired tidak bunyi) → audio pindah ke **amplifier Bluetooth HW-BT** `2A:6B:A7:97:68:20` (paired+trusted, profil A2DP). `speaker.device: pulse`; sink default PulseAudio = `bluez_sink.2A_6B_A7_97_68_20.a2dp_sink`; volume lewat kontrol `Master` (amixer default → pulse). HW-BT hanya menerima 1 koneksi: putuskan dulu dari laptop/HP lain. Linger `teen` aktif. `guardian/outputs/bt_audio.py` (`speaker.bluetooth.mac`): cek tiap 15 s, sambung ulang bila putus, dan paksa sink default = sink BT (tanpa ini PulseAudio pindah diam-diam ke codec bawaan, terbukti saat uji). Uji speaker (web/`check_speaker.py`) menyambung ulang dulu dan GAGAL bila BT tidak siap. Teruji: putus → tersambung lagi ±16 s di guardian, ±6 s lewat uji speaker. Unit systemd kini butuh `XDG_RUNTIME_DIR=/run/user/<uid>` + `After=user@<uid>.service` (template + setup_arch.sh sudah; unit terpasang ulang 28-11-2026, service enabled dan log "speaker Bluetooth siap").
+- **Jangan jalankan `python -m guardian` manual saat service aktif**: dua proses berebut client ID MQTT (saling tendang, "Unspecified error"), GPIO panic (busy) dan port 8000. Hentikan dulu: `sudo systemctl stop guardian`. Log service: `journalctl -u guardian -f`.
 - Jika `WEB_PASSWORD_HASH` kosong, web **tanpa login**. Isi sebelum dipakai di lapangan.
 - `hw_gpio.py` mendukung libgpiod Python v2 (`pip install gpiod`) dan v1 (`python3-libgpiod`). Kode hardware
   (gpiod, INA219, GPS UART, aplay) belum pernah dijalankan di perangkat asli, jadi bug di sana paling mungkin muncul.
