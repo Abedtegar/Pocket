@@ -1,5 +1,5 @@
 /* Service worker: cache aset statis saja. Data (/api, /ws, /snapshots) selalu live. */
-const CACHE = "guardian-v1";
+const CACHE = "guardian-v4";
 const ASSETS = ["/", "/index.html", "/app.js", "/style.css", "/manifest.webmanifest",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 

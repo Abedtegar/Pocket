@@ -49,8 +49,16 @@ $("#logout").addEventListener("click", async () => { await api("/api/logout", { 
 
 // ---------------- Tab ----------------
 $$("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+let diagTimer = null;
+async function loadDiag() {
+  try { $("#diag").textContent = JSON.stringify(await api("/api/debug/sensors"), null, 2); }
+  catch (e) { $("#diag").textContent = "gagal: " + e.message; }
+}
+
 function showTab(name) {
   currentTab = name;
+  clearInterval(diagTimer);
+  if (name === "settings") { loadDiag(); diagTimer = setInterval(loadDiag, 1000); }
   $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${name}`));
   // stream hanya dibuka di tab yang terlihat (hemat CPU SBC)
@@ -108,8 +116,11 @@ function renderStatus(s) {
   const p = s.power;
   $("#s-pct").textContent = p.pct ?? "–";
   $("#s-pct").style.color = p.level === "critical" ? "var(--bad)" : p.level === "low" ? "var(--warn)" : "";
-  $("#s-power").textContent = p.voltage == null ? (p.enabled ? "membaca…" : "INA219 nonaktif")
-    : `${p.voltage.toFixed(2)} V · ${p.current_a.toFixed(2)} A · ${p.power_w.toFixed(1)} W` +
+  const f = (x, n) => (x == null ? "?" : x.toFixed(n));
+  $("#s-power").textContent = p.level === "invalid"
+    ? `bacaan tidak valid (${f(p.voltage, 2)} V) · cek wiring INA219, lihat Pengaturan → Diagnostik`
+    : p.voltage == null ? (p.enabled ? "membaca…" : "INA219 nonaktif")
+    : `${f(p.voltage, 2)} V · ${f(p.current_a, 2)} A · ${f(p.power_w, 1)} W` +
       (p.remaining_h != null ? ` · sisa ±${p.remaining_h} jam` : "") + (p.fake ? " · NILAI PALSU" : "");
   const v = s.vision;
   $("#s-vfps").textContent = v.paused ? "jeda" : v.fps;
@@ -441,7 +452,16 @@ async function test(path, body) {
   try { const r = await api(path, { method: "POST", body: body || {} }); $("#test-msg").textContent = "OK " + (r && r.type ? r.type : ""); }
   catch (e) { $("#test-msg").textContent = "Gagal: " + e.message; }
 }
-$("#test-speaker").addEventListener("click", () => test("/api/test/speaker", { sound: $("#test-sound").value }));
+$("#test-speaker").addEventListener("click", async () => {
+  const msg = $("#test-msg");
+  msg.textContent = "Memutar suara uji…";
+  try {
+    const r = await api("/api/test/speaker", { method: "POST", body: { sound: $("#test-sound").value } });
+    const v = r.volume || {};
+    const vol = v.volume_pct != null ? ` · volume ${v.volume_pct}% (${v.control})` : (v.error ? ` · volume gagal: ${v.error}` : "");
+    msg.textContent = `Speaker OK: ${r.sound} diputar ${r.duration_s} s di ${r.card || r.device}${vol}. Pastikan suaranya terdengar.`;
+  } catch (e) { msg.textContent = "Speaker gagal: " + e.message; }
+});
 $("#test-telegram").addEventListener("click", () => test("/api/test/telegram"));
 $("#test-led").addEventListener("click", () => test("/api/test/led"));
 $("#test-event-btn").addEventListener("click", () => test("/api/test/event", { type: $("#test-event").value }));
@@ -456,8 +476,19 @@ function start() {
 }
 (async () => {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-  try {
-    const a = await api("/api/auth");
-    if (a.auth_required && !a.logged_in) showLogin(); else start();
-  } catch (e) { showLogin(); }
+  // Server mati / belum jalan: jangan tampilkan form login (menyesatkan), tampilkan status dan coba lagi.
+  for (;;) {
+    try {
+      const a = await api("/api/auth");
+      $("#login").classList.add("hidden");
+      $("#login-err").textContent = "";
+      if (a.auth_required && !a.logged_in) showLogin(); else start();
+      return;
+    } catch (e) {
+      if (String(e.message).includes("login diperlukan")) return;
+      $("#login").classList.remove("hidden");
+      $("#login-err").textContent = "Server pocket device tidak bisa dihubungi (guardian belum jalan?). Mencoba lagi...";
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
 })();

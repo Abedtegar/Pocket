@@ -1,6 +1,6 @@
 # Progres pengerjaan Guardian
 
-Terakhir diperbarui: 27-11-2026. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
+Terakhir diperbarui: 28-11-2026. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
 dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, aturan kerja di `../CLAUDE.md`.
 
 ---
@@ -9,9 +9,9 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 
 | Bagian | Status | Teruji di mana |
 |---|---|---|
-| `sbc/` program pocket device (M4–M7b) | Kode lengkap | Orange Pi (Arch Linux ARM): 16 unit test lulus. `python -m guardian` dengan kacamata asli **belum dicoba** |
+| `sbc/` program pocket device (M4–M7b) | Kode lengkap | Orange Pi (Arch Linux ARM): 31 unit test lulus. **28-11-2026: berjalan sebagai service systemd** (`guardian.service` enabled). Speaker Bluetooth terverifikasi; INA219 kalibrasi terverifikasi (wiring belum final); uji event satu per satu **belum** |
 | `kamera esp32s3/` firmware kacamata (M1–M2) | Kode lengkap, fw 2.0.0 | **Terverifikasi 27-11-2026**: stream MJPEG tampil di browser, MQTT `online`/`hr`/`status`/`camera/state` diterima di Orange Pi |
-| Model senjata (M8) | **Tahap 1 disiapkan**: `model/train.ipynb` (Colab) + `model/README.md`. Belum ada dataset/training | – |
+| Model senjata (M8) | **Tahap 1 selesai**: `sbc/models/yolov5n_weapon.onnx` (1 kelas, 150 epoch, data publik: scissors, machete, knife-detection, machete-celurit + negatif COCO). Val: mAP50 0.904, mAP50-95 ≈ 0.55, P ≈ 0.92, R ≈ 0.82 | Benchmark Orange Pi (ONNX, 4 thread, 320): infer 132 ms (p95 190), total 141 ms, **7.1 FPS**, RAM 114 MB, suhu CPU naik 61 → 80 °C. Belum diuji langsung dengan kacamata |
 | Jaringan (M3) | **Berubah dari plan**, lihat bagian 2 | **Berjalan**: Wi-Fi `SAFE`, mDNS `guardian.local` ↔ `guardian-glasses.local`, broker `0.0.0.0:1883` |
 
 ### Hasil uji integrasi ESP ↔ Orange Pi (27-11-2026)
@@ -25,17 +25,17 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 ### Milestone (plan.md bagian 11)
 | # | Status |
 |---|---|
-| M0 Setup Orange Pi, SSH, Tailscale, venv, Mosquitto | **Sebagian**: SSH, venv, Mosquitto, hostname `guardian` selesai. Sisa: Tailscale, `.env` |
+| M0 Setup Orange Pi, SSH, Tailscale, venv, Mosquitto | **Sebagian**: SSH, venv, Mosquitto, hostname `guardian`, linger user `teen` selesai. Sisa: Tailscale (belum terpasang), `.env` (semua nilai masih **kosong**: Telegram + password web) |
 | M1 Firmware kamera MJPEG | **Selesai** (15–28 fps QVGA) |
 | M2 Firmware MAX30102 + MQTT + LWT + tuning | **Sebagian**: hr/status/online/camera/state jalan. Sisa: uji `camera/set` (+ error), LWT saat daya dicabut |
 | M3 Jaringan | Diganti: Wi-Fi modem + mDNS (bagian 2) |
-| M4 Ingest + LED + simulator | Kode jadi; perlu verifikasi pin dan hardware |
+| M4 Ingest + LED + simulator | Kode jadi. INA219: rumus R100 terverifikasi, tampilan pakai moving average; **28-11 terbaca 0.00 V** (VIN lepas?) dan arus beban Pi belum lewat shunt (K11). Sisa: uji LED, panic, GPS fix di luar, V/A vs multimeter |
 | M5 Preprocess + YOLOv5n + benchmark | Kode jadi; perlu `yolov5n.onnx` COCO + `bench_detector.py` |
-| M6 Event engine + Telegram + speaker + LED | Kode jadi; perlu `.env` Telegram dan uji tiap event |
+| M6 Event engine + Telegram + speaker + LED | Kode jadi. **Speaker selesai** (Bluetooth HW-BT, lihat bagian 5). Sisa: `.env` Telegram, uji tiap event, outbox, shutdown dengan nilai palsu |
 | M7 Web + PWA | Kode jadi; uji via Tailscale HTTPS |
 | M7b Rekam dataset | Kode jadi (tervalidasi di smoke test laptop) |
-| M8 Model terlatih | Belum |
-| M9 Integrasi + systemd + uji lapangan | Belum |
+| M8 Model terlatih | **Tahap 1** (data publik) selesai; sisa data primer kacamata + fine-tune + metrik test set primer |
+| M9 Integrasi + systemd + uji lapangan | **Sebagian**: service systemd enabled & jalan (28-11-2026). Sisa: uji reboot, uji 1 jam tanpa crash, ukur daya/durasi baterai, suhu |
 
 ---
 
@@ -56,10 +56,13 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
   `vision.names/classes` sudah diset `[senjata_tajam]`.
 - K14 (sebagian, 27-11-2026): **tahap 1 data publik** (Roboflow + negatif COCO) di **Google Colab**, data primer
   kacamata menyusul untuk fine-tune tahap 2. Target jumlah/jadwal 9A.5 dan 9A.11 belum ditetapkan.
+- K3 (27-11-2026): pin header ditetapkan, lihat `docs/WIRING.md`. INA219 → TWI1 pin 3/5, GPS → UART5 pin 11/13
+  (`/dev/ttyS5`), panic → PI0 pin 29 (line 256), LED R/G/B → PI15/PI2/PI16 pin 31/35/37 (line 271/258/272).
+  Overlay `pi-i2c1` + `ph-uart5` lewat `FDTOVERLAYS` di extlinux. Overlay aktif (27-11-2026): TWI1 = `i2c-2`, `ttyS5` = UART5 asli. INA219 terdeteksi 0x40 di bus 2, GPS mengirim NMEA (belum fix di dalam ruangan).
 - K10: baterai pocket device **Li-ion 1S** (`power.cells: 1`), kurva 4.20=100, 3.85=60, 3.70=30, 3.50=10, 3.30=0.
 
 ### Keputusan yang masih terbuka (tanyakan user sebelum memutuskan)
-K3 pin UART/GPIO/I2C Orange Pi, K4 resolusi QVGA vs VGA, K5 ambang HR (sementara 120/45 bpm, sustain 10 s),
+K4 resolusi QVGA vs VGA, K5 ambang HR (sementara 120/45 bpm, sustain 10 s),
 K6 klip video, K7 isi suara (sementara beep placeholder dari `tools/make_sounds.py`), K8 retensi (sementara 7 hari),
 K9 rangkaian LED (sementara tabel 7.1b apa adanya), K11 posisi INA219, K12 preset kamera (hanya `default`),
 K14 target jumlah data dan jadwal pengambilan data primer.
@@ -91,6 +94,15 @@ Berkas yang **tidak ada di git** dan harus dibuat manual:
 
 ## 4. Langkah berikutnya (urutan disarankan, di Orange Pi)
 
+### 4.0 Prioritas per 28-11-2026
+1. Commit perubahan yang menumpuk (power, speaker, Bluetooth, WIRING.md, dll.).
+2. Isi `sbc/.env` (Telegram + `WEB_PASSWORD_HASH` + `SESSION_SECRET`) lalu `sudo systemctl restart guardian`.
+3. Pasang Tailscale (`tailscale serve --bg 8000`) → akses jarak jauh + PWA HTTPS.
+4. Nyalakan kacamata dan pastikan `guardian-glasses.local` resolve (28-11 gagal: "Temporary failure in name resolution").
+5. Perbaiki wiring INA219 (0.00 V) dan putuskan K11; ukur V/A dengan multimeter.
+6. Uji tiap event M6 (web: Pengaturan → Simulasikan event) + LED + panic + GPS di luar ruangan.
+7. M9: reboot test, uji 1 jam, ukur daya & suhu.
+
 ### 4.1 Verifikasi kamera tanpa Orange Pi (laptop, bisa kapan saja)
 Laptop tersambung ke Wi-Fi `SAFE`, buka `http://guardian-glasses.local:81/stream`, atau IP dari baris serial
 `[wifi] stream: http://...`. Pesan `[mqtt] gagal connect` di serial normal selama broker belum ada.
@@ -116,14 +128,14 @@ sudo tailscale up
 sudo tailscale serve --bg 8000
 ```
 
-### 4.3 Verifikasi hardware dan isi nilai `# VERIFIKASI` di `sbc/config.yaml` (K3, tanyakan user)
+### 4.3 Verifikasi hardware (pin K3 sudah ditetapkan: `docs/WIRING.md`)
 | Item | Cara cek |
 |---|---|
 | `gps.port` | aktifkan overlay UART, `ls /dev/ttyS*`, `cat /dev/ttyS5` |
 | `panic.gpio_chip`, `panic.line` | `gpioinfo`, pinout resmi Zero 2W |
 | `status_led.lines` (r/g/b berbeda) | `gpioinfo` |
 | `power.i2c_bus` | aktifkan overlay I2C, `i2cdetect -y <bus>` → `40` |
-| `speaker.device` | `aplay -l` → `plughw:<card>,0` |
+| `speaker.device` | **Selesai**: `pulse` + `speaker.bluetooth.mac` (HW-BT). Uji: `tools/check_speaker.py` atau tombol web. USB: `aplay -l` → `plughw:CARD=<nama>,0` |
 Modul yang belum terpasang: set `enabled: false`.
 
 ### 4.4 Model untuk uji pipeline (M5)
@@ -148,6 +160,11 @@ Setelah stabil: `sudo systemctl enable --now guardian`.
 - Kontrak MQTT ESP ↔ SBC: boolean dikirim `0/1`, `framesize` berupa nama (`"QVGA"`). Didokumentasikan di
   `kamera esp32s3/README.md`. Jaga tetap cocok dengan `sbc/guardian/sensors/mqtt_client.py` dan `vision/camera_presets.py`.
 - `power.fake_voltage` (uji baterai tanpa INA219) membuat shutdown hanya **dry-run**.
+- **27-11-2026: Pi mati 2× saat `python -m guardian`** karena guardian sendiri menjalankan `sudo shutdown -h now` (terlihat di `journalctl -b -1 | grep shutdown`). INA219 di i2c-2 membaca tegangan yang dianggap baterai < 5 %, dan shutdown dipicu dari sampel pertama. Perbaikan: `power.shutdown_enabled: false` sampai INA219 terverifikasi; bacaan di luar 2.5–4.5 V/sel diabaikan (level `invalid`); alarm/shutdown baru boleh setelah `min_samples` sampel. **Sebelum menyalakan lagi shutdown**: ukur tegangan baterai dengan multimeter dan bandingkan dengan `voltage` di web.
+- 27-11-2026 14:23: INA219 merespons di i2c-2/0x40 tapi `bus_v` ≈ 0.00–0.02 V → masalah wiring VIN−/GND, bukan kode. Diagnostik data mentah semua sensor: web **Pengaturan → Diagnostik sensor** (`GET /api/debug/sensors`).
+- 28-11-2026: rumus kalibrasi INA219 terverifikasi untuk shunt R100 (cal=4194, shunt 1.14 mV = 11.4 mA cocok dengan register). V/A/W yang ditampilkan (log, web, DB) kini moving average `power.avg_window_s` (default 10 s); bacaan sesaat ada di `voltage_raw`/`current_raw`. Arus beban Orange Pi belum lewat shunt (masih trial).
+- 28-11-2026: speaker USB C-Media terdeteksi sebagai `card 3: Device` (config pakai nama `CARD=Device`, aman bila nomor berubah). **Port hub 1.3 gagal enumerasi** (dmesg error -32); pakai port lain. Volume kini disetel guardian lewat `amixer -M` sebelum tiap pemutaran (`speaker.volume_pct`, default 100, bisa diubah di web; `mixer_control` otomatis → `Speaker`). Uji speaker: tombol web menunggu hasil aplay dan melaporkan error/volume, atau `tools/check_speaker.py` tanpa guardian. Terverifikasi di perangkat: volume 29% → 100%, test.wav terputar.
+- 28-11-2026: soundcard USB bermasalah (wired tidak bunyi) → audio pindah ke **amplifier Bluetooth HW-BT** `2A:6B:A7:97:68:20` (paired+trusted, profil A2DP). `speaker.device: pulse`; sink default PulseAudio = `bluez_sink.2A_6B_A7_97_68_20.a2dp_sink`; volume lewat kontrol `Master` (amixer default → pulse). HW-BT hanya menerima 1 koneksi: putuskan dulu dari laptop/HP lain. Linger `teen` aktif. `guardian/outputs/bt_audio.py` (`speaker.bluetooth.mac`): cek tiap 15 s, sambung ulang bila putus, dan paksa sink default = sink BT (tanpa ini PulseAudio pindah diam-diam ke codec bawaan, terbukti saat uji). Uji speaker (web/`check_speaker.py`) menyambung ulang dulu dan GAGAL bila BT tidak siap. Teruji: putus → tersambung lagi ±16 s di guardian, ±6 s lewat uji speaker. Unit systemd kini butuh `XDG_RUNTIME_DIR=/run/user/<uid>` + `After=user@<uid>.service` (template + setup_arch.sh sudah; unit terpasang ulang 28-11-2026, service enabled dan log "speaker Bluetooth siap").
 - Jika `WEB_PASSWORD_HASH` kosong, web **tanpa login**. Isi sebelum dipakai di lapangan.
 - `hw_gpio.py` mendukung libgpiod Python v2 (`pip install gpiod`) dan v1 (`python3-libgpiod`). Kode hardware
   (gpiod, INA219, GPS UART, aplay) belum pernah dijalankan di perangkat asli, jadi bug di sana paling mungkin muncul.

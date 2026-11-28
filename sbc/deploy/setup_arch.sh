@@ -60,8 +60,10 @@ echo "== service =="
 sed -e "s|^User=orangepi|User=$RUN_USER|" \
     -e "s|/home/orangepi/guardian/sbc|$SBC_DIR|g" \
     -e "s|SupplementaryGroups=.*|SupplementaryGroups=gpio i2c uucp audio|" \
+    -e "s|/run/user/1000|/run/user/$(id -u "$RUN_USER")|; s|user@1000.service|user@$(id -u "$RUN_USER").service|g" \
     systemd/guardian.service | sudo tee /etc/systemd/system/guardian.service >/dev/null
 sudo systemctl daemon-reload
+sudo loginctl enable-linger "$RUN_USER"   # PulseAudio user tetap hidup tanpa sesi login (speaker Bluetooth)
 
 echo
 echo "Selesai. Langkah berikutnya:"

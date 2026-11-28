@@ -18,6 +18,7 @@ from .context import AppContext
 from .engine.event_engine import EventEngine
 from .engine.rules import RuleRunner
 from .ingest.stream_reader import StreamReader
+from .outputs.bt_audio import BtAudio
 from .outputs.speaker import Speaker
 from .outputs.status_led import StatusLed
 from .outputs.telegram import Telegram
@@ -80,9 +81,16 @@ async def amain() -> None:
     # ---- output ----
     ctx.led = StatusLed(cfg, state)
     ctx.led.start()
+    vol = cfg.get("speaker.volume_pct")
+    bt_mac = cfg.get("speaker.bluetooth.mac") if cfg.get("speaker.enabled", True) else None
+    bt = BtAudio(bt_mac, float(cfg.get("speaker.bluetooth.reconnect_s", 15))) if bt_mac else None
     ctx.speaker = Speaker(cfg.get("speaker.device", "default"), cfg.path(cfg.get("speaker.sounds_dir", "sounds")),
-                          enabled=bool(cfg.get("speaker.enabled", True)))
+                          enabled=bool(cfg.get("speaker.enabled", True)),
+                          volume_pct=None if vol is None else int(vol),
+                          mixer_control=cfg.get("speaker.mixer_control") or None, bt=bt)
     ctx.speaker.start()
+    if bt:
+        tasks.append(asyncio.create_task(bt.run(), name="bt_audio"))
     ctx.telegram = Telegram(cfg, db, snapshots)
 
     # ---- kamera + vision ----
@@ -138,7 +146,8 @@ async def amain() -> None:
     if cfg.get("panic.enabled", True):
         from .sensors.panic_button import PanicButton
         PanicButton(cfg.get("panic.gpio_chip", "gpiochip0"), int(cfg.get("panic.line", 0)),
-                    int(cfg.get("panic.debounce_ms", 50)), ctx.engine.trigger_panic_threadsafe).start()
+                    int(cfg.get("panic.debounce_ms", 50)), ctx.engine.trigger_panic_threadsafe,
+                    state=state).start()
     if cfg.get("power.enabled", True) or cfg.get("power.fake_voltage") is not None:
         from .sensors.power import PowerMonitor
         ctx.power = PowerMonitor(cfg, state, bus)

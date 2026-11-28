@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
@@ -52,6 +53,32 @@ async def auth_info(request: Request):
 @router.get("/api/status")
 async def status(request: Request):
     return build_status(ctx_of(request))
+
+
+@router.get("/api/debug/sensors")
+async def debug_sensors(request: Request):
+    """Data mentah semua sensor (diagnostik wiring). age_s = detik sejak data terakhir."""
+    ctx = ctx_of(request)
+    now = time.time()
+    raw = ctx.state.get("raw")
+    for v in raw.values():
+        if isinstance(v, dict) and v.get("ts"):
+            v["age_s"] = round(now - v.pop("ts"), 1)
+    st = ctx.state.snapshot()
+    return {"raw": dict(sorted(raw.items())), "stream": st["stream"], "power": st["power"], "gps": st["gps"],
+            "hr": st["hr"], "mqtt": st["mqtt"], "net": st["net"], "speaker": _speaker_diag(ctx, now)}
+
+
+def _speaker_diag(ctx, now: float) -> dict:
+    sp = ctx.speaker
+    if sp is None:
+        return {}
+    last = dict(sp.last)
+    if last.get("ts"):
+        last["age_s"] = round(now - last.pop("ts"), 1)
+    return {"enabled": sp.enabled, "device": sp.device, "card": sp.card, "present": sp.device_present(),
+            "volume_pct": sp.volume_pct, "last": last,
+            "bluetooth": {k: v for k, v in sp.bt.status.items() if k != "ts"} if sp.bt else None}
 
 
 @router.get("/api/power")
@@ -149,6 +176,8 @@ async def put_settings(request: Request, body: dict = Body(...)):
     if not clean:
         raise HTTPException(400, "tidak ada pengaturan valid")
     ctx.cfg.merge(clean)
+    if "speaker" in clean and ctx.speaker is not None and ctx.cfg.get("speaker.volume_pct") is not None:
+        await asyncio.to_thread(ctx.speaker.set_volume, int(ctx.cfg.get("speaker.volume_pct")))
     overrides = await ctx.db.get_setting("config_overrides", {}) or {}
     await ctx.db.set_setting("config_overrides", deep_merge(overrides, clean))
     return ctx.cfg.editable_view()
@@ -270,8 +299,10 @@ async def test_speaker(request: Request, body: dict = Body(default={})):
     sound = body.get("sound") or "test.wav"
     if sound not in set(SOUNDS.values()) | {"test.wav"}:
         raise HTTPException(400, "suara tidak dikenal")
-    ctx.speaker.play(sound, priority=1)
-    return {"ok": True, "sound": sound}
+    res = await asyncio.to_thread(ctx.speaker.self_test, sound)
+    if not res.get("ok"):
+        raise HTTPException(502, res.get("error") or "speaker gagal")
+    return res
 
 
 @router.post("/api/test/telegram")

@@ -125,3 +125,67 @@ def test_db_roundtrip(tmp_path):
         await db.close()
 
     asyncio.run(run())
+
+
+class _FakeCfg:
+    def __init__(self, power: dict):
+        self.p = power
+
+    def section(self, name):
+        return self.p
+
+    def get(self, path, default=None):
+        return self.p.get(path.split(".", 1)[1], default)
+
+
+def _monitor(volt, **extra):
+    from guardian.sensors.power import PowerMonitor
+    cfg = _FakeCfg({"fake_voltage": volt, "cells": 1, "curve": CURVE, "min_samples": 3, **extra})
+    return PowerMonitor(cfg, State(), bus=None)
+
+
+def test_power_ignores_implausible_voltage():
+    # INA219 tanpa baterai terbaca ~0 V: tidak boleh dianggap baterai 0 % (dulu memicu shutdown)
+    m = _monitor(0.0)
+    assert all(m.sample() is None for _ in range(20))
+
+
+def test_power_waits_for_min_samples():
+    m = _monitor(3.4)
+    assert m.sample() is None and m.sample() is None
+    data = m.sample()
+    assert data is not None and data["pct"] < 8
+
+
+def test_panic_button_records_raw_state(monkeypatch):
+    """Loop panic button berjalan dengan GPIO palsu dan mengisi data mentah diagnostik."""
+    import guardian.hw_gpio as hw
+    from guardian.sensors.panic_button import PanicButton
+
+    class FakeBtn:
+        def __init__(self, chip, line):
+            pass
+
+        def wait_edge(self, timeout):
+            pb._stop.set()  # satu putaran saja
+            return False
+
+        def is_pressed(self):
+            return False
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(hw, "InputButton", FakeBtn)
+    st = State()
+    pb = PanicButton("gpiochip0", 5, 50, lambda: None, state=st)
+    pb.run()
+    assert st.get("raw")["panic"]["pressed"] is False
+
+
+def test_gps_records_raw_line():
+    from guardian.sensors.gps import GpsReader
+    st = State()
+    GpsReader("/dev/null", 9600, st).handle_sentence("$GPGGA,,,,,,0,00,,,M,,M,,*66")
+    raw = st.get("raw")["gps"]
+    assert raw["lines"] == 1 and raw["last_line"].startswith("$GPGGA")

@@ -79,23 +79,24 @@ heart_rate:
 
 gps:
   enabled: true
-  port: /dev/ttyS5         # VERIFIKASI (K3)
+  port: /dev/ttyS5         # UART5 PH2/PH3 (pin 11/13), overlay ph-uart5
   baud: 9600
   stale_s: 30
 
 panic:
   enabled: true
-  gpio_chip: gpiochip0     # VERIFIKASI (K3)
-  line: 0                  # VERIFIKASI (K3)
+  gpio_chip: gpiochip0     # PI0 = pin 29 (+ GND pin 30)
+  line: 256                # PI0 = 8*32+0
   debounce_ms: 50
 
 power:
   enabled: true
-  i2c_bus: 3               # VERIFIKASI (ls /dev/i2c-*, i2cdetect)
+  i2c_bus: 2               # TWI1 PI8/PI7 (pin 3/5) = 5002400.i2c -> i2c-2 (cek 27-11-2026)
   address: 0x40
   shunt_ohm: 0.1
   max_current_a: 3.2
   interval_s: 2
+  avg_window_s: 10        # moving average V/A/W yang ditampilkan (detik, maks 30; 0 = bacaan sesaat)
   cells: 1                 # Li-ion 1S (K10)
   capacity_mah: 0          # isi kapasitas baterai untuk estimasi sisa waktu (0 = tidak diketahui)
   curve:                   # tegangan per sel -> persen (Li-ion)
@@ -107,14 +108,18 @@ power:
   low_pct: 20
   critical_pct: 8
   shutdown_pct: 5
-  shutdown_enabled: true   # false = hanya log, tidak benar-benar mematikan
+  shutdown_enabled: false  # MATI sampai INA219 terverifikasi (27-11-2026: Pi mati 2x karena bacaan salah).
+                           # false = hanya log + Telegram, tidak benar-benar mematikan
+  min_samples: 10          # sampel minimal (x interval_s) sebelum alarm/shutdown boleh dipicu
+  valid_min_v_per_cell: 2.5   # bacaan di luar rentang ini dianggap sensor salah, bukan baterai habis
+  valid_max_v_per_cell: 4.5
   shutdown_command: [sudo, /sbin/shutdown, -h, now]
   fake_voltage: null       # isi angka (mis. 3.6) untuk uji tanpa INA219; shutdown jadi dry-run
 
 status_led:
   enabled: true
-  gpio_chip: gpiochip0     # VERIFIKASI
-  lines: {r: 0, g: 0, b: 0}   # VERIFIKASI
+  gpio_chip: gpiochip0     # R=PI15 pin 31, G=PI2 pin 35, B=PI16 pin 37
+  lines: {r: 271, g: 258, b: 272}
   active_low: true         # common anode
 
 alerts:
@@ -135,8 +140,14 @@ telegram:
 
 speaker:
   enabled: true
-  device: plughw:CARD=Device,DEV=0   # USB PnP Sound Device (pakai nama, nomor card bisa berubah)
+  device: pulse            # PulseAudio -> sink default = amplifier Bluetooth HW-BT (2A:6B:A7:97:68:20)
+                           # USB soundcard: plughw:CARD=Device,DEV=0
   sounds_dir: sounds
+  volume_pct: 100          # disetel lewat amixer sebelum tiap pemutaran (null = biarkan volume ALSA apa adanya)
+  mixer_control: null      # null = otomatis (Speaker/PCM/Master/...); cek: amixer -c Device scontrols
+  bluetooth:               # hanya bila device: pulse dan speaker berupa amplifier Bluetooth
+    mac: "2A:6B:A7:97:68:20"   # HW-BT; null = tidak pakai Bluetooth
+    reconnect_s: 15          # interval cek + sambung ulang
 
 network:
   check_host: 1.1.1.1

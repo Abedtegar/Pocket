@@ -39,4 +39,5 @@ cd sbc && .venv/bin/pytest -q              # unit test (tanpa hardware)
 .venv/bin/python tools/fake_glasses.py     # simulator kacamata (MJPEG :8081 + MQTT)
 .venv/bin/python tools/fake_gps.py         # simulator GPS (/tmp/fake_gps)
 .venv/bin/python tools/bench_detector.py --model models/yolov5n.onnx
+.venv/bin/python tools/check_speaker.py      # uji speaker + volume tanpa guardian
 ```

@@ -55,6 +55,16 @@ class INA219:
             raw_cur -= 65536
         return voltage, raw_cur * self.current_lsb
 
+    def read_raw(self) -> dict:
+        """Register mentah untuk diagnostik (tanpa skala ke kalibrasi)."""
+        bus = self._read(REG_BUS)
+        shunt = self._read(REG_SHUNT)
+        if shunt > 32767:
+            shunt -= 65536
+        return {"reg_config": f"0x{self._read(REG_CONFIG):04x}", "reg_bus": f"0x{bus:04x}",
+                "reg_calib": f"0x{self._read(REG_CALIB):04x}", "bus_v": round((bus >> 3) * 0.004, 3),
+                "shunt_mv": round(shunt * 0.01, 2), "cnvr": bool(bus & 0x2), "ovf": bool(bus & 0x1)}
+
     def close(self) -> None:
         self.bus.close()
 
@@ -83,6 +93,13 @@ class PowerMonitor:
         if self.sensor is None:
             self._open()
         v, a = self.sensor.read()
+        try:
+            raw = self.sensor.read_raw()
+        except Exception as e:  # diagnostik saja, jangan ganggu pembacaan utama
+            raw = {"error": str(e)}
+        p = self.cfg.section("power")
+        self.state.update("raw", power={"i2c_bus": p.get("i2c_bus"), "address": hex(int(p.get("address", 0x40))),
+                                        "current_a": round(a, 4), **raw, "ts": time.time()})
         return v, a, False
 
     def sample(self) -> dict | None:
@@ -91,10 +108,25 @@ class PowerMonitor:
             v, a, fake = self._read()
         except Exception as e:
             log.warning("INA219 gagal dibaca: %s", e)
+            self.state.update("raw", power={"i2c_bus": p.get("i2c_bus"), "error": str(e), "ts": time.time()})
             self.sensor = None
             self.state.update("power", level="unknown")
             return None
         now = time.time()
+        cells = max(1, int(p.get("cells", 1)))
+        v_min, v_max = float(p.get("valid_min_v_per_cell", 2.5)), float(p.get("valid_max_v_per_cell", 4.5))
+        if not v_min * cells <= v <= v_max * cells:
+            # INA219 tidak mengukur baterai (VIN tak tersambung, salah bus/alamat, wiring) -> jangan dipakai
+            # untuk alarm atau shutdown. Tanpa pemeriksaan ini, 0 V terbaca sebagai baterai 0 % -> shutdown.
+            if not getattr(self, "_invalid_logged", False):
+                log.error("INA219 membaca %.2f V (di luar %.1f-%.1f V untuk %d sel): diabaikan, cek wiring",
+                          v, v_min * cells, v_max * cells, cells)
+                self._invalid_logged = True
+            self._v.clear()
+            self._a.clear()
+            self.state.update("power", enabled=True, voltage=round(v, 3), level="invalid", ts=now)
+            return None
+        self._invalid_logged = False
         src = ("fake", v) if fake else ("real", None)
         if src != getattr(self, "_src", None):
             # sumber berubah (mis. nilai palsu diganti saat uji) -> jangan campur dengan riwayat lama
@@ -109,6 +141,10 @@ class PowerMonitor:
             self._a.popleft()
         v_med = statistics.median(x for _, x in self._v)
         a_avg = sum(x for _, x in self._a) / len(self._a)
+        # moving average untuk tampilan (log/web/DB) agar tidak naik-turun; deque _v hanya simpan 30 s
+        win = min(30.0, max(0.0, float(p.get("avg_window_s", 10))))
+        v_ma = statistics.fmean(x for t, x in self._v if now - t <= win)
+        a_ma = statistics.fmean(x for t, x in self._a if now - t <= win)
         pct = pct_from_voltage(v_med, int(p.get("cells", 1)), p.get("curve"))
         cap = float(p.get("capacity_mah", 0) or 0)
         remaining_h = None
@@ -120,11 +156,14 @@ class PowerMonitor:
             level = "low"
         else:
             level = "normal"
-        data = {"voltage": round(v, 3), "voltage_median": round(v_med, 3), "current_a": round(a, 3),
-                "power_w": round(v * a, 2), "pct": pct, "level": level, "remaining_h": remaining_h,
+        data = {"voltage": round(v_ma, 3), "voltage_median": round(v_med, 3), "current_a": round(a_ma, 3),
+                "power_w": round(v_ma * a_ma, 2), "voltage_raw": round(v, 3), "current_raw": round(a, 4),
+                "pct": pct, "level": level, "remaining_h": remaining_h,
                 "fake": fake, "ts": now}
         self.state.update("power", enabled=True, **{k: data[k] for k in
                           ("voltage", "current_a", "power_w", "pct", "level", "remaining_h", "fake", "ts")})
+        if len(self._v) < int(p.get("min_samples", 10)):
+            return None  # median belum stabil (mis. baru start) -> belum boleh memicu alarm/shutdown
         return data
 
     async def run(self) -> None:

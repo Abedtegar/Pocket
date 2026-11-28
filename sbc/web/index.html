@@ -184,6 +184,7 @@
           <div class="card"><h3>Lain-lain</h3>
             <label>Timeout kacamata offline (s) <input type="number" name="glasses.offline_timeout_s" min="3" max="300"></label>
             <label>GPS basi setelah (s) <input type="number" name="gps.stale_s" min="5" max="600"></label>
+            <label>Volume speaker (%) <input type="number" name="speaker.volume_pct" min="0" max="100"></label>
           </div>
           <div class="card"><h3>Cooldown notifikasi (detik)</h3><div id="cooldowns"></div></div>
         </div>
@@ -214,6 +215,13 @@
           <button class="btn" id="test-event-btn">Simulasikan event</button>
         </div>
         <div id="test-msg" class="small muted"></div>
+      </div>
+      <div class="card">
+        <h3>Diagnostik sensor (data mentah)</h3>
+        <p class="small muted">Diperbarui tiap detik. <code>age_s</code> = detik sejak data terakhir; kosong/lama berarti
+          sensor tidak mengirim apa-apa. INA219: <code>bus_v</code> = tegangan di pin VIN&minus; terhadap GND
+          (≈ 0 V berarti VIN&minus; atau GND belum tersambung ke baterai), <code>shunt_mv</code> = arus × R shunt.</p>
+        <pre id="diag" class="small" style="white-space:pre-wrap;max-height:60vh;overflow:auto">memuat...</pre>
       </div>
       <button id="logout" class="btn">Keluar</button>
     </section>

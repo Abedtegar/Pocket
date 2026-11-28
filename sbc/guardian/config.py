@@ -26,6 +26,7 @@ EDITABLE: dict[str, list[str] | None] = {
     "power": ["low_pct", "critical_pct", "shutdown_pct", "capacity_mah", "fake_voltage"],
     "glasses": ["offline_timeout_s"],
     "gps": ["stale_s"],
+    "speaker": ["volume_pct"],
 }
 
 

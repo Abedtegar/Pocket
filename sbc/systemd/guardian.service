@@ -1,13 +1,15 @@
 [Unit]
 Description=Guardian pocket device
-After=network-online.target mosquitto.service
-Wants=network-online.target
+After=network-online.target mosquitto.service user@1000.service
+Wants=network-online.target user@1000.service
 
 [Service]
 User=orangepi
 # akses GPIO, I2C, UART, audio
 SupplementaryGroups=gpio i2c dialout audio
 WorkingDirectory=/home/orangepi/guardian/sbc
+# PulseAudio user (speaker Bluetooth); butuh: loginctl enable-linger <user>
+Environment=XDG_RUNTIME_DIR=/run/user/1000
 EnvironmentFile=/home/orangepi/guardian/sbc/.env
 ExecStart=/home/orangepi/guardian/sbc/.venv/bin/python -m guardian
 Restart=always

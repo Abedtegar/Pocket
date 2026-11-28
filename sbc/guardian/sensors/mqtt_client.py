@@ -72,6 +72,7 @@ class MqttLink:
         data = _parse(msg.payload)
         now = time.time()
         topic = msg.topic
+        self.state.update("raw", **{"mqtt:" + topic: {"payload": data, "retain": bool(msg.retain), "ts": now}})
         if topic == "glasses/hr" and isinstance(data, dict):
             bpm = int(data.get("bpm", 0) or 0)
             finger = bool(data.get("finger", False))

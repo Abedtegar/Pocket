@@ -22,6 +22,9 @@ class GpsReader(threading.Thread):
         self._stop.set()
 
     def handle_sentence(self, line: str) -> None:
+        self._lines = getattr(self, "_lines", 0) + 1
+        self.state.update("raw", gps={"port": self.port, "baud": self.baud, "lines": self._lines,
+                                      "last_line": line[:120], "ts": time.time()})
         if not line.startswith("$"):
             return
         try:
@@ -57,5 +60,7 @@ class GpsReader(threading.Thread):
                             self.handle_sentence(raw.decode("ascii", errors="ignore").strip())
             except (serial.SerialException, OSError) as e:
                 log.warning("GPS error (%s): %s", self.port, e)
+                self.state.update("raw", gps={"port": self.port, "baud": self.baud, "error": str(e),
+                                              "ts": time.time()})
                 self.state.update("gps", fix=False)
                 self._stop.wait(3)
