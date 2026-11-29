@@ -63,3 +63,57 @@ def test_sink_missing(monkeypatch):
     fake(monkeypatch, sink_present=False)
     r = BtAudio(MAC).ensure()
     assert not r["ok"] and "sink A2DP" in r["error"]
+
+
+def test_keepalive_follows_bt_sink(monkeypatch):
+    """Keepalive membuka stream ke sink BT saat siap, menutupnya saat BT putus, membuka lagi saat kembali."""
+    import threading
+    import time
+    from guardian.outputs.bt_audio import BtKeepalive
+
+    started = []
+
+    class Proc:
+        def __init__(self, cmd, env=None, **kw):
+            started.append(env["PULSE_SINK"])
+            self.stdin = self
+            self.killed = False
+
+        def write(self, b):
+            time.sleep(0.01)
+
+        def flush(self):
+            pass
+
+        def poll(self):
+            return -9 if self.killed else None
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self, timeout=None):
+            return -9
+
+    monkeypatch.setattr(bt_audio.subprocess, "Popen", Proc)
+    bt = BtAudio(MAC)
+    bt.status = {"ok": False, "sink": None}
+    ka = BtKeepalive(bt, level_lsb=1, check_s=0.05)
+    ka.start()
+
+    def wait_for(cond):
+        t0 = time.time()
+        while not cond() and time.time() - t0 < 3:
+            time.sleep(0.02)
+        assert cond()
+
+    time.sleep(0.2)
+    assert started == [] and not ka.status["running"]
+    bt.status = {"ok": True, "sink": SINK}
+    wait_for(lambda: ka.status["running"] and started == [SINK])
+    bt.status = {"ok": False, "sink": None, "error": "putus"}
+    wait_for(lambda: not ka.status["running"])
+    bt.status = {"ok": True, "sink": SINK}
+    wait_for(lambda: started == [SINK, SINK])
+    ka.stop()
+    ka.join(2)
+    assert not ka.is_alive()

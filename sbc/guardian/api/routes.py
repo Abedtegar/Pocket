@@ -9,7 +9,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..config import deep_merge
-from ..engine.event_engine import SEVERITY, SOUNDS
+from ..automation import blocks as automation_blocks
+from ..engine.event_engine import SEVERITY
+from ..outputs.sound_library import SoundError
 from .auth import COOKIE, MAX_AGE, require_auth
 from .status import build_status
 
@@ -78,6 +80,7 @@ def _speaker_diag(ctx, now: float) -> dict:
         last["age_s"] = round(now - last.pop("ts"), 1)
     return {"enabled": sp.enabled, "device": sp.device, "card": sp.card, "present": sp.device_present(),
             "volume_pct": sp.volume_pct, "last": last,
+            "automation": ctx.automation.status() if ctx.automation else None,
             "bluetooth": {k: v for k, v in sp.bt.status.items() if k != "ts"} if sp.bt else None}
 
 
@@ -297,7 +300,7 @@ async def snapshot_file(path: str, request: Request):
 async def test_speaker(request: Request, body: dict = Body(default={})):
     ctx = ctx_of(request)
     sound = body.get("sound") or "test.wav"
-    if sound not in set(SOUNDS.values()) | {"test.wav"}:
+    if not ctx.sounds.exists(sound):
         raise HTTPException(400, "suara tidak dikenal")
     res = await asyncio.to_thread(ctx.speaker.self_test, sound)
     if not res.get("ok"):
@@ -380,3 +383,98 @@ async def record_stop(request: Request):
     finally:
         ctx.pipeline.pause(False)
     return res
+
+
+# ---------------- pustaka suara ----------------
+@router.get("/api/sounds")
+async def list_sounds(request: Request):
+    return await asyncio.to_thread(ctx_of(request).sounds.list)
+
+
+@router.post("/api/sounds")
+async def upload_sound(request: Request, name: str = Query(..., min_length=1, max_length=60),
+                       overwrite: bool = False, enhance: bool = True):
+    """Body = isi file audio mentah (WAV/MP3/M4A/WebM/OGG...), dikonversi ke WAV."""
+    ctx = ctx_of(request)
+    data = await request.body()
+    try:
+        return await asyncio.to_thread(ctx.sounds.add, name, data, overwrite, enhance)
+    except SoundError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/api/sounds/{sound_id}/file")
+async def sound_file(sound_id: str, request: Request):
+    p = ctx_of(request).sounds.resolve(sound_id)
+    if p is None:
+        raise HTTPException(404, "suara tidak ditemukan")
+    return FileResponse(p, media_type="audio/wav")
+
+
+@router.post("/api/sounds/{sound_id}/play")
+async def play_sound(sound_id: str, request: Request):
+    ctx = ctx_of(request)
+    if not ctx.sounds.exists(sound_id):
+        raise HTTPException(404, "suara tidak ditemukan")
+    res = await asyncio.to_thread(ctx.speaker.self_test, sound_id)
+    if not res.get("ok"):
+        raise HTTPException(502, res.get("error") or "speaker gagal")
+    return res
+
+
+@router.post("/api/sounds/{sound_id}/enhance")
+async def enhance_sound(sound_id: str, request: Request):
+    try:
+        return await asyncio.to_thread(ctx_of(request).sounds.reenhance, sound_id)
+    except SoundError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.delete("/api/sounds/{sound_id}")
+async def delete_sound(sound_id: str, request: Request):
+    ctx = ctx_of(request)
+    if sound_id in automation_blocks.sounds_in(ctx.automation.current_workspace()):
+        raise HTTPException(409, "suara masih dipakai di aturan Otomasi; hapus/ganti bloknya dulu")
+    try:
+        await asyncio.to_thread(ctx.sounds.delete, sound_id)
+    except SoundError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+# ---------------- otomasi (aturan Blockly) ----------------
+async def _automation_view(ctx) -> dict:
+    au = ctx.automation
+    sounds = await asyncio.to_thread(ctx.sounds.list)
+    zones = await ctx.db.list_zones()
+    return {**au.status(), "workspace": au.current_workspace(), "is_default": au.is_default,
+            "catalog": automation_blocks.catalog(sounds, zones)}
+
+
+@router.get("/api/automation")
+async def get_automation(request: Request):
+    return await _automation_view(ctx_of(request))
+
+
+@router.put("/api/automation")
+async def put_automation(request: Request, body: dict = Body(...)):
+    ctx = ctx_of(request)
+    ws = body.get("workspace")
+    if ws is None:
+        ws = ctx.automation.workspace
+    warnings, errors = await ctx.automation.save(bool(body.get("enabled")), ws)
+    if errors:
+        raise HTTPException(400, {"errors": errors, "warnings": warnings})
+    return await _automation_view(ctx)
+
+
+@router.post("/api/automation/reset")
+async def reset_automation(request: Request):
+    ctx = ctx_of(request)
+    await ctx.automation.save(ctx.automation.enabled, None)
+    return await _automation_view(ctx)
+
+
+@router.get("/api/automation/log")
+async def automation_log(request: Request):
+    return list(reversed(ctx_of(request).automation.run_log))

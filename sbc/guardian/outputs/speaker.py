@@ -13,6 +13,8 @@ import re
 import subprocess
 import threading
 import time
+import wave
+from io import BytesIO
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -50,6 +52,27 @@ def pick_control(scontents: str, preferred: tuple[str, ...] = PREFERRED_CONTROLS
     return playback[0] if playback else None
 
 
+def with_preroll(path: str, preroll_ms: int) -> bytes | None:
+    """WAV `path` diawali hening `preroll_ms` (agar amplifier Bluetooth sempat bangun). None = putar file apa adanya."""
+    if preroll_ms <= 0:
+        return None
+    try:
+        with wave.open(path, "rb") as r:
+            params = r.getparams()
+            frames = r.readframes(r.getnframes())
+        silence = b"\0" * (int(params.framerate * preroll_ms / 1000) * params.nchannels * params.sampwidth)
+        buf = BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(params.nchannels)
+            w.setsampwidth(params.sampwidth)
+            w.setframerate(params.framerate)
+            w.writeframes(silence + frames)
+        return buf.getvalue()
+    except (wave.Error, EOFError, OSError) as e:
+        log.debug("pre-roll dilewati untuk %s: %s", path, e)
+        return None
+
+
 def parse_volume(sget: str) -> int | None:
     m = re.search(r"\[(\d+)%\]", sget)
     return int(m.group(1)) if m else None
@@ -57,7 +80,8 @@ def parse_volume(sget: str) -> int | None:
 
 class Speaker(threading.Thread):
     def __init__(self, device: str, sounds_dir: Path, enabled: bool = True,
-                 volume_pct: int | None = None, mixer_control: str | None = None, bt=None):
+                 volume_pct: int | None = None, mixer_control: str | None = None, bt=None, library=None,
+                 preroll_ms: int = 0):
         super().__init__(name="speaker", daemon=True)
         self.device = device
         self.card = card_of(device)
@@ -66,6 +90,8 @@ class Speaker(threading.Thread):
         self.volume_pct = volume_pct
         self.mixer_control = mixer_control
         self.bt = bt  # BtAudio | None: speaker Bluetooth lewat PulseAudio
+        self.library = library  # SoundLibrary | None: ID suara bawaan + kustom
+        self.preroll_ms = int(preroll_ms or 0)  # hening di awal tiap suara (amplifier BT memotong awal suara)
         self.last: dict = {}  # hasil pemutaran terakhir (diagnostik)
         self._q: queue.PriorityQueue = queue.PriorityQueue(maxsize=20)
         self._seq = itertools.count()
@@ -134,9 +160,9 @@ class Speaker(threading.Thread):
     # ---------------- antrean ----------------
     def _enqueue(self, name: str, priority: int, waiter: dict | None = None) -> str | None:
         """Masukkan ke antrean; return pesan error atau None."""
-        path = self.sounds_dir / name
-        if not path.exists():
-            return f"file suara tidak ada: {path} (jalankan tools/make_sounds.py)"
+        path = self.library.resolve(name) if self.library is not None else self.sounds_dir / name
+        if path is None or not path.exists():
+            return f"file suara tidak ada: {name} (cek pustaka suara / tools/make_sounds.py)"
         try:
             self._q.put_nowait((-priority, next(self._seq), str(path), priority, waiter))
         except queue.Full:
@@ -175,6 +201,21 @@ class Speaker(threading.Thread):
             return {**info, "ok": False, "present": True, "error": "timeout menunggu pemutaran"}
         return {**info, "present": True, **waiter["result"]}
 
+    def stop_playback(self) -> None:
+        """Hentikan suara yang sedang diputar dan kosongkan antrean (thread speaker tetap jalan)."""
+        try:
+            while True:
+                item = self._q.get_nowait()
+                waiter = item[4]
+                if waiter is not None:
+                    waiter["result"] = {"ok": False, "error": "dihentikan", "volume": {}, "duration_s": 0}
+                    waiter["done"].set()
+        except queue.Empty:
+            pass
+        with self._lock:
+            if self._proc and self._proc.poll() is None:
+                self._proc.terminate()
+
     def stop(self) -> None:
         self._stop.set()
         self._q.put((-99, next(self._seq), "", 99, None))
@@ -192,12 +233,24 @@ class Speaker(threading.Thread):
         t0 = time.monotonic()
         res = {"ok": False, "error": None, "returncode": None, "interrupted": False,
                "volume": vol, "ts": time.time()}
+        data = with_preroll(path, self.preroll_ms)
         try:
             with self._lock:
-                self._proc = subprocess.Popen(["aplay", "-q", "-D", self.device, path],
-                                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                if data is None:
+                    self._proc = subprocess.Popen(["aplay", "-q", "-D", self.device, path],
+                                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                else:
+                    self._proc = subprocess.Popen(["aplay", "-q", "-D", self.device, "-"], stdin=subprocess.PIPE,
+                                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                 self._cur_priority = prio
-            _, err = self._proc.communicate(timeout=60)
+            if data is None:
+                _, err = self._proc.communicate(timeout=60)
+            else:
+                try:
+                    _, err = self._proc.communicate(input=data, timeout=60)
+                except BrokenPipeError:  # aplay disela (terminate) saat masih menulis
+                    self._proc.wait(timeout=5)
+                    err = b""
             rc = self._proc.returncode
             res["returncode"] = rc
             res["interrupted"] = rc == -15

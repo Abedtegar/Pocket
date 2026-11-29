@@ -22,14 +22,20 @@ Semua perangkat jadi klien Wi-Fi modem USB 4G (bukan AP Orange Pi). Alamat lewat
 - Satu proses asyncio (`python -m guardian`); komponen blocking di thread, kirim ke loop via `Bus.publish_threadsafe`
   atau `loop.call_soon_threadsafe`. Vision selalu memproses frame terbaru.
 - Event baru: tambah ke `SEVERITY`/`SOUNDS` di `guardian/engine/event_engine.py`, `TITLES` di `outputs/telegram.py`,
-  `TYPE_LABEL` di `web/app.js`, dan cooldown di `config.yaml`.
+  `TYPE_LABEL` di `web/app.js`, cooldown di `config.yaml`, dan `EVENT_LABELS` di `automation/blocks.py`
+  (template default dicek setara dengan aksi default oleh `tests/test_automation.py`).
 
 ## Peta kode (`sbc/guardian/`)
 - `__main__.py` merakit semua komponen; `context.py` wadah komponen untuk API.
 - `ingest/stream_reader.py` MJPEG ESP → frame terbaru. `vision/` preprocess (lapis 2), detector (ONNX/NCNN), temporal, pipeline, camera_presets (lapis 1 + preset).
 - `sensors/` MQTT, GPS, panic button, INA219 power, netcheck. `hw_gpio.py` abstraksi libgpiod v1/v2.
 - `engine/` rules (HR sustain, baterai, offline, GPS), zones, event_engine (cooldown, simpan, dispatch).
-- `outputs/` telegram (+outbox), speaker (aplay prioritas), status_led (pola 7.1b).
+- `outputs/` telegram (+outbox), speaker (aplay prioritas), bt_audio (HW-BT), sound_library (WAV bawaan +
+  kustom `data/sounds/`, konversi ffmpeg + penguatan ke `sound_target_lufs`), talk (bicara langsung: WebSocket
+  `/ws/talk` PCM16 → stdin `aplay`; web `talk.js` + `talk-worklet.js`), status_led (pola 7.1b + `led_override`).
+- `automation/` aturan kustom Blockly: `blocks.py` (katalog, template default, validasi), `runner.py` (interpreter).
+  Aktif → `EventEngine.emit()` memanggil `automation.on_event` alih-alih `_default_actions`. Web: `web/automation.js`
+  (definisi blok; nama tipe/field HARUS sama dengan `blocks.py`).
 - `storage/` SQLite (skema 6.5) + snapshot. `recorder.py` mode rekam dataset. `api/` FastAPI + WS.
 
 ## Perintah

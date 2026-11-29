@@ -9,7 +9,7 @@
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=8">
 </head>
 <body>
   <!-- Login -->
@@ -40,6 +40,7 @@
       <button data-tab="zones">Zona</button>
       <button data-tab="history">Riwayat</button>
       <button data-tab="camera">Kamera</button>
+      <button data-tab="automation">Otomasi</button>
       <button data-tab="settings">Pengaturan</button>
     </nav>
   </header>
@@ -64,6 +65,17 @@
         <div class="card stat"><div class="label">Deteksi</div>
           <div class="value"><span id="s-vfps">–</span> <small>fps</small></div>
           <div id="s-dets" class="small muted"></div></div>
+        <div class="card stat"><div class="label">Suhu CPU pocket device</div>
+          <div class="value"><span id="s-cputemp">–</span> <small>°C</small></div>
+          <div id="s-host" class="small muted"></div></div>
+      </div>
+      <div class="card talk-card">
+        <button id="talk-btn" class="talk-btn" type="button" aria-label="Tahan untuk bicara">
+          <span class="talk-icon">🎙</span><span id="talk-label">Tahan untuk bicara</span></button>
+        <div class="talk-side">
+          <div class="talk-meter"><div id="talk-level"></div></div>
+          <div id="talk-msg" class="small muted">Tahan tombol lalu bicara: suara Anda keluar di speaker anak (jeda ±0,5 detik).</div>
+        </div>
       </div>
       <div class="card">
         <div class="chips" id="s-chips"></div>
@@ -157,6 +169,55 @@
       </div>
     </section>
 
+    <!-- OTOMASI -->
+    <section id="tab-automation" class="tab">
+      <div class="card">
+        <label class="switch-row"><input type="checkbox" id="au-enabled">
+          <b>Aturan kustom aktif</b></label>
+        <p class="small muted">Nonaktif = sistem default (suara + Telegram bawaan tiap event). Aktif = hanya aturan
+          di bawah yang dijalankan. Deteksi sensor dan riwayat event tetap berjalan seperti biasa.</p>
+        <div class="row-form">
+          <button class="btn primary" id="au-save">Simpan</button>
+          <button class="btn" id="au-revert">Batalkan perubahan</button>
+          <button class="btn" id="au-reset">Reset ke default</button>
+          <span id="au-msg" class="small muted"></span>
+        </div>
+        <div id="au-warn" class="small"></div>
+      </div>
+      <div id="blockly-wrap">
+        <div class="blockly-bar">
+          <button class="btn" id="au-full">⛶ Layar penuh</button>
+          <button class="btn" id="au-tidy">Rapikan</button>
+          <span class="small muted">Ketuk kategori di kiri lalu seret blok ke kanvas · hapus: seret ke 🗑</span>
+        </div>
+        <div id="blockly" class="blockly-area" style="position:relative;height:70vh;min-height:380px"><div class="video-overlay" id="blockly-loading">Memuat editor blok…</div></div>
+      </div>
+      <div class="two-col">
+        <div class="card">
+          <h3>Pustaka suara</h3>
+          <div id="snd-list" class="small">memuat…</div>
+          <h3 style="margin-top:12px">Tambah suara</h3>
+          <label>Nama suara <input id="snd-name" maxlength="40" placeholder="mis. lari_ke_keramaian"></label>
+          <div class="row-form">
+            <input type="file" id="snd-file" accept="audio/*">
+            <button class="btn" id="snd-upload">Unggah</button>
+          </div>
+          <div class="row-form">
+            <button class="btn" id="snd-rec">● Rekam</button>
+            <span id="snd-rec-time" class="small muted"></span>
+            <audio id="snd-rec-preview" controls class="hidden"></audio>
+            <button class="btn hidden" id="snd-rec-save">Simpan rekaman</button>
+          </div>
+          <div id="snd-msg" class="small muted"></div>
+          <audio id="snd-player" class="hidden"></audio>
+        </div>
+        <div class="card">
+          <h3>Log eksekusi aturan</h3>
+          <div id="au-log" class="small muted">belum ada</div>
+        </div>
+      </div>
+    </section>
+
     <!-- PENGATURAN -->
     <section id="tab-settings" class="tab">
       <form id="settings-form">
@@ -194,12 +255,7 @@
       <div class="card">
         <h3>Uji perangkat</h3>
         <div class="row-form">
-          <select id="test-sound">
-            <option value="test.wav">test</option><option value="panic.wav">panic</option>
-            <option value="weapon.wav">weapon</option><option value="hr.wav">hr</option>
-            <option value="zone.wav">zone</option><option value="offline.wav">offline</option>
-            <option value="battery.wav">battery</option>
-          </select>
+          <select id="test-sound"><option value="test.wav">test</option></select>
           <button class="btn" id="test-speaker">Uji speaker</button>
           <button class="btn" id="test-telegram">Uji Telegram</button>
           <button class="btn" id="test-led">Uji LED</button>
@@ -228,6 +284,8 @@
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=8"></script>
+  <script src="/automation.js?v=8"></script>
+  <script src="/talk.js?v=8"></script>
 </body>
 </html>

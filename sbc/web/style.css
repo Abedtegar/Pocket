@@ -86,3 +86,39 @@ label input:not([type=checkbox]), label select { width: 100%; margin-top: 3px; }
 
 .overlay { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; }
 .login-card { width: min(340px, 90vw); display: flex; flex-direction: column; gap: 10px; }
+
+/* Otomasi (Blockly) */
+.blockly-area { position: relative; height: 70vh; min-height: 380px; border: 1px solid var(--line); border-radius: 10px;
+  overflow: hidden; margin-bottom: 12px; background: #1e2229; }
+.switch-row { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+.warn-box { border-left: 3px solid var(--warn); padding: 4px 8px; margin: 4px 0; color: var(--warn); }
+.err-box { border-left: 3px solid var(--bad); padding: 4px 8px; margin: 4px 0; color: var(--bad); }
+.snd-row { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.snd-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.snd-row .btn { padding: 4px 9px; }
+.log-row { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.log-row .err { color: var(--bad); }
+.blockly-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+#blockly-wrap.full { position: fixed; inset: 0; z-index: 3000; background: var(--bg); padding: 8px;
+  padding-top: calc(8px + env(safe-area-inset-top, 0px)); display: flex; flex-direction: column; }
+#blockly-wrap.full .blockly-area { flex: 1; height: auto !important; min-height: 0 !important; margin: 0; }
+/* jangan biarkan gaya input/label aplikasi bocor ke widget Blockly */
+.blocklyHtmlInput { background: #fff !important; color: #000 !important; border: 0 !important; padding: 0 !important;
+  border-radius: 0 !important; margin: 0 !important; width: auto; }
+.blocklyDropDownDiv, .blocklyWidgetDiv, .blocklyTooltipDiv { color: #000; }
+.blocklyTreeLabel, .blocklyToolboxCategoryLabel { color: #e6e8eb; }
+.blockly-area { touch-action: none; }
+
+/* Bicara langsung */
+.talk-card { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.talk-btn { width: 132px; height: 132px; border-radius: 50%; border: 3px solid var(--accent); background: #1d2633;
+  color: var(--text); font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; transition: transform .08s, background .15s; }
+.talk-btn .talk-icon { font-size: 40px; line-height: 1; pointer-events: none; }
+.talk-btn span { pointer-events: none; }
+.talk-btn.live { background: var(--bad); border-color: var(--bad); transform: scale(1.06); }
+.talk-btn.wait { opacity: .7; }
+.talk-side { flex: 1; min-width: 180px; }
+.talk-meter { height: 10px; background: #0f1216; border-radius: 5px; overflow: hidden; margin-bottom: 8px; }
+.talk-meter div { height: 100%; width: 0; background: var(--ok); transition: width .08s; }

@@ -34,6 +34,7 @@ class State:
             "alarm": {"active": False, "last_event": None},
             "recorder": {"active": False, "session": None, "frames": 0, "fps": 0.0},
             "mqtt": {"connected": False},
+            "talk": {"active": False, "since": None},
         }
 
     def update(self, section: str, **kw: Any) -> None:

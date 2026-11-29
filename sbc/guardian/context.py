@@ -25,4 +25,7 @@ class AppContext:
     led: Any = None
     recorder: Any = None
     power: Any = None
+    sounds: Any = None
+    automation: Any = None
+    talk: Any = None
     extra: dict = field(default_factory=dict)

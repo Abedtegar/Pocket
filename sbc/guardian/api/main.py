@@ -11,6 +11,15 @@ from .routes import public, router
 from .ws import router as ws_router
 
 
+class NoCacheStatic(StaticFiles):
+    """Web statis selalu divalidasi ulang (ETag) agar pembaruan UI langsung sampai ke HP/PWA."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 def create_app(ctx) -> FastAPI:
     app = FastAPI(title="Guardian Pocket Device", version=__version__, docs_url="/api/docs",
                   openapi_url="/api/openapi.json", redoc_url=None)
@@ -29,5 +38,5 @@ def create_app(ctx) -> FastAPI:
         return FileResponse(web_dir / "sw.js", media_type="application/javascript",
                             headers={"Cache-Control": "no-cache"})
 
-    app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
+    app.mount("/", NoCacheStatic(directory=web_dir, html=True), name="web")
     return app

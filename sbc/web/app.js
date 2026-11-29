@@ -9,7 +9,9 @@ const TYPE_LABEL = {
   panic: "PANIC — tombol darurat", weapon: "Senjata tajam terdeteksi", hr_high: "Detak jantung tinggi",
   hr_low: "Detak jantung rendah", zone_enter: "Masuk zona rawan", glasses_offline: "Kacamata terputus",
   gps_lost: "GPS hilang", battery_low: "Baterai rendah", battery_critical: "Baterai kritis",
+  custom: "Aturan kustom",
 };
+const evLabel = (ev) => (ev.type === "custom" && ev.data && ev.data.title) ? ev.data.title : (TYPE_LABEL[ev.type] || ev.type);
 const ALARM_TYPES = new Set(["panic", "weapon", "hr_high", "hr_low"]);
 const LED_LABEL = { red: "merah", green: "hijau", blue: "biru", yellow: "kuning", purple: "ungu", white: "putih", off: "mati", cyan: "cyan" };
 
@@ -69,7 +71,8 @@ function showTab(name) {
   if (name === "zones") initZoneMap();
   if (name === "history") loadHistory();
   if (name === "camera") loadCamera();
-  if (name === "settings") loadSettings();
+  if (name === "settings") { loadSettings(); loadTestSounds(); }
+  if (name === "automation" && window.openAutomation) window.openAutomation();
 }
 function setStream(img, url) {
   if (url) { if (!img.dataset.src) { img.src = url + "&t=" + Date.now(); img.dataset.src = url; } }
@@ -122,6 +125,12 @@ function renderStatus(s) {
     : p.voltage == null ? (p.enabled ? "membaca…" : "INA219 nonaktif")
     : `${f(p.voltage, 2)} V · ${f(p.current_a, 2)} A · ${f(p.power_w, 1)} W` +
       (p.remaining_h != null ? ` · sisa ±${p.remaining_h} jam` : "") + (p.fake ? " · NILAI PALSU" : "");
+  const h = s.host || {};
+  $("#s-cputemp").textContent = h.cpu_temp_c ?? "–";
+  $("#s-cputemp").style.color = h.cpu_temp_c >= 80 ? "var(--bad)" : h.cpu_temp_c >= 70 ? "var(--warn)" : "";
+  $("#s-host").textContent = h.cpu_temp_c == null ? "sensor suhu tidak tersedia"
+    : `beban ${h.load1 ?? "?"} / ${h.cpus ?? "?"} core · RAM ${h.mem_used_pct ?? "?"}%` +
+      (h.cpu_temp_c >= 80 ? " · PANAS, risiko throttling" : "");
   const v = s.vision;
   $("#s-vfps").textContent = v.paused ? "jeda" : v.fps;
   $("#s-dets").textContent = !v.model_ok ? (v.error || "model belum ada") :
@@ -134,6 +143,7 @@ function renderStatus(s) {
     chip(`LED ${LED_LABEL[s.led.color] || s.led.color} ${s.led.pattern}`, ""),
     s.alarm.active ? chip("ALARM belum ditangani", "bad") : "",
     s.recorder.active ? chip(`REC ${s.recorder.frames} frame`, "bad") : "",
+    s.talk && s.talk.active ? chip(`🎙 orang tua bicara ${Math.round(s.talk.seconds || 0)} s`, "warn") : "",
   ].join("");
   $("#s-gps").textContent = s.gps.lat != null
     ? `Lokasi: ${s.gps.lat.toFixed(5)}, ${s.gps.lon.toFixed(5)} (${s.gps.fix_age_s}s lalu, HDOP ${s.gps.hdop ?? "?"})` : "Lokasi: belum ada fix GPS";
@@ -172,7 +182,7 @@ function onEvent(ev) {
 }
 function showAlarm(ev) {
   alarmEvent = ev;
-  $("#alarm-title").textContent = TYPE_LABEL[ev.type] || ev.type;
+  $("#alarm-title").textContent = evLabel(ev);
   const d = ev.data || {};
   const parts = [new Date(ev.ts).toLocaleTimeString("id-ID")];
   if (d.label) parts.push(`${d.label} ${(d.conf * 100).toFixed(0)}%`);
@@ -293,7 +303,7 @@ async function loadHistory() {
     return `<div class="card event sev${ev.severity} ${ev.acknowledged ? "acked" : ""}">
       ${ev.snapshot ? `<a href="/${esc(ev.snapshot)}" target="_blank"><img loading="lazy" src="/${esc(ev.snapshot)}" alt="snapshot"></a>` : ""}
       <div class="meta">
-        <b>${esc(TYPE_LABEL[ev.type] || ev.type)}</b>
+        <b>${esc(evLabel(ev))}</b>
         ${ev.notified ? `<span class="badge">Telegram ✓</span>` : ""}${ev.acknowledged ? `<span class="badge">ditangani</span>` : ""}
         <div class="small muted">${new Date(ev.ts).toLocaleString("id-ID")} · ${info.join(" · ")}</div>
         <div class="small">${loc}</div>
@@ -451,6 +461,14 @@ $("#settings-form").addEventListener("submit", async (e) => {
 async function test(path, body) {
   try { const r = await api(path, { method: "POST", body: body || {} }); $("#test-msg").textContent = "OK " + (r && r.type ? r.type : ""); }
   catch (e) { $("#test-msg").textContent = "Gagal: " + e.message; }
+}
+async function loadTestSounds() {
+  try {
+    const list = await api("/api/sounds");
+    const sel = $("#test-sound"), cur = sel.value;
+    sel.innerHTML = list.map((s) => `<option value="${esc(s.id)}">${esc(s.builtin ? s.label : "★ " + s.label)}</option>`).join("");
+    if (list.some((s) => s.id === cur)) sel.value = cur;
+  } catch (e) { /* biarkan opsi bawaan */ }
 }
 $("#test-speaker").addEventListener("click", async () => {
   const msg = $("#test-msg");

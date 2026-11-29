@@ -133,10 +133,26 @@ alerts:
     gps_lost: 300
     battery_low: 600
     battery_critical: 300
+    custom: 10             # event dari blok 'catat event' (per judul)
 
 telegram:
   enabled: true            # butuh TELEGRAM_TOKEN dan TELEGRAM_CHAT_ID di .env
   retry_interval_s: 30
+
+talk:                      # bicara langsung dari aplikasi (tombol tahan-untuk-bicara di tab Live)
+  max_s: 120               # batas satu sesi
+  idle_s: 3                # sesi berakhir bila tidak ada data audio selama ini
+  buffer_ms: 120           # buffer aplay: lebih kecil = jeda lebih pendek, lebih besar = lebih tahan jaringan lambat
+
+automation:                # aturan kustom (tab Otomasi di web); aktif/nonaktif + blok disimpan di DB
+  tick_s: 1                # interval evaluasi blok "KETIKA kondisi"
+  max_steps: 2000          # batas langkah per eksekusi aturan
+  max_wait_s: 300          # batas total blok "tunggu" per eksekusi
+  sounds_dir: data/sounds  # suara kustom (upload/rekam dari web)
+  max_sound_mb: 10
+  max_sound_s: 60
+  sound_target_lufs: -10   # suara kustom dikeraskan otomatis sampai loudness ini (makin besar = makin keras)
+  sound_max_gain_db: 12    # batas penguatan; di atasnya suara hanya makin pecah
 
 speaker:
   enabled: true
@@ -148,6 +164,15 @@ speaker:
   bluetooth:               # hanya bila device: pulse dan speaker berupa amplifier Bluetooth
     mac: "2A:6B:A7:97:68:20"   # HW-BT; null = tidak pakai Bluetooth
     reconnect_s: 15          # interval cek + sambung ulang
+    keepalive: false         # MATI: Wi-Fi+BT berbagi 1 antena (UWE5622), stream terus-menerus mencekik Wi-Fi/SSH.
+                             # stream hampir-sunyi terus-menerus agar sink BT tidak di-suspend (awal suara tidak
+                             # terpotong); sedikit menambah konsumsi daya
+    keepalive_level: 1       # derau ±N LSB 16-bit (1 ≈ -90 dBFS, tak terdengar); 0 = nol murni. Naikkan (mis. 4)
+                             # bila amplifier masih "tidur" karena mendeteksi hening
+  preroll_ms: 1200           # hening di awal tiap suara agar amplifier BT sempat bangun (tanpa keepalive); 0 = mati
+  ready_sound: ready.wav     # nada "sistem siap" saat start; null = tanpa nada; bisa custom:<nama>
+  ready_wait_glasses_s: 60   # tunggu kacamata online paling lama sekian detik sebelum nada siap
+  ready_wait_bt_s: 120       # tunggu speaker Bluetooth tersambung paling lama sekian detik
 
 network:
   check_host: 1.1.1.1

@@ -25,13 +25,13 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 ### Milestone (plan.md bagian 11)
 | # | Status |
 |---|---|
-| M0 Setup Orange Pi, SSH, Tailscale, venv, Mosquitto | **Sebagian**: SSH, venv, Mosquitto, hostname `guardian`, linger user `teen`, **Tailscale** (28-11: `guardian.tail872fdf.ts.net` / 100.93.117.74, operator `teen`, **Funnel** `tailscale funnel --bg 8000` → https://guardian.tail872fdf.ts.net **publik di internet**, HP tidak perlu Tailscale) selesai. `.env`: password web (bcrypt) + `SESSION_SECRET` terisi; terverifikasi lewat jalur publik: API/stream/snapshot 401, WS 403, password salah 401. Sisa: `.env` Telegram (semua nilai masih **kosong**: Telegram + password web) |
+| M0 Setup Orange Pi, SSH, Tailscale, venv, Mosquitto | **Sebagian**: SSH, venv, Mosquitto, hostname `guardian`, linger user `teen`, **Tailscale** (28-11: `guardian.tail872fdf.ts.net` / 100.93.117.74, operator `teen`, **Funnel** `tailscale funnel --bg 8000` → https://guardian.tail872fdf.ts.net **publik di internet**, HP tidak perlu Tailscale) selesai. `.env`: password web (bcrypt) + `SESSION_SECRET` terisi; terverifikasi lewat jalur publik: API/stream/snapshot 401, WS 403, password salah 401. **Telegram** (bot @teenguardian_bot → grup "teen guardian" `-5407282686`) selesai 28-11. Sisa M0: tidak ada |
 | M1 Firmware kamera MJPEG | **Selesai** (15–28 fps QVGA) |
 | M2 Firmware MAX30102 + MQTT + LWT + tuning | **Sebagian**: hr/status/online/camera/state jalan. Sisa: uji `camera/set` (+ error), LWT saat daya dicabut |
 | M3 Jaringan | Diganti: Wi-Fi modem + mDNS (bagian 2) |
 | M4 Ingest + LED + simulator | Kode jadi. INA219: rumus R100 terverifikasi, tampilan pakai moving average; **28-11 terbaca 0.00 V** (VIN lepas?) dan arus beban Pi belum lewat shunt (K11). Sisa: uji LED, panic, GPS fix di luar, V/A vs multimeter |
 | M5 Preprocess + YOLOv5n + benchmark | Kode jadi; perlu `yolov5n.onnx` COCO + `bench_detector.py` |
-| M6 Event engine + Telegram + speaker + LED | Kode jadi. **Speaker selesai** (Bluetooth HW-BT, lihat bagian 5). Sisa: `.env` Telegram, uji tiap event, outbox, shutdown dengan nilai palsu |
+| M6 Event engine + Telegram + speaker + LED | Kode jadi. **Speaker selesai** (Bluetooth HW-BT, lihat bagian 5). **Telegram terkirim** (alarm `glasses_offline` 28-11 diterima). Sisa: uji tiap event, outbox, shutdown dengan nilai palsu |
 | M7 Web + PWA | **Sebagian (28-11)**: dibuka dari HP lewat Funnel (data seluler) + login, **PWA ter-install** di HP. Sisa: cek semua halaman 8.2, alarm < 2 dtk |
 | M7b Rekam dataset | Kode jadi (tervalidasi di smoke test laptop) |
 | M8 Model terlatih | **Tahap 1** (data publik) selesai; sisa data primer kacamata + fine-tune + metrik test set primer |
@@ -97,12 +97,52 @@ Berkas yang **tidak ada di git** dan harus dibuat manual:
 
 ### 4.0 Prioritas per 28-11-2026
 1. Commit perubahan yang menumpuk (power, speaker, Bluetooth, WIRING.md, dll.).
-2. Isi Telegram di `sbc/.env` (password web + secret sudah) lalu `sudo systemctl restart guardian`.
+2. ~~`.env` lengkap~~ (Telegram → grup teen guardian, 28-11, terverifikasi setelah restart). **Revoke token bot** (bocor ke journal, lihat bagian 5) lalu restart guardian.
 3. ~~Tailscale + Funnel + password web + PWA di HP~~ selesai (28-11).
 4. Nyalakan kacamata dan pastikan `guardian-glasses.local` resolve (28-11 gagal: "Temporary failure in name resolution").
 5. Perbaiki wiring INA219 (0.00 V) dan putuskan K11; ukur V/A dengan multimeter.
 6. Uji tiap event M6 (web: Pengaturan → Simulasikan event) + LED + panic + GPS di luar ruangan.
 7. M9: **reboot test** (lihat 4.0a), uji 1 jam, ukur daya & suhu.
+
+### 4.0b Aturan kustom (Blockly) + pustaka suara (28-11-2026, **berjalan di HP**)
+Keputusan user: editor **Blockly asli**; saat aktif aturan kustom **mengganti total** aksi default (editor
+diisi template yang meniru default persis, diuji setara per event); suara baru dari **upload file** dan **rekam mikrofon HP**.
+- Tab web **Otomasi**: saklar aktif (nonaktif = default), editor blok (Blockly 11.2.1 dari unpkg, lazy-load), log eksekusi,
+  pustaka suara (▶ di HP, 🔊 di perangkat, hapus, upload, rekam). Disimpan di DB `settings.automation`.
+- Pemicu: KETIKA event / KETIKA kondisi (sustain + jeda ulang, dicek 1 Hz) / KETIKA sistem menyala. Aksi: putar/hentikan
+  suara, alarm, LED sementara, tunggu, catat event (`custom`), Telegram notifikasi event/teks/foto/lokasi, if/else, ulangi.
+- Pengaman: whitelist blok di server (kode Blockly tidak dieksekusi), maks 2000 langkah & 300 s tunggu per eksekusi,
+  workspace tersimpan rusak → default; peringatan bila panic tidak mengirim Telegram; shutdown baterai selalu kirim pesan.
+- Teruji: 53 unit test (22 baru), API in-process (upload/409/traversal/validasi), konversi mp3/webm/m4a/ogg (m4a moov-di-akhir).
+  **Teruji di HP (28-11)**: editor tampil (tema gelap, zoom/trash dari unpkg media, layar penuh, Rapikan), upload suara
+  `★ larii`, aturan panic kustom terpicu dan tercatat di log eksekusi.
+  Catatan: CSS lama sempat ter-cache di PWA → aset web kini `?v=N` + `Cache-Control: no-cache` (`NoCacheStatic` di `api/main.py`);
+  naikkan `?v=` di index.html + `CACHE` di sw.js setiap mengubah web.
+
+### 4.0c Volume + bicara langsung (28-11-2026, kode jadi, belum diuji dari HP)
+- Pengukuran: sink PulseAudio HW-BT 100 % dengan flag `HARDWARE` (= volume AVRCP amplifier juga maks) → volume software
+  sudah mentok. `panic.wav` −7,5 LUFS; rekaman `larii` −13,2 LUFS puncak 0 dB. Bila masih kurang: knob/gain fisik
+  amplifier, tegangan suplai amplifier, speaker lebih efisien (hardware).
+- **Penguatan otomatis** semua suara kustom (rekam + upload; keputusan user): high-pass 150 Hz, potong hening tepi,
+  penguatan bertahap 0–12 dB + limiter sampai `automation.sound_target_lufs` (−10). Tombol 📢 Keraskan untuk suara lama.
+  Uji salinan larii: −13,2 → −9,9 LUFS (+6 dB), hening tepi 3,7 → 1,8 s.
+- **Bicara langsung** (tab Live, tombol 🎙 tahan-untuk-bicara; keputusan user): satu arah (sisi anak tidak punya mikrofon),
+  satu pembicara sekaligus, maks 120 s, idle 3 s, dicampur dengan alarm oleh PulseAudio, LED cyan selama bicara,
+  chip "orang tua bicara" di aplikasi. Butuh HTTPS (Funnel), tidak jalan di `http://guardian.local`.
+  Teruji: unit test (59 total), aplay sungguhan ke HW-BT (1 s nada, tanpa error). **Belum**: uji dari HP, ukur jeda.
+- **Nada siap + anti-terpotong (amplifier BT)** (28-11-2026, keputusan user): penyebab awal suara terpotong =
+  PulseAudio `module-suspend-on-idle` men-suspend sink BT setelah ±5 s hening, amplifier lalu butuh waktu bangun.
+  Solusi: `BtKeepalive` (`outputs/bt_audio.py`) membuka stream derau ±1 LSB terus-menerus ke sink BT (`PULSE_SINK`),
+  mengikuti putus/sambung BT; ditambah `speaker.preroll_ms` (250) hening di awal tiap suara. Nada `sounds/ready.wav`
+  (arpeggio C-E-G-C, `tools/make_sounds.py ready.wav`) diputar sekali saat start setelah BT siap dan kacamata online
+  (maks tunggu 60 s). Teruji: sink tetap RUNNING dengan keepalive (HW-BT sungguhan), aplay pre-roll rc 0, 61 unit test.
+  **Belum**: uji telinga setelah hening lama; konsumsi daya tambahan keepalive belum diukur.
+  **29-11-2026: keepalive DIMATIKAN** (`keepalive: false`, `preroll_ms: 1200`). Wi-Fi dan BT di UWE5622 berbagi satu
+  antena (`WCN: get_board_ant_num [one_ant]`); A2DP terus-menerus → `sprdwl: tx timeout drop`, SSH/Tailscale putus.
+  Modem `SAFE` hanya 2,4 GHz (kanal 3), jadi pindah ke 5 GHz tidak mungkin. Akibat pre-roll: tiap suara telat ±1,2 s.
+  Solusi permanen (keputusan user, belum dipilih): dongle BT USB berantena sendiri, atau speaker kabel (USB/I2S).
+- **Suhu CPU** di tab Live (kartu "Suhu CPU pocket device"): `status.host` dari `/sys/class/thermal` zona `cpu-thermal`
+  + beban 1 menit + RAM terpakai. Kuning ≥ 70 °C, merah ≥ 80 °C. Saat dicek (vision jalan): ±68–70 °C, RAM 80 %.
 
 ### 4.0a Autostart saat boot (dicek 28-11-2026, **belum diuji dengan reboot sungguhan**)
 Rantai yang semuanya `enabled`: Wi-Fi `SAFE` (NetworkManager, autoconnect) → `mosquitto` → `bluetooth` (AutoEnable default)
@@ -174,6 +214,8 @@ Setelah stabil: `sudo systemctl enable --now guardian`.
 - 28-11-2026: speaker USB C-Media terdeteksi sebagai `card 3: Device` (config pakai nama `CARD=Device`, aman bila nomor berubah). **Port hub 1.3 gagal enumerasi** (dmesg error -32); pakai port lain. Volume kini disetel guardian lewat `amixer -M` sebelum tiap pemutaran (`speaker.volume_pct`, default 100, bisa diubah di web; `mixer_control` otomatis → `Speaker`). Uji speaker: tombol web menunggu hasil aplay dan melaporkan error/volume, atau `tools/check_speaker.py` tanpa guardian. Terverifikasi di perangkat: volume 29% → 100%, test.wav terputar.
 - 28-11-2026: soundcard USB bermasalah (wired tidak bunyi) → audio pindah ke **amplifier Bluetooth HW-BT** `2A:6B:A7:97:68:20` (paired+trusted, profil A2DP). `speaker.device: pulse`; sink default PulseAudio = `bluez_sink.2A_6B_A7_97_68_20.a2dp_sink`; volume lewat kontrol `Master` (amixer default → pulse). HW-BT hanya menerima 1 koneksi: putuskan dulu dari laptop/HP lain. Linger `teen` aktif. `guardian/outputs/bt_audio.py` (`speaker.bluetooth.mac`): cek tiap 15 s, sambung ulang bila putus, dan paksa sink default = sink BT (tanpa ini PulseAudio pindah diam-diam ke codec bawaan, terbukti saat uji). Uji speaker (web/`check_speaker.py`) menyambung ulang dulu dan GAGAL bila BT tidak siap. Teruji: putus → tersambung lagi ±16 s di guardian, ±6 s lewat uji speaker. Unit systemd kini butuh `XDG_RUNTIME_DIR=/run/user/<uid>` + `After=user@<uid>.service` (template + setup_arch.sh sudah; unit terpasang ulang 28-11-2026, service enabled dan log "speaker Bluetooth siap").
 - **Jangan jalankan `python -m guardian` manual saat service aktif**: dua proses berebut client ID MQTT (saling tendang, "Unspecified error"), GPIO panic (busy) dan port 8000. Hentikan dulu: `sudo systemctl stop guardian`. Log service: `journalctl -u guardian -f`.
+- Telegram: bila grup "teen guardian" di-upgrade jadi supergroup, chat ID berubah ke `-100…` → ambil ulang lewat `getUpdates` (kirim `/start@teenguardian_bot` di grup; privacy mode bot hanya meneruskan perintah/mention).
+- **28-11-2026: token bot Telegram sempat tercatat di journal** (`httpx` INFO mencetak URL `.../bot<TOKEN>/sendMessage`). Diperbaiki: logger `httpx`/`httpcore` di-set WARNING di `__main__.py`, dan `Telegram._call` menyensor token dari pesan error. Token lama tetap perlu di-**revoke** di @BotFather (`/revoke`) lalu ganti `TELEGRAM_TOKEN` di `.env`.
 - Jika `WEB_PASSWORD_HASH` kosong, web **tanpa login**. Isi sebelum dipakai di lapangan.
 - `hw_gpio.py` mendukung libgpiod Python v2 (`pip install gpiod`) dan v1 (`python3-libgpiod`). Kode hardware
   (gpiod, INA219, GPS UART, aplay) belum pernah dijalankan di perangkat asli, jadi bug di sana paling mungkin muncul.

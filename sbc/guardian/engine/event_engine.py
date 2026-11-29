@@ -13,6 +13,7 @@ SEVERITY = {
     "panic": 3,
     "weapon": 2, "hr_high": 2, "hr_low": 2, "glasses_offline": 2, "battery_critical": 2,
     "zone_enter": 1, "gps_lost": 1, "battery_low": 1,
+    "custom": 1,  # dicatat oleh aturan otomasi (blok "catat event"); tingkat bisa diatur per blok
 }
 SOUNDS = {
     "panic": "panic.wav", "weapon": "weapon.wav", "hr_high": "hr.wav", "hr_low": "hr.wav",
@@ -35,6 +36,7 @@ class EventEngine:
         self.telegram = telegram
         self.speaker = speaker
         self.frame_source = frame_source
+        self.automation = None  # AutomationRunner: bila aktif, menggantikan _default_actions
         self._last: dict[str, float] = {}
         self._tasks: set[asyncio.Task] = set()
 
@@ -69,7 +71,8 @@ class EventEngine:
 
     # ---- inti ----
     async def emit(self, type_: str, data: dict | None = None, snapshot: bytes | None = None,
-                   cooldown_key: str | None = None, force: bool = False) -> dict | None:
+                   cooldown_key: str | None = None, force: bool = False, severity: int | None = None,
+                   run_actions: bool = True) -> dict | None:
         key = cooldown_key or type_
         cooldown = float(self.cfg.get(f"alerts.cooldown_s.{type_}", 60) or 0)
         now = time.monotonic()
@@ -89,7 +92,7 @@ class EventEngine:
             data["loc_age_s"] = loc["loc_age_s"]
         ev = {
             "id": ev_id, "ts": when.isoformat(timespec="seconds"), "type": type_,
-            "severity": SEVERITY.get(type_, 1), "data": data,
+            "severity": severity if severity is not None else SEVERITY.get(type_, 1), "data": data,
             "lat": loc["lat"], "lon": loc["lon"], "loc_src": loc["loc_src"],
             "snapshot": None, "notified": False, "acknowledged": False,
         }
@@ -102,12 +105,9 @@ class EventEngine:
                 log.exception("gagal menyimpan snapshot")
         log.warning("EVENT %s sev=%d %s", type_, ev["severity"], data)
 
-        # suara dan LED lebih dulu (paling cepat dirasakan pemakai)
-        sound = SOUNDS.get(type_)
-        if sound and self.speaker:
-            self.speaker.play(sound, priority=ev["severity"])
-        if type_ in ALARM_TYPES:
-            self.state.update("alarm", active=True, last_event=ev_id)
+        custom = run_actions and self.automation is not None and self.automation.active
+        if run_actions and not custom:
+            self._default_sound_alarm(ev)  # suara dan LED lebih dulu (paling cepat dirasakan pemakai)
 
         try:
             await self.db.insert_event(ev)
@@ -115,9 +115,23 @@ class EventEngine:
             log.exception("gagal menyimpan event")
         self.bus.publish("event", ev)
 
-        if type_ not in NO_TELEGRAM and self.telegram and self.telegram.enabled:
-            self._spawn(self._notify(ev))
+        if custom:
+            self.automation.on_event(ev)  # aturan kustom menggantikan aksi default
+        elif run_actions:
+            self._default_notify(ev)
         return ev
+
+    # ---- aksi default (dipakai bila otomasi nonaktif; ditiru persis oleh automation.blocks.default_workspace) ----
+    def _default_sound_alarm(self, ev: dict) -> None:
+        sound = SOUNDS.get(ev["type"])
+        if sound and self.speaker:
+            self.speaker.play(sound, priority=ev["severity"])
+        if ev["type"] in ALARM_TYPES:
+            self.state.update("alarm", active=True, last_event=ev["id"])
+
+    def _default_notify(self, ev: dict) -> None:
+        if ev["type"] not in NO_TELEGRAM and self.telegram and self.telegram.enabled:
+            self._spawn(self._notify(ev))
 
     async def _notify(self, ev: dict) -> None:
         if await self.telegram.notify(ev):

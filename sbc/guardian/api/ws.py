@@ -7,6 +7,7 @@ import time
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from ..outputs.talk import TalkBusy, TalkUnavailable
 from .auth import ws_authorized
 from .status import build_status
 
@@ -41,3 +42,51 @@ async def websocket_endpoint(ws: WebSocket):
         log.exception("websocket error")
     finally:
         ctx.bus.unsubscribe_tagged(q)
+
+
+@router.websocket("/ws/talk")
+async def talk_endpoint(ws: WebSocket):
+    """Bicara langsung: pesan teks pertama {"rate": 16000}, lalu pesan biner PCM S16LE mono."""
+    if not ws_authorized(ws):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    talk = ws.app.state.ctx.talk
+    started = False
+    try:
+        hello = await asyncio.wait_for(ws.receive_json(), 5)
+        try:
+            await talk.start(int(hello.get("rate", 16000)))
+            started = True
+        except TalkBusy as e:
+            await ws.close(code=4409, reason=str(e))
+            return
+        except (TalkUnavailable, OSError) as e:
+            await ws.close(code=4503, reason=str(e)[:120])
+            return
+        await ws.send_json({"type": "ready"})
+        while True:
+            try:
+                msg = await asyncio.wait_for(ws.receive(), talk.idle_s)
+            except asyncio.TimeoutError:
+                break
+            if msg.get("type") == "websocket.disconnect":
+                break
+            data = msg.get("bytes")
+            if data:
+                if not await talk.feed(data):
+                    break
+            elif msg.get("text") == "stop":
+                break
+    except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+        pass
+    except Exception:
+        log.exception("websocket talk error")
+    finally:
+        if started:
+            info = await talk.stop()
+            try:
+                await ws.send_json({"type": "done", **info})
+                await ws.close()
+            except Exception:
+                pass

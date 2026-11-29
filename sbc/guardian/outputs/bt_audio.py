@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import random
+import struct
 import subprocess
 import threading
 import time
@@ -99,3 +102,91 @@ class BtAudio:
         while True:
             await asyncio.to_thread(self.ensure, True)
             await asyncio.sleep(self.reconnect_s)
+
+
+class BtKeepalive(threading.Thread):
+    """Stream hampir-sunyi terus-menerus ke sink Bluetooth agar tidak pernah di-suspend.
+
+    PulseAudio (module-suspend-on-idle) men-suspend sink setelah ±5 s hening; saat suara berikutnya diputar,
+    transport A2DP dibuka ulang dan amplifier butuh waktu bangun sehingga awal suara terpotong. Stream ini
+    menjaga sink tetap RUNNING. `level_lsb` > 0 menambah derau acak ±level (16-bit, 1 = ±-90 dBFS, tak terdengar)
+    untuk amplifier yang mematikan diri saat menerima nol digital murni.
+    """
+
+    RATE = 44100
+    CHUNK_S = 0.1
+
+    def __init__(self, bt: BtAudio, level_lsb: int = 1, check_s: float = 2.0):
+        super().__init__(name="bt_keepalive", daemon=True)
+        self.bt = bt
+        self.level_lsb = max(0, int(level_lsb))
+        self.check_s = check_s
+        self._stop = threading.Event()
+        self._proc: subprocess.Popen | None = None
+        self._sink: str | None = None
+        self.status: dict = {"running": False, "sink": None, "error": None}
+
+    def _chunk(self) -> bytes:
+        n = int(self.RATE * self.CHUNK_S) * 2  # stereo
+        if self.level_lsb == 0:
+            return b"\0\0" * n
+        lv = self.level_lsb
+        return struct.pack(f"<{n}h", *(random.randint(-lv, lv) for _ in range(n)))
+
+    def _start(self, sink: str) -> None:
+        env = {**os.environ, "PULSE_SINK": sink}  # libpulse memakai sink ini, bukan sink default
+        self._proc = subprocess.Popen(
+            ["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(self.RATE), "-c", "2", "-D", "pulse"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
+        self._sink = sink
+        log.info("keepalive speaker Bluetooth aktif ke %s", sink)
+
+    def _kill(self) -> None:
+        if self._proc is not None:
+            try:
+                self._proc.kill()
+                self._proc.wait(timeout=2)
+            except Exception:
+                pass
+        self._proc, self._sink = None, None
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def run(self) -> None:
+        chunks = [self._chunk() for _ in range(10)]  # derau acak dibuat sekali, diputar bergiliran
+        i, next_check = 0, 0.0
+        while not self._stop.is_set():
+            now = time.monotonic()
+            if now >= next_check:
+                next_check = now + self.check_s
+                st = self.bt.status
+                sink = st.get("sink") if st.get("ok") else None
+                if self._proc is not None and (self._proc.poll() is not None or sink != self._sink):
+                    # aplay mati, BT putus, atau sink berganti (stream lama dipindah PulseAudio ke sink lain)
+                    if self._proc.poll() is not None:
+                        err = (self._proc.stderr.read() or b"").decode(errors="ignore").strip()
+                        self.status["error"] = err or f"aplay exit {self._proc.returncode}"
+                        log.warning("keepalive speaker Bluetooth berhenti: %s", self.status["error"])
+                    self._kill()
+                if self._proc is None and sink:
+                    try:
+                        self._start(sink)
+                        self.status["error"] = None
+                    except FileNotFoundError:
+                        self.status["error"] = "aplay tidak ditemukan"
+                        log.error("keepalive: aplay tidak ditemukan")
+                        return
+                self.status.update(running=self._proc is not None, sink=self._sink)
+            if self._proc is None:
+                self._stop.wait(0.5)
+                continue
+            try:
+                self._proc.stdin.write(chunks[i])  # blocking: aplay mengatur laju sesuai waktu nyata
+                self._proc.stdin.flush()
+                i = (i + 1) % len(chunks)
+            except (BrokenPipeError, OSError, ValueError):
+                next_check = 0.0
+                self._stop.wait(0.5)
+        self._kill()
+        self.status.update(running=False, sink=None)

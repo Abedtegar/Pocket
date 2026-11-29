@@ -25,6 +25,9 @@ def decide(st: dict, cfg) -> tuple[str, str]:
     """Pilih (warna, pola) berdasarkan prioritas tabel 7.1b."""
     if st["alarm"].get("active"):
         return "red", "fast"
+    ov = st.get("led_override") or {}
+    if ov.get("until") and ov["until"] > time.time():
+        return ov.get("color", "white"), ov.get("pattern", "solid")
     level = st["power"].get("level")
     if level == "critical":
         return "red", "solid"

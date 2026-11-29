@@ -1,6 +1,7 @@
 """Buat WAV placeholder untuk tiap event di sounds/ (ganti dengan rekaman suara arahan, lihat K7).
 
-    python tools/make_sounds.py
+    python tools/make_sounds.py              # semua (menimpa!)
+    python tools/make_sounds.py ready.wav    # hanya file tertentu
 """
 from __future__ import annotations
 
@@ -37,7 +38,41 @@ def sweep(f0: float, f1: float, dur: float, vol: float = 0.6) -> list[float]:
     return out
 
 
+def bell(freq: float, dur: float, vol: float = 0.5) -> list[float]:
+    """Nada lonceng: fundamental + harmonik, serangan cepat, peluruhan eksponensial."""
+    n = int(RATE * dur)
+    out = []
+    for i in range(n):
+        t = i / RATE
+        env = min(1.0, i / (RATE * 0.005)) * math.exp(-4.0 * t / dur)
+        s = (math.sin(2 * math.pi * freq * t) + 0.4 * math.sin(2 * math.pi * 2 * freq * t)
+             + 0.15 * math.sin(2 * math.pi * 3 * freq * t))
+        out.append(vol * env * s / 1.55)
+    return out
+
+
+def mix_at(base: list[float], add: list[float], start_s: float) -> list[float]:
+    i0 = int(RATE * start_s)
+    out = base + [0.0] * max(0, i0 + len(add) - len(base))
+    for i, x in enumerate(add):
+        out[i0 + i] += x
+    return out
+
+
+def ready_chime() -> list[float]:
+    """Arpeggio naik C5-E5-G5-C6 yang saling tumpang (nada 'sistem siap')."""
+    out: list[float] = []
+    for k, f in enumerate((523.25, 659.25, 783.99, 1046.5)):
+        out = mix_at(out, bell(f, 1.2 if k == 3 else 0.6, 0.55), 0.16 * k)
+    return out
+
+
+ONLY: set[str] = set()
+
+
 def write(name: str, samples: list[float]) -> None:
+    if ONLY and name not in ONLY:
+        return
     OUT.mkdir(exist_ok=True)
     with wave.open(str(OUT / name), "wb") as w:
         w.setnchannels(1)
@@ -55,7 +90,10 @@ def main() -> None:
     write("offline.wav", tone(880, 0.25) + tone(660, 0.25) + tone(440, 0.4))
     write("battery.wav", tone(400, 0.15) + silence(0.1) + tone(400, 0.15))
     write("test.wav", tone(880, 0.3))
+    write("ready.wav", ready_chime())
 
 
 if __name__ == "__main__":
+    import sys
+    ONLY.update(sys.argv[1:])
     main()

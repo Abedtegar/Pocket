@@ -20,12 +20,15 @@ TITLES = {
     "battery_critical": "🪫 [BATERAI] Baterai pocket device kritis",
     "gps_lost": "🛰️ [GPS] Sinyal GPS hilang",
     "test": "✅ [UJI] Pesan uji Guardian",
+    "custom": "📝 [ATURAN]",
 }
 LOC_SRC = {"gps": "GPS", "last_known": "lokasi terakhir", "none": "tidak ada"}
 
 
 def format_message(ev: dict, now_tz) -> str:
     title = TITLES.get(ev["type"], f"[{ev['type']}]")
+    if ev["type"] == "custom" and (ev.get("data") or {}).get("title"):
+        title = f"{TITLES['custom']} {ev['data']['title']}"
     try:
         t = datetime.fromisoformat(ev["ts"]).strftime("%d-%m-%Y %H:%M:%S")
     except (ValueError, TypeError):
@@ -70,8 +73,13 @@ class Telegram:
         return f"https://api.telegram.org/bot{self.token}"
 
     async def _call(self, method: str, data: dict, files: dict | None = None) -> dict:
-        r = await self.client.post(f"{self.base}/{method}", data=data, files=files)
-        body = r.json()
+        try:
+            r = await self.client.post(f"{self.base}/{method}", data=data, files=files)
+            body = r.json()
+        except Exception as e:
+            # pesan error httpx bisa memuat URL lengkap (berisi token) -> sensor sebelum masuk log/respons API
+            raise RuntimeError(f"Telegram {method}: {type(e).__name__}: "
+                               f"{str(e).replace(self.token, '<token>')}") from None
         if not body.get("ok"):
             raise RuntimeError(f"Telegram {method} gagal: {body.get('description')}")
         return body
@@ -79,6 +87,15 @@ class Telegram:
     async def send_text(self, text: str) -> None:
         await self._call("sendMessage", {"chat_id": self.chat_id, "text": text,
                                          "disable_web_page_preview": "true"})
+
+    async def send_photo(self, jpeg: bytes, caption: str) -> None:
+        async with self._lock:
+            await self._call("sendPhoto", {"chat_id": self.chat_id, "caption": caption[:1024]},
+                             files={"photo": ("kamera.jpg", jpeg, "image/jpeg")})
+
+    async def send_location(self, lat: float, lon: float) -> None:
+        async with self._lock:
+            await self._call("sendLocation", {"chat_id": self.chat_id, "latitude": lat, "longitude": lon})
 
     async def _send_event(self, ev: dict) -> None:
         text = format_message(ev, self.cfg.tz)

@@ -92,3 +92,22 @@ def test_self_test_missing_card(tmp_path, monkeypatch):
     monkeypatch.setattr(spk, "CARDS_FILE", cards)
     res = Speaker("plughw:CARD=Device,DEV=0", tmp_path).self_test()
     assert not res["ok"] and res["present"] is False
+
+
+def test_with_preroll_prepends_silence(tmp_path):
+    import wave
+    p = tmp_path / "a.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(1000)
+        w.writeframes(b"\x01\x00" * 10)
+    from io import BytesIO
+    data = spk.with_preroll(str(p), 200)
+    with wave.open(BytesIO(data), "rb") as r:
+        assert r.getnframes() == 200 + 10
+        frames = r.readframes(210)
+    assert frames[:400] == b"\0" * 400 and frames[400:] == b"\x01\x00" * 10
+    assert spk.with_preroll(str(p), 0) is None
+    (tmp_path / "bad.wav").write_bytes(b"RIFF")
+    assert spk.with_preroll(str(tmp_path / "bad.wav"), 200) is None  # bukan WAV valid -> putar apa adanya

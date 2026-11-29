@@ -18,7 +18,10 @@ from .context import AppContext
 from .engine.event_engine import EventEngine
 from .engine.rules import RuleRunner
 from .ingest.stream_reader import StreamReader
-from .outputs.bt_audio import BtAudio
+from .automation.runner import AutomationRunner
+from .outputs.bt_audio import BtAudio, BtKeepalive
+from .outputs.sound_library import SoundLibrary
+from .outputs.talk import TalkManager
 from .outputs.speaker import Speaker
 from .outputs.status_led import StatusLed
 from .outputs.telegram import Telegram
@@ -32,6 +35,32 @@ from .vision.pipeline import VisionPipeline
 from .vision.preprocess import PreprocessConfig, Preprocessor
 
 log = logging.getLogger("guardian")
+
+
+async def announce_ready(ctx: AppContext) -> None:
+    """Putar nada 'sistem siap' sekali: setelah speaker Bluetooth siap dan kacamata online.
+
+    Kacamata ditunggu paling lama `speaker.ready_wait_glasses_s`; lewat itu nada tetap diputar.
+    """
+    cfg, sp = ctx.cfg, ctx.speaker
+    sound = cfg.get("speaker.ready_sound", "ready.wav")
+    if not sound or not sp.enabled:
+        return
+    t0 = asyncio.get_running_loop().time()
+    wait_glasses = float(cfg.get("speaker.ready_wait_glasses_s", 60))
+    wait_bt = float(cfg.get("speaker.ready_wait_bt_s", 120))
+    while True:
+        elapsed = asyncio.get_running_loop().time() - t0
+        bt_ok = sp.bt is None or sp.bt.status.get("ok")
+        glasses_ok = ctx.state.get("glasses").get("online")
+        if (bt_ok or elapsed >= wait_bt) and (glasses_ok or elapsed >= wait_glasses):
+            break
+        await asyncio.sleep(1)
+    if sp.bt is not None and sp.bt.status.get("ok"):
+        await asyncio.sleep(1.5)  # beri waktu keepalive membuka stream sebelum nada pertama
+    log.info("sistem siap (speaker BT %s, kacamata %s) -> putar %s",
+             "ok" if bt_ok else "belum", "online" if glasses_ok else "belum online", sound)
+    sp.play(sound, priority=0)
 
 
 async def retention_task(ctx: AppContext) -> None:
@@ -62,6 +91,9 @@ async def amain() -> None:
     cfg = load_config()
     logging.basicConfig(level=getattr(logging, str(cfg.get("logging.level", "INFO")).upper(), logging.INFO),
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    # httpx/httpcore mencatat URL lengkap per request; URL Telegram berisi token bot -> jangan sampai ke journal
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     loop = asyncio.get_running_loop()
     bus = Bus()
     bus.bind(loop)
@@ -81,14 +113,26 @@ async def amain() -> None:
     # ---- output ----
     ctx.led = StatusLed(cfg, state)
     ctx.led.start()
+    ctx.sounds = SoundLibrary(cfg.path(cfg.get("speaker.sounds_dir", "sounds")),
+                              cfg.path(cfg.get("automation.sounds_dir", "data/sounds")),
+                              max_bytes=int(float(cfg.get("automation.max_sound_mb", 10)) * 1024 * 1024),
+                              max_seconds=float(cfg.get("automation.max_sound_s", 60)),
+                              target_lufs=float(cfg.get("automation.sound_target_lufs", -10)),
+                              max_gain_db=float(cfg.get("automation.sound_max_gain_db", 12)))
     vol = cfg.get("speaker.volume_pct")
     bt_mac = cfg.get("speaker.bluetooth.mac") if cfg.get("speaker.enabled", True) else None
     bt = BtAudio(bt_mac, float(cfg.get("speaker.bluetooth.reconnect_s", 15))) if bt_mac else None
     ctx.speaker = Speaker(cfg.get("speaker.device", "default"), cfg.path(cfg.get("speaker.sounds_dir", "sounds")),
                           enabled=bool(cfg.get("speaker.enabled", True)),
                           volume_pct=None if vol is None else int(vol),
-                          mixer_control=cfg.get("speaker.mixer_control") or None, bt=bt)
+                          mixer_control=cfg.get("speaker.mixer_control") or None, bt=bt, library=ctx.sounds,
+                          preroll_ms=int(cfg.get("speaker.preroll_ms", 0) or 0))
     ctx.speaker.start()
+    keepalive = None
+    if bt and cfg.get("speaker.bluetooth.keepalive", True):
+        keepalive = BtKeepalive(bt, level_lsb=int(cfg.get("speaker.bluetooth.keepalive_level", 1)))
+        keepalive.start()
+    ctx.talk = TalkManager(cfg, state, ctx.speaker)
     if bt:
         tasks.append(asyncio.create_task(bt.run(), name="bt_audio"))
     ctx.telegram = Telegram(cfg, db, snapshots)
@@ -157,13 +201,19 @@ async def amain() -> None:
     ctx.rules = RuleRunner(cfg, state, bus, ctx.engine, db)
     await ctx.rules.start()
     await ctx.engine.refresh_alarm()
+    ctx.automation = AutomationRunner(cfg, state, ctx.engine, ctx.speaker, ctx.telegram, ctx.sounds, db,
+                                      zone_source=lambda: ctx.rules.zones if ctx.rules else None)
+    ctx.engine.automation = ctx.automation
+    await ctx.automation.load()
     tasks += [
         asyncio.create_task(ctx.rules.periodic(), name="rules"),
         asyncio.create_task(netcheck.run(cfg, state, bus), name="netcheck"),
         asyncio.create_task(ctx.telegram.outbox_worker(bus), name="outbox"),
         asyncio.create_task(retention_task(ctx), name="retention"),
         asyncio.create_task(status_log_task(ctx), name="status_log"),
+        asyncio.create_task(ctx.automation.tick_loop(), name="automation"),
     ]
+    ctx.automation.on_start()
 
     ctx.recorder = DatasetRecorder(cfg.path(cfg.get("recorder.dir", "dataset_raw")),
                                    cfg.path(cfg.get("recorder.log_csv", "dataset_raw/dataset_log.csv")),
@@ -186,6 +236,7 @@ async def amain() -> None:
         signal.signal(sig, request_stop)
 
     ctx.led.ready()
+    tasks.append(asyncio.create_task(announce_ready(ctx), name="announce_ready"))
     log.info("Guardian berjalan di http://%s:%s", cfg.get("api.host"), cfg.get("api.port"))
     try:
         await server.serve()
@@ -200,6 +251,8 @@ async def amain() -> None:
         if ctx.mqtt:
             ctx.mqtt.stop()
         ctx.speaker.stop()
+        if keepalive:
+            keepalive.stop()
         ctx.led.stop()
         await ctx.telegram.close()
         if db.conn:
