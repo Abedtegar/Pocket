@@ -1,4 +1,4 @@
-"""WebSocket /ws: push `status` (1 Hz) dan `event` / `event_update` (real-time)."""
+"""WebSocket /ws: push `status` (1 Hz), `event` / `event_update` dan `dets` (kotak deteksi, real-time)."""
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +22,7 @@ async def websocket_endpoint(ws: WebSocket):
         return
     await ws.accept()
     ctx = ws.app.state.ctx
-    q = ctx.bus.subscribe_tagged(["event", "event_update"])
+    q = ctx.bus.subscribe_tagged(["event", "event_update", "dets"])
     try:
         await ws.send_json({"type": "status", "data": build_status(ctx)})
         next_status = time.monotonic() + 1.0

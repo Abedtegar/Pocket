@@ -163,11 +163,14 @@ def test_panic_button_records_raw_state(monkeypatch):
     from guardian.sensors.panic_button import PanicButton
 
     class FakeBtn:
-        def __init__(self, chip, line):
-            pass
+        def __init__(self, chip, line, **kw):
+            self.nc = kw.get("normally_closed")
 
         def wait_edge(self, timeout):
             pb._stop.set()  # satu putaran saja
+            return False
+
+        def level_high(self):
             return False
 
         def is_pressed(self):
@@ -178,9 +181,11 @@ def test_panic_button_records_raw_state(monkeypatch):
 
     monkeypatch.setattr(hw, "InputButton", FakeBtn)
     st = State()
-    pb = PanicButton("gpiochip0", 5, 50, lambda: None, state=st)
+    pb = PanicButton("gpiochip0", 5, 50, lambda: None, state=st, button_type="nc")
     pb.run()
     assert st.get("raw")["panic"]["pressed"] is False
+    p = st.get("panic")
+    assert p["ok"] is True and p["type"] == "nc" and p["noise_count"] == 0
 
 
 def test_gps_records_raw_line():

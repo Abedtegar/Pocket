@@ -63,24 +63,32 @@ class OutputLines:
 
 
 class InputButton:
-    """Tombol ke GND dengan pull-up internal; ditekan = level LOW."""
+    """Tombol ke GND dengan pull-up (internal + resistor luar).
 
-    def __init__(self, chip: str, line: int, consumer: str = "guardian-panic"):
+    - `normally_closed=False` (NO): diam = HIGH, ditekan = LOW.
+    - `normally_closed=True`  (NC): diam = LOW (terhubung GND), ditekan = HIGH.
+    Kedua tepi dipantau; `debounce_ms` > 0 memakai debounce kernel (libgpiod v2) untuk membuang glitch pendek.
+    """
+
+    def __init__(self, chip: str, line: int, consumer: str = "guardian-panic", normally_closed: bool = False,
+                 debounce_ms: int = 0):
         self.offset = line
+        self.normally_closed = normally_closed
         if V2:
             from gpiod.line import Bias, Direction, Edge, Value
             self._Value = Value
             settings = gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_UP,
-                                          edge_detection=Edge.FALLING)
+                                          edge_detection=Edge.BOTH,
+                                          debounce_period=timedelta(milliseconds=max(0, debounce_ms)))
             self._req = gpiod.request_lines(chip_path(chip), consumer=consumer, config={line: settings})
         else:
             self._chip = gpiod.Chip(chip_path(chip))
             self._line = self._chip.get_line(line)
             flags = getattr(gpiod, "LINE_REQ_FLAG_BIAS_PULL_UP", 0)
-            self._line.request(consumer=consumer, type=gpiod.LINE_REQ_EV_FALLING_EDGE, flags=flags)
+            self._line.request(consumer=consumer, type=gpiod.LINE_REQ_EV_BOTH_EDGES, flags=flags)
 
     def wait_edge(self, timeout_s: float) -> bool:
-        """Tunggu falling edge. True jika ada edge (event dibaca habis)."""
+        """Tunggu perubahan level (tepi naik/turun). True jika ada (event dibaca habis)."""
         if V2:
             if self._req.wait_edge_events(timedelta(seconds=timeout_s)):
                 self._req.read_edge_events()
@@ -91,10 +99,13 @@ class InputButton:
             return True
         return False
 
-    def is_pressed(self) -> bool:
+    def level_high(self) -> bool:
         if V2:
-            return self._req.get_value(self.offset) == self._Value.INACTIVE
-        return self._line.get_value() == 0
+            return self._req.get_value(self.offset) == self._Value.ACTIVE
+        return self._line.get_value() == 1
+
+    def is_pressed(self) -> bool:
+        return self.level_high() == self.normally_closed
 
     def close(self) -> None:
         if V2:

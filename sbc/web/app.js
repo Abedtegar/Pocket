@@ -64,9 +64,10 @@ function showTab(name) {
   $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${name}`));
   // stream hanya dibuka di tab yang terlihat (hemat CPU SBC)
-  setStream($("#live-video"), name === "live" ? "/api/stream?view=processed" : null);
-  setStream($("#cam-raw"), name === "camera" ? "/api/stream?view=raw" : null);
-  setStream($("#cam-proc"), name === "camera" ? "/api/stream?view=processed" : null);
+  // Live: raw langsung dari kacamata (delay minimal) + kotak deteksi digambar di canvas
+  setStream($("#live-video"), name === "live" ? "raw" : null);
+  setStream($("#cam-raw"), name === "camera" ? "raw" : null);
+  setStream($("#cam-proc"), name === "camera" ? "processed" : null);
   if (name === "map") initMap();
   if (name === "zones") initZoneMap();
   if (name === "history") loadHistory();
@@ -74,17 +75,89 @@ function showTab(name) {
   if (name === "settings") { loadSettings(); loadTestSounds(); }
   if (name === "automation" && window.openAutomation) window.openAutomation();
 }
-function setStream(img, url) {
-  if (url) { if (!img.dataset.src) { img.src = url + "&t=" + Date.now(); img.dataset.src = url; } }
-  else if (img.dataset.src) { img.removeAttribute("src"); delete img.dataset.src; }
+// Video ditarik satu frame per permintaan (/api/frame): frame berikutnya baru diminta setelah frame ini
+// tampil, jadi tidak ada frame yang mengantre di jaringan dan delay tidak menumpuk saat koneksi lambat.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function setStream(img, view) {
+  const cur = img._stream;
+  if (cur && cur.view === view) return;
+  if (cur) { cur.stop = true; img._stream = null; }
+  if (!view) { img.removeAttribute("src"); return; }
+  const st = { view, stop: false };
+  img._stream = st;
+  pullFrames(img, st);
 }
-$("#live-video").addEventListener("load", () => $("#live-overlay").classList.add("hidden"));
-$("#live-video").addEventListener("error", () => {
-  $("#live-overlay").classList.remove("hidden");
-  const img = $("#live-video");
-  delete img.dataset.src;
-  setTimeout(() => currentTab === "live" && setStream(img, "/api/stream?view=processed"), 3000);
-});
+async function pullFrames(img, st) {
+  let seq = -1, url = null, fails = 0;
+  while (!st.stop) {
+    if (document.hidden) { await sleep(500); continue; }
+    const t0 = performance.now();
+    let gap = 1000 / 15;
+    try {
+      const r = await fetch(`/api/frame?view=${st.view}&after=${seq}`, { credentials: "same-origin", cache: "no-store" });
+      if (st.stop) break;
+      if (r.status === 401) { showLogin(); throw new Error("login diperlukan"); }
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      seq = Number(r.headers.get("X-Seq") ?? seq);
+      gap = 1000 / (Number(r.headers.get("X-Max-Fps")) || 15);
+      if (r.status === 200) {
+        const u = URL.createObjectURL(await r.blob());
+        if (st.stop) { URL.revokeObjectURL(u); break; }
+        img.src = u;
+        await img.decode().catch(() => {});
+        if (url) URL.revokeObjectURL(url);
+        url = u;
+        fails = 0;
+        img.dispatchEvent(new Event("frame"));
+      }
+    } catch (e) {
+      if (st.stop) break;
+      img.dispatchEvent(new Event("streamerror"));
+      await sleep(Math.min(3000, 500 * ++fails));
+      continue;
+    }
+    const wait = gap - (performance.now() - t0);
+    if (wait > 0) await sleep(wait);
+  }
+  if (url && img.src !== url) URL.revokeObjectURL(url);
+}
+$("#live-video").addEventListener("frame", () => { $("#live-overlay").classList.add("hidden"); drawBoxes(); });
+$("#live-video").addEventListener("streamerror", () => $("#live-overlay").classList.remove("hidden"));
+
+// ---------------- Kotak deteksi (dari WS "dets", koordinat frame raw) ----------------
+const BOX_STALE_MS = 1500; // kotak dihapus bila tak ada pembaruan selama ini
+let lastDets = null;
+function onDets(d) { lastDets = { ...d, at: performance.now() }; drawBoxes(); }
+function drawBoxes() {
+  const cv = $("#live-boxes"), img = $("#live-video");
+  if (!cv) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const d = lastDets;
+  if (!d || !d.dets.length || !d.w || performance.now() - d.at > BOX_STALE_MS) return;
+  // posisi gambar di dalam kotak (object-fit: contain)
+  const iw = img.naturalWidth || d.w, ih = img.naturalHeight || d.h;
+  const s = Math.min(W / iw, H / ih), ox = (W - iw * s) / 2, oy = (H - ih * s) / 2;
+  const kx = iw * s / d.w, ky = ih * s / d.h; // deteksi bisa dari frame beresolusi lain (framesize baru diganti)
+  g.lineWidth = 2; g.font = "12px system-ui, sans-serif"; g.textBaseline = "bottom";
+  for (const b of d.dets) {
+    const [x1, y1, x2, y2] = b.box;
+    const color = b.hot ? "#ff3b30" : "#ffb800";
+    const x = ox + x1 * kx, y = oy + y1 * ky, w = (x2 - x1) * kx, h = (y2 - y1) * ky;
+    g.strokeStyle = color; g.strokeRect(x, y, w, h);
+    const text = `${b.label} ${b.conf.toFixed(2)}`;
+    const tw = g.measureText(text).width + 6, ty = Math.max(14, y);
+    g.fillStyle = color; g.fillRect(x, ty - 14, tw, 14);
+    g.fillStyle = "#000"; g.fillText(text, x + 3, ty - 1);
+  }
+}
+setInterval(() => lastDets && performance.now() - lastDets.at > BOX_STALE_MS && (drawBoxes(), lastDets = null), 500);
+window.addEventListener("resize", drawBoxes);
 
 // ---------------- WebSocket ----------------
 let ws = null;
@@ -99,6 +172,7 @@ function connectWs() {
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);
     if (msg.type === "status") renderStatus(msg.data);
+    else if (msg.type === "dets") onDets(msg.data);
     else if (msg.type === "event") onEvent(msg.data);
     else if (msg.type === "event_update" && currentTab === "history") loadHistory();
   };
@@ -106,6 +180,18 @@ function connectWs() {
 
 // ---------------- Status (Live) ----------------
 function chip(text, cls) { return `<span class="chip ${cls}">${esc(text)}</span>`; }
+function panicChip(p) {
+  if (!p || !p.enabled) return "";
+  const noise = p.noise_count ? ` · noise ${p.noise_count}×` : "";
+  if (p.ok === false) return chip(`tombol panic error: ${p.error || "?"}`, "bad");
+  if (p.ok == null) return chip("tombol panic belum siap", "warn");
+  if (p.pressed) return chip("tombol panic DITEKAN", "bad");
+  const last = p.last_press_age_s != null ? ` · terakhir ${fmtAge(p.last_press_age_s)} lalu` : "";
+  return chip(`tombol panic siap (${(p.type || "").toUpperCase()})${last}${noise}`, p.noise_count ? "warn" : "ok");
+}
+function fmtAge(s) {
+  return s < 60 ? `${Math.round(s)} dtk` : s < 3600 ? `${Math.round(s / 60)} mnt` : `${Math.round(s / 3600)} jam`;
+}
 function renderStatus(s) {
   lastStatus = s;
   const hr = s.hr;
@@ -130,7 +216,7 @@ function renderStatus(s) {
   $("#s-cputemp").style.color = h.cpu_temp_c >= 80 ? "var(--bad)" : h.cpu_temp_c >= 70 ? "var(--warn)" : "";
   $("#s-host").textContent = h.cpu_temp_c == null ? "sensor suhu tidak tersedia"
     : `beban ${h.load1 ?? "?"} / ${h.cpus ?? "?"} core · RAM ${h.mem_used_pct ?? "?"}%` +
-      (h.cpu_temp_c >= 80 ? " · PANAS, risiko throttling" : "");
+      (s.vision.thermal_throttled ? " · vision diperlambat (panas)" : h.cpu_temp_c >= 80 ? " · PANAS, risiko throttling" : "");
   const v = s.vision;
   $("#s-vfps").textContent = v.paused ? "jeda" : v.fps;
   $("#s-dets").textContent = !v.model_ok ? (v.error || "model belum ada") :
@@ -141,7 +227,9 @@ function renderStatus(s) {
     chip(s.internet ? "internet ok" : "internet putus", s.internet ? "ok" : "warn"),
     s.gps.enabled ? chip(s.gps.fix ? `GPS fix (${s.gps.sats} sat)` : "GPS belum fix", s.gps.fix ? "ok" : "warn") : "",
     chip(`LED ${LED_LABEL[s.led.color] || s.led.color} ${s.led.pattern}`, ""),
+    panicChip(s.panic),
     s.alarm.active ? chip("ALARM belum ditangani", "bad") : "",
+    s.vision.thermal_throttled ? chip("vision diperlambat: CPU panas", "warn") : "",
     s.recorder.active ? chip(`REC ${s.recorder.frames} frame`, "bad") : "",
     s.talk && s.talk.active ? chip(`🎙 orang tua bicara ${Math.round(s.talk.seconds || 0)} s`, "warn") : "",
   ].join("");

@@ -75,3 +75,90 @@ def test_validate_sensor():
     ok, err = validate_sensor({"brightness": 1, "quality": 99, "framesize": "vga", "vflip": True, "x": 1})
     assert ok == {"brightness": 1, "framesize": "VGA", "vflip": 1}
     assert set(err) == {"quality", "x"}
+
+
+class _Cfg(dict):
+    def get(self, key, default=None):
+        return super().get(key, default)
+
+
+def test_thermal_governor_hysteresis():
+    from guardian.vision.pipeline import THERMAL_CHECK_S, ThermalGovernor
+    temps = iter([70, 76, 72, 67, 80])
+    gov = ThermalGovernor(read_temp=lambda: next(temps))
+    cfg = _Cfg({"vision.thermal.hot_c": 75, "vision.thermal.cool_c": 68, "vision.thermal.min_fps": 1.5})
+    t = 0.0
+    out = []
+    for _ in range(5):
+        out.append(gov.max_fps(cfg, 3.0, t))
+        t += THERMAL_CHECK_S
+    # 70 normal, 76 rem, 72 tetap rem (histeresis), 67 lepas, 80 rem lagi
+    assert out == [3.0, 1.5, 1.5, 3.0, 1.5]
+    assert gov.max_fps(_Cfg({"vision.thermal.enabled": False}), 3.0, t) == 3.0
+
+
+def test_pipeline_skips_encode_without_viewer(monkeypatch):
+    import cv2
+    import time
+    from guardian.vision import pipeline as pl
+    from guardian.state import State
+
+    img = np.zeros((48, 64, 3), np.uint8)
+    jpeg = cv2.imencode(".jpg", img)[1].tobytes()
+    p = pl.VisionPipeline(_Cfg({"vision.enabled": True}), State(), reader=None,
+                          preprocessor=Preprocessor(PreprocessConfig()), detector=None,
+                          on_trigger=lambda *a: None)
+    calls = []
+    real = cv2.imencode
+    monkeypatch.setattr(pl.cv2, "imencode", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    p._last_view = 0.0
+    p._process(jpeg)
+    assert calls == [] and p._proc_jpeg is None and p._raw_jpeg == jpeg
+    p.latest()  # ada penonton
+    p._process(jpeg)
+    assert calls and p._proc_jpeg
+
+
+@pytest.mark.parametrize("rotate", [0, 90, 180, 270])
+@pytest.mark.parametrize("flip", ["none", "h", "v"])
+@pytest.mark.parametrize("roi", [None, (0.1, 0.2, 0.7, 0.6)])
+def test_box_to_raw_inverts_geometry(rotate, flip, roi):
+    """Kotak yang ditemukan di frame hasil preprocess harus kembali tepat ke posisinya di frame raw."""
+    raw = np.zeros((240, 320, 3), np.uint8)
+    raw[100:140, 150:210] = 255  # objek di raw: xyxy (150,100,210,140)
+    cfg = PreprocessConfig.from_dict({"rotate": rotate, "flip": flip, "roi": list(roi) if roi else None})
+    pre = Preprocessor(cfg)
+    proc = pre.apply(raw)
+    ys, xs = np.nonzero(proc[:, :, 0])
+    box = [xs.min(), ys.min(), xs.max() + 1, ys.max() + 1]
+    got = Preprocessor.box_to_raw(box, 320, 240, cfg)
+    assert got == pytest.approx([150, 100, 210, 140], abs=1)
+
+
+def test_pipeline_sends_dets_in_raw_coords_and_clears_once():
+    import cv2
+    from guardian.vision import pipeline as pl
+    from guardian.state import State
+
+    class _Det:
+        def __init__(self):
+            self.dets = [{"label": "senjata_tajam", "conf": 0.9, "box": [10, 20, 30, 40]}]
+
+        def detect(self, img, conf, iou):
+            return list(self.dets), {"infer": 1.0}
+
+    det = _Det()
+    sent = []
+    jpeg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
+    cfg = PreprocessConfig.from_dict({"flip": "h"})
+    p = pl.VisionPipeline(_Cfg({"vision.enabled": True, "vision.classes": ["senjata_tajam"]}), State(),
+                          reader=None, preprocessor=Preprocessor(cfg), detector=det,
+                          on_trigger=lambda *a: None, on_dets=sent.append)
+    p._process(jpeg)
+    assert sent[-1]["w"] == 64 and sent[-1]["h"] == 48
+    assert sent[-1]["dets"][0]["box"] == [34, 20, 54, 40]  # flip h: x -> 64 - x
+    assert sent[-1]["dets"][0]["hot"] is True
+    det.dets = []
+    p._process(jpeg)
+    p._process(jpeg)
+    assert len(sent) == 2 and sent[-1]["dets"] == []  # kosong dikirim sekali saja

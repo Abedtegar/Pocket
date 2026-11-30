@@ -104,6 +104,12 @@ class OnnxBackend:
         import onnxruntime as ort
         so = ort.SessionOptions()
         so.intra_op_num_threads = threads
+        so.inter_op_num_threads = 1
+        so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        # Bawaan ORT: thread worker terus spin-wait di sela inferensi -> semua core 100 % walau vision
+        # hanya beberapa fps (panas + throttling). Matikan: thread tidur saat menunggu frame berikutnya.
+        so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        so.add_session_config_entry("session.inter_op.allow_spinning", "0")
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         self.sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
         self.input_name = self.sess.get_inputs()[0].name

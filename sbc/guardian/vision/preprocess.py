@@ -115,6 +115,39 @@ class Preprocessor:
             self._clahe = (clip, cv2.createCLAHE(clipLimit=clip, tileGridSize=(8, 8)))
         return self._clahe[1]
 
+    @staticmethod
+    def box_to_raw(box, raw_w: int, raw_h: int, c: PreprocessConfig) -> list[int]:
+        """Petakan bbox xyxy di frame hasil preprocess kembali ke koordinat frame mentah (raw_w x raw_h).
+
+        Kebalikan urutan apply(): ROI (geser) -> flip -> rotate. Hanya geometri yang berpengaruh.
+        """
+        if not c.enabled:
+            return [int(v) for v in box]
+        # dimensi setelah rotate dan flip (flip tidak mengubah dimensi)
+        rw, rh = (raw_h, raw_w) if c.rotate in (90, 270) else (raw_w, raw_h)
+        x0 = y0 = 0
+        if c.roi:
+            x, y, _, _ = c.roi
+            x0, y0 = int(x * rw), int(y * rh)
+
+        def pt(u: float, v: float) -> tuple[float, float]:
+            u, v = u + x0, v + y0  # batalkan ROI
+            if c.flip == "h":
+                u = rw - u
+            elif c.flip == "v":
+                v = rh - v
+            if c.rotate == 90:     # (x, y) -> (H - y, x)
+                return v, raw_h - u
+            if c.rotate == 180:
+                return raw_w - u, raw_h - v
+            if c.rotate == 270:    # (x, y) -> (y, W - x)
+                return raw_w - v, u
+            return u, v
+
+        ax, ay = pt(box[0], box[1])
+        bx, by = pt(box[2], box[3])
+        return [int(round(min(ax, bx))), int(round(min(ay, by))), int(round(max(ax, bx))), int(round(max(ay, by)))]
+
     def apply(self, img: np.ndarray) -> np.ndarray:
         c = self._cfg  # ambil sekali agar konsisten satu frame
         if not c.enabled:

@@ -35,6 +35,8 @@ class State:
             "recorder": {"active": False, "session": None, "frames": 0, "fps": 0.0},
             "mqtt": {"connected": False},
             "talk": {"active": False, "since": None},
+            "panic": {"enabled": False, "ok": None, "pressed": None, "level": None, "type": None,
+                      "noise_count": 0, "press_count": 0, "last_press": None, "error": None},
         }
 
     def update(self, section: str, **kw: Any) -> None:

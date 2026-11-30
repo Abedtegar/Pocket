@@ -1,7 +1,13 @@
 """Thread vision: frame terbaru -> decode -> preprocess -> YOLO -> NMS -> temporal.
 
 Selalu memproses frame TERBARU (bukan antrean) agar latensi tidak menumpuk.
-Menyimpan JPEG beranotasi (raw & processed) untuk /api/stream dan snapshot event.
+Menyimpan JPEG processed beranotasi untuk view "processed" dan snapshot event; encode JPEG hanya
+dikerjakan bila ada yang menonton (latest() dipanggil dalam VIEW_TIMEOUT_S terakhir) atau ada deteksi.
+Preview raw TIDAK lewat sini (langsung dari StreamReader agar tidak tertahan inferensi); kotak deteksi
+dikirim terpisah lewat on_dets (koordinat frame raw) untuk digambar di browser.
+
+Rem termal: bila suhu CPU >= vision.thermal.hot_c, fps vision diturunkan ke vision.thermal.min_fps
+sampai suhu <= vision.thermal.cool_c (histeresis).
 """
 from __future__ import annotations
 
@@ -13,6 +19,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from ..sysinfo import cpu_temp_c
 from .detector import Detector, draw_detections
 from .preprocess import Preprocessor
 from .temporal import TemporalFilter
@@ -20,9 +27,45 @@ from .temporal import TemporalFilter
 log = logging.getLogger(__name__)
 
 
+VIEW_TIMEOUT_S = 3.0
+THERMAL_CHECK_S = 5.0
+
+
+class ThermalGovernor:
+    """Batas fps vision berdasarkan suhu CPU dengan histeresis."""
+
+    def __init__(self, read_temp: Callable[[], float | None] = cpu_temp_c):
+        self.read_temp = read_temp
+        self.throttled = False
+        self.temp: float | None = None
+        self._next = 0.0
+
+    def max_fps(self, cfg, base_fps: float, now: float) -> float:
+        if not cfg.get("vision.thermal.enabled", True):
+            self.throttled = False
+            return base_fps
+        if now >= self._next:
+            self._next = now + THERMAL_CHECK_S
+            self.temp = self.read_temp()
+            hot = float(cfg.get("vision.thermal.hot_c", 75))
+            cool = float(cfg.get("vision.thermal.cool_c", 68))
+            if self.temp is not None:
+                if not self.throttled and self.temp >= hot:
+                    self.throttled = True
+                    log.warning("CPU %.1f °C >= %.0f °C: vision diturunkan ke %s fps", self.temp, hot,
+                                cfg.get("vision.thermal.min_fps", 1.5))
+                elif self.throttled and self.temp <= cool:
+                    self.throttled = False
+                    log.info("CPU %.1f °C <= %.0f °C: vision kembali %s fps", self.temp, cool, base_fps)
+        if self.throttled:
+            return min(base_fps, float(cfg.get("vision.thermal.min_fps", 1.5)))
+        return base_fps
+
+
 class VisionPipeline(threading.Thread):
     def __init__(self, cfg, state, reader, preprocessor: Preprocessor, detector: Detector | None,
-                 on_trigger: Callable[[dict, bytes], None]):
+                 on_trigger: Callable[[dict, bytes], None],
+                 on_dets: Callable[[dict], None] | None = None):
         super().__init__(name="vision", daemon=True)
         self.cfg = cfg
         self.state = state
@@ -30,6 +73,8 @@ class VisionPipeline(threading.Thread):
         self.pre = preprocessor
         self.detector = detector
         self.on_trigger = on_trigger
+        self.on_dets = on_dets
+        self._dets_shown = False  # terakhir kali mengirim kotak non-kosong (agar kotak dihapus sekali)
         self._stop = threading.Event()
         self._paused = threading.Event()
         self._cond = threading.Condition()
@@ -39,6 +84,8 @@ class VisionPipeline(threading.Thread):
         self._temporal = TemporalFilter(cfg.get("vision.temporal_n", 3), cfg.get("vision.temporal_m", 5))
         self._fps = 0.0
         self._last_done = 0.0
+        self._last_view = 0.0  # monotonic; terakhir kali ada yang mengambil JPEG
+        self.thermal = ThermalGovernor()
 
     # ---- kontrol ----
     def stop(self) -> None:
@@ -57,6 +104,7 @@ class VisionPipeline(threading.Thread):
         return self._paused.is_set()
 
     def latest(self, view: str = "processed") -> tuple[bytes | None, int]:
+        self._last_view = time.monotonic()
         with self._cond:
             return (self._proc_jpeg if view == "processed" else self._raw_jpeg), self._out_seq
 
@@ -66,6 +114,18 @@ class VisionPipeline(threading.Thread):
             self._out_seq += 1
             self._cond.notify_all()
 
+    def _send_dets(self, dets: list[dict], w: int, h: int, targets: set[str]) -> None:
+        """Kirim kotak deteksi (koordinat raw) ke penonton; frame tanpa deteksi dikirim sekali saja."""
+        if self.on_dets is None or (not dets and not self._dets_shown):
+            return
+        self._dets_shown = bool(dets)
+        try:
+            self.on_dets({"w": w, "h": h, "t": time.time(), "dets": [
+                {"label": d["label"], "conf": round(float(d["conf"]), 2), "box": d["box"],
+                 "hot": not targets or d["label"] in targets} for d in dets[:10]]})
+        except Exception:
+            log.exception("on_dets gagal")
+
     # ---- loop ----
     def run(self) -> None:
         last_seq = -1
@@ -74,7 +134,8 @@ class VisionPipeline(threading.Thread):
             jpeg, ts, seq = self.reader.wait_new(last_seq, timeout=1.0)
             if jpeg is None or seq == last_seq:
                 continue
-            max_fps = float(self.cfg.get("vision.max_fps", 5) or 5)
+            max_fps = self.thermal.max_fps(self.cfg, float(self.cfg.get("vision.max_fps", 5) or 5),
+                                           time.monotonic())
             wait = (1.0 / max_fps) - (time.perf_counter() - last_t)
             if wait > 0:
                 if self._stop.wait(wait):
@@ -85,6 +146,7 @@ class VisionPipeline(threading.Thread):
             if self._paused.is_set():
                 # saat merekam dataset: tidak decode/deteksi, cukup teruskan JPEG mentah untuk pratinjau
                 self._store(jpeg, jpeg)
+                self._send_dets([], 0, 0, set())
                 continue
             try:
                 self._process(jpeg)
@@ -98,6 +160,7 @@ class VisionPipeline(threading.Thread):
         if img is None:
             return
         t1 = time.perf_counter()
+        pre_cfg = self.pre.config
         proc = self.pre.apply(img)
         t2 = time.perf_counter()
         lat = {"decode": (t1 - t0) * 1000, "preprocess": (t2 - t1) * 1000}
@@ -117,24 +180,24 @@ class VisionPipeline(threading.Thread):
         t3 = time.perf_counter()
         lat["total"] = (t3 - t0) * 1000
 
-        # anotasi
-        proc_vis = draw_detections(proc.copy(), dets, targets) if dets else proc
-        ok, proc_buf = cv2.imencode(".jpg", proc_vis, [cv2.IMWRITE_JPEG_QUALITY, 80])
-        if dets and self.pre.config.is_geometric_identity:
-            raw_vis = draw_detections(img.copy(), dets, targets)
-            _, raw_buf = cv2.imencode(".jpg", raw_vis, [cv2.IMWRITE_JPEG_QUALITY, 80])
-            raw_bytes = raw_buf.tobytes()
+        # anotasi + encode JPEG: hanya bila ada penonton, ada deteksi, atau dibutuhkan snapshot event
+        viewing = time.monotonic() - self._last_view < VIEW_TIMEOUT_S
+        if viewing or dets or passed:
+            proc_vis = draw_detections(proc.copy(), dets, targets) if dets else proc
+            ok, proc_buf = cv2.imencode(".jpg", proc_vis, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            proc_bytes = proc_buf.tobytes() if ok else None
         else:
-            raw_bytes = jpeg
-        proc_bytes = proc_buf.tobytes() if ok else None
-        self._store(raw_bytes, proc_bytes)
+            proc_bytes = None  # tak ada penonton: lewati encode (hemat CPU)
+        self._store(jpeg, proc_bytes)
+        h, w = img.shape[:2]
+        self._send_dets([dict(d, box=self.pre.box_to_raw(d["box"], w, h, pre_cfg)) for d in dets], w, h, targets)
 
         now = time.time()
         if self._last_done:
             inst = 1.0 / max(1e-3, now - self._last_done)
             self._fps = inst if self._fps == 0 else 0.8 * self._fps + 0.2 * inst
         self._last_done = now
-        self.state.update("vision", fps=round(self._fps, 2),
+        self.state.update("vision", fps=round(self._fps, 2), thermal_throttled=self.thermal.throttled,
                           latency_ms={k: round(v, 1) for k, v in lat.items()},
                           detections=dets[:10], error=None)
         if passed and best is not None and proc_bytes:

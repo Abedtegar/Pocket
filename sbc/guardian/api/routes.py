@@ -187,32 +187,92 @@ async def put_settings(request: Request, body: dict = Body(...)):
 
 
 # ---------------- video ----------------
-async def _mjpeg(request: Request, view: str):
+# view "raw": JPEG langsung dari StreamReader (tidak menunggu inferensi -> delay minimal);
+# view "processed": hasil preprocess + anotasi dari pipeline vision (ikut fps vision).
+def _max_fps(ctx) -> float:
+    return max(0.5, float(ctx.cfg.get("api.stream_max_fps", 15)))
+
+
+def _frame_now(ctx, view: str) -> tuple[bytes | None, int]:
+    if view == "raw":
+        jpeg, _, seq = ctx.reader.latest()
+        return jpeg, seq
+    return ctx.pipeline.latest(view)  # sekaligus menandai ada penonton -> pipeline meng-encode
+
+
+async def _next_frame(ctx, view: str, last_seq: int, timeout: float) -> tuple[bytes | None, int]:
+    """Frame dengan seq != last_seq, menunggu maks `timeout` detik. Raw dibangunkan callback reader."""
+    jpeg, seq = _frame_now(ctx, view)
+    if jpeg and seq != last_seq:
+        return jpeg, seq
+    loop = asyncio.get_running_loop()
+    ev = asyncio.Event()
+    cb = None
+    if view == "raw":
+        def cb(_jpeg, _ts):
+            loop.call_soon_threadsafe(ev.set)
+        ctx.reader.add_frame_callback(cb)
+    try:
+        deadline = loop.time() + timeout
+        while loop.time() < deadline:
+            ev.clear()
+            try:
+                await asyncio.wait_for(ev.wait(), timeout=0.05 if cb is None else deadline - loop.time())
+            except asyncio.TimeoutError:
+                pass
+            jpeg, seq = _frame_now(ctx, view)
+            if jpeg and seq != last_seq:
+                return jpeg, seq
+        return jpeg, seq
+    finally:
+        if cb is not None:
+            ctx.reader.remove_frame_callback(cb)
+
+
+@router.get("/api/frame")
+async def frame(request: Request, view: str = Query("raw", pattern="^(raw|processed)$"),
+                after: int = Query(-1)):
+    """Satu frame terbaru yang lebih baru dari `after` (pull: klien minta frame berikutnya setelah yang ini
+    tampil, jadi tidak ada antrean frame di jaringan -> delay tidak menumpuk walau koneksi lambat)."""
     ctx = ctx_of(request)
-    interval = 1.0 / max(0.5, float(ctx.cfg.get("api.stream_max_fps", 5)))
+    jpeg, seq = await _next_frame(ctx, view, after, timeout=2.0)
+    headers = {"Cache-Control": "no-store", "X-Seq": str(seq), "X-Max-Fps": str(_max_fps(ctx))}
+    if not jpeg:
+        raise HTTPException(503, "belum ada frame")
+    if seq == after:
+        return Response(status_code=204, headers=headers)
+    return Response(jpeg, media_type="image/jpeg", headers=headers)
+
+
+@router.get("/api/stream")
+async def stream(request: Request, view: str = Query("processed", pattern="^(raw|processed)$")):
+    """MJPEG (kompatibilitas/klien lain). Web memakai /api/frame."""
+    ctx = ctx_of(request)
+    interval = 1.0 / _max_fps(ctx)
 
     async def gen():
         last = -1
+        loop = asyncio.get_running_loop()
         while not await request.is_disconnected():
-            jpeg, seq = ctx.pipeline.latest(view)
+            t0 = loop.time()
+            jpeg, seq = await _next_frame(ctx, view, last, timeout=1.0)
             if jpeg and seq != last:
                 last = seq
                 yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
                        + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
-            await asyncio.sleep(interval)
+            rest = interval - (loop.time() - t0)
+            if rest > 0:
+                await asyncio.sleep(rest)
 
     return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame",
                              headers={"Cache-Control": "no-store"})
 
 
-@router.get("/api/stream")
-async def stream(request: Request, view: str = Query("processed", pattern="^(raw|processed)$")):
-    return await _mjpeg(request, view)
-
-
 @router.get("/api/camera/snapshot")
 async def camera_snapshot(request: Request, view: str = Query("processed", pattern="^(raw|processed)$")):
-    jpeg, _ = ctx_of(request).pipeline.latest(view)
+    ctx = ctx_of(request)
+    _, seq = _frame_now(ctx, view)  # processed: frame lama mungkin belum ter-encode; tunggu frame baru
+    jpeg, _ = await _next_frame(ctx, view, seq, timeout=2.0)
     if not jpeg:
         raise HTTPException(503, "belum ada frame")
     return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})

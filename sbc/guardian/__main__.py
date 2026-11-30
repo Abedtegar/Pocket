@@ -156,7 +156,8 @@ async def amain() -> None:
 
     ctx.engine = EventEngine(cfg, state, bus, db, snapshots, ctx.telegram, ctx.speaker, frame_source)
     ctx.pipeline = VisionPipeline(cfg, state, ctx.reader, ctx.preprocessor, ctx.detector,
-                                  ctx.engine.on_detection_threadsafe)
+                                  ctx.engine.on_detection_threadsafe,
+                                  on_dets=lambda m: bus.publish_threadsafe("dets", m))
     ctx.pipeline.start()
 
     # ---- MQTT + preset kamera ----
@@ -190,8 +191,9 @@ async def amain() -> None:
     if cfg.get("panic.enabled", True):
         from .sensors.panic_button import PanicButton
         PanicButton(cfg.get("panic.gpio_chip", "gpiochip0"), int(cfg.get("panic.line", 0)),
-                    int(cfg.get("panic.debounce_ms", 50)), ctx.engine.trigger_panic_threadsafe,
-                    state=state).start()
+                    int(cfg.get("panic.debounce_ms", 20)), ctx.engine.trigger_panic_threadsafe,
+                    state=state, button_type=cfg.get("panic.button_type", "no"),
+                    confirm_ms=int(cfg.get("panic.confirm_ms", 100))).start()
     if cfg.get("power.enabled", True) or cfg.get("power.fake_voltage") is not None:
         from .sensors.power import PowerMonitor
         ctx.power = PowerMonitor(cfg, state, bus)

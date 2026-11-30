@@ -19,19 +19,24 @@ mqtt:
 vision:
   enabled: true
   backend: onnx            # onnx | ncnn (K2)
-  model: models/yolov5n_weapon.onnx   # untuk ncnn: folder berisi *.param + *.bin
+  model: models/yolov5n_weapon_multi.onnx   # untuk ncnn: folder berisi *.param + *.bin
   ncnn_input: in0          # nama blob input NCNN (pnnx: in0, onnx2ncnn: images)
   ncnn_output: out0        # nama blob output NCNN (pnnx: out0, onnx2ncnn: output)
   arch: yolov5             # output [1, N, 5+C], NMS dilakukan sendiri
   imgsz: 320
   iou: 0.45
   conf: 0.45
-  names: [senjata_tajam]   # nama kelas sesuai indeks model; untuk uji model COCO set [] (80 kelas otomatis)
-  classes: [senjata_tajam] # kelas yang dianggap senjata (K13: satu kelas gabungan; COCO: [knife])
+  names: [pisau, celurit, parang_golok, gunting, tongkat_pemukul]   # urutan = indeks kelas model; uji model COCO set [] (80 kelas otomatis)
+  classes: [pisau, celurit, parang_golok, gunting, tongkat_pemukul] # kelas yang memicu alarm (model lama 1 kelas: [senjata_tajam])
   temporal_n: 3            # terdeteksi di 3
   temporal_m: 5            # dari 5 frame terakhir
-  max_fps: 5
-  threads: 4
+  max_fps: 3               # 3 fps cukup untuk senjata; temporal 3/5 = jendela ±1,7 s
+  threads: 2               # thread inferensi ONNX; 2 core sisanya untuk stream, web, audio, MQTT
+  thermal:                 # rem termal: turunkan fps vision saat CPU panas (histeresis)
+    enabled: true
+    hot_c: 75              # >= ini -> vision diperlambat ke min_fps
+    cool_c: 68             # <= ini -> kembali ke max_fps
+    min_fps: 1.5
 
 camera:
   active_preset: default
@@ -87,7 +92,9 @@ panic:
   enabled: true
   gpio_chip: gpiochip0     # PI0 = pin 29 (+ GND pin 30)
   line: 256                # PI0 = 8*32+0
-  debounce_ms: 50
+  button_type: no          # no = normally open (ditekan = LOW) | nc = normally closed (ditekan = HIGH)
+  debounce_ms: 200          # debounce kernel: glitch lebih pendek dari ini dibuang
+  confirm_ms: 500          # level "ditekan" harus stabil sekian ms baru dianggap tekanan (anti-noise)
 
 power:
   enabled: true
@@ -191,7 +198,7 @@ recorder:
 api:
   host: 0.0.0.0
   port: 8000
-  stream_max_fps: 5
+  stream_max_fps: 15       # batas fps preview web (raw diteruskan apa adanya dari ESP)
 
 logging:
   level: INFO

@@ -1,51 +1,9 @@
 """Bentuk JSON status terkini (dipakai GET /api/status dan WebSocket)."""
 from __future__ import annotations
 
-import glob
-import os
 import time
 
-_CPU_ZONE: str | None = None
-
-
-def _cpu_zone() -> str | None:
-    """Cari thermal zone CPU (H618: 'cpu-thermal'); fallback zona pertama."""
-    global _CPU_ZONE
-    if _CPU_ZONE is None:
-        zones = sorted(glob.glob("/sys/class/thermal/thermal_zone*"))
-        for z in zones:
-            try:
-                if "cpu" in open(f"{z}/type").read().lower():
-                    _CPU_ZONE = z
-                    break
-            except OSError:
-                pass
-        else:
-            _CPU_ZONE = zones[0] if zones else ""
-    return _CPU_ZONE or None
-
-
-def host_stats() -> dict:
-    out = {"cpu_temp_c": None, "load1": None, "cpus": os.cpu_count(), "mem_used_pct": None}
-    z = _cpu_zone()
-    if z:
-        try:
-            out["cpu_temp_c"] = round(int(open(f"{z}/temp").read()) / 1000, 1)
-        except (OSError, ValueError):
-            pass
-    try:
-        out["load1"] = round(os.getloadavg()[0], 2)
-    except OSError:
-        pass
-    try:
-        mem = {}
-        for line in open("/proc/meminfo"):
-            k, v = line.split(":", 1)
-            mem[k] = int(v.split()[0])
-        out["mem_used_pct"] = round(100 * (1 - mem["MemAvailable"] / mem["MemTotal"]))
-    except (OSError, KeyError, ValueError, ZeroDivisionError):
-        pass
-    return out
+from ..sysinfo import host_stats
 
 
 def _age(ts):
@@ -70,7 +28,11 @@ def build_status(ctx) -> dict:
                                          "remaining_h", "fake")},
         "vision": {"enabled": v["enabled"], "model_ok": v["model_ok"], "fps": v["fps"],
                    "latency_ms": v["latency_ms"], "detections": v["detections"], "paused": v["paused"],
-                   "error": v["error"]},
+                   "error": v["error"], "thermal_throttled": v.get("thermal_throttled", False)},
+        "panic": {"enabled": ctx.cfg.get("panic.enabled", True), "ok": st["panic"]["ok"],
+                  "pressed": st["panic"]["pressed"], "type": st["panic"]["type"],
+                  "noise_count": st["panic"]["noise_count"], "press_count": st["panic"]["press_count"],
+                  "last_press_age_s": _age(st["panic"]["last_press"]), "error": st["panic"]["error"]},
         "led": st["led"],
         "internet": st["net"]["internet"],
         "mqtt": st["mqtt"]["connected"],

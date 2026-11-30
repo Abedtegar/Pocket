@@ -11,7 +11,7 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 |---|---|---|
 | `sbc/` program pocket device (M4–M7b) | Kode lengkap | Orange Pi (Arch Linux ARM): 31 unit test lulus. **28-11-2026: berjalan sebagai service systemd** (`guardian.service` enabled). Speaker Bluetooth terverifikasi; INA219 kalibrasi terverifikasi (wiring belum final); uji event satu per satu **belum** |
 | `kamera esp32s3/` firmware kacamata (M1–M2) | Kode lengkap, fw 2.0.0 | **Terverifikasi 27-11-2026**: stream MJPEG tampil di browser, MQTT `online`/`hr`/`status`/`camera/state` diterima di Orange Pi |
-| Model senjata (M8) | **Tahap 1 selesai**: `sbc/models/yolov5n_weapon.onnx` (1 kelas, 150 epoch, data publik: scissors, machete, knife-detection, machete-celurit + negatif COCO). Val: mAP50 0.904, mAP50-95 ≈ 0.55, P ≈ 0.92, R ≈ 0.82 | Benchmark Orange Pi (ONNX, 4 thread, 320): infer 132 ms (p95 190), total 141 ms, **7.1 FPS**, RAM 114 MB, suhu CPU naik 61 → 80 °C. Belum diuji langsung dengan kacamata |
+| Model senjata (M8) | **Tahap 1 multi-kelas terpasang (30-11-2026)**: `sbc/models/yolov5n_weapon_multi.onnx` (5 kelas `pisau, celurit, parang_golok, gunting, tongkat_pemukul`, notebook `sbc/models/train_multiclass.ipynb`), output [1, 6300, 10]; `config.yaml` sudah diarahkan ke model ini. Val (data publik): mAP50 **0.832** (pisau 0.885, gunting 0.819, celurit 0.792), mAP50-95 ≈ 0.48, P ≈ 0.87, R ≈ 0.73 (lebih rendah dari model 1 kelas: mAP50 0.904, R 0.82). **`parang_golok` dan `tongkat_pemukul` tidak punya label sama sekali** (baris/kolom kosong di confusion matrix), jadi kedua kelas itu belum dilatih; cek output sel 2b. Confusion matrix (conf 0.25): terlewat celurit 27 %, gunting 22 %, pisau 14 %; 77 % false positive di latar adalah `pisau`. Kurva konvergen sejak ±epoch 110 (epoch lebih banyak tidak membantu; butuh data). Model lama 1 kelas `yolov5n_weapon.onnx` (mAP50 0.904) disimpan sebagai cadangan | Benchmark Orange Pi (ONNX, 2 thread, 320): infer 193 ms (p95 201), total 201 ms, **5.0 FPS** (> max_fps 3), RAM 118 MB, suhu 67 → 75 °C. Belum diuji dengan kacamata |
 | Jaringan (M3) | **Berubah dari plan**, lihat bagian 2 | **Berjalan**: Wi-Fi `SAFE`, mDNS `guardian.local` ↔ `guardian-glasses.local`, broker `0.0.0.0:1883` |
 
 ### Hasil uji integrasi ESP ↔ Orange Pi (27-11-2026)
@@ -53,7 +53,7 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 ### Keputusan terbuka yang sudah dijawab user
 - K1: YOLOv5n 320.
 - K2: ONNX Runtime default, NCNN opsional (`vision.backend`). Putuskan final setelah benchmark M5.
-- K13 (27-11-2026): **satu kelas `senjata_tajam`** untuk training; labeling primer tetap rinci. `config.yaml`
+- K13 (27-11-2026, **diganti 29-11-2026**: kelas dipisah jadi `pisau, celurit, parang_golok, gunting, tongkat_pemukul`): semula **satu kelas `senjata_tajam`** untuk training; labeling primer tetap rinci. `config.yaml`
   `vision.names/classes` sudah diset `[senjata_tajam]`.
 - K14 (sebagian, 27-11-2026): **tahap 1 data publik** (Roboflow + negatif COCO) di **Google Colab**, data primer
   kacamata menyusul untuk fine-tune tahap 2. Target jumlah/jadwal 9A.5 dan 9A.11 belum ditetapkan.
@@ -141,8 +141,32 @@ diisi template yang meniru default persis, diuji setara per event); suara baru d
   antena (`WCN: get_board_ant_num [one_ant]`); A2DP terus-menerus → `sprdwl: tx timeout drop`, SSH/Tailscale putus.
   Modem `SAFE` hanya 2,4 GHz (kanal 3), jadi pindah ke 5 GHz tidak mungkin. Akibat pre-roll: tiap suara telat ±1,2 s.
   Solusi permanen (keputusan user, belum dipilih): dongle BT USB berantena sendiri, atau speaker kabel (USB/I2S).
+- **Tombol panic** (29-11-2026): tombol user ternyata **NC** (diam terhubung GND) → dulu terdeteksi saat dilepas.
+  `panic.button_type: nc|no`; kedua tepi dipantau; filter noise: debounce kernel `debounce_ms` (20) + level "ditekan"
+  harus stabil `confirm_ms` (100) dicek tiap 5 ms; pulsa lebih pendek dihitung `noise_count`. Status di web (chip
+  "tombol panic siap/DITEKAN/error", jumlah noise, tekanan terakhir). Pull-up luar 10 k ke 3V3 sudah dipasang user.
+  **Belum**: uji di hardware setelah restart.
+- **Vision terlalu panas** (29-11-2026): CPU 86 °C + throttling, load 7, vision hanya 3–4 fps. Penyebab utama:
+  ONNX Runtime spin-wait di sela inferensi. Perbaikan: `allow_spinning=0` (`vision/detector.py`), `threads: 2`,
+  `max_fps: 3`, rem termal `vision.thermal` (≥75 °C → 1,5 fps, ≤68 °C pulih; chip "vision diperlambat" di web),
+  encode JPEG hanya bila ada penonton/deteksi (`pipeline.VIEW_TIMEOUT_S`). Ukuran di 3 fps (yolov5n_weapon 320):
+  4 thread spin 299 % CPU/144 ms → 4 thread tanpa spin 137 %/141 ms → 2 thread tanpa spin 113 %/201 ms.
+  Masih disarankan heatsink + kipas. NCNN (K2) belum dicoba.
 - **Suhu CPU** di tab Live (kartu "Suhu CPU pocket device"): `status.host` dari `/sys/class/thermal` zona `cpu-thermal`
   + beban 1 menit + RAM terpakai. Kuning ≥ 70 °C, merah ≥ 80 °C. Saat dicek (vision jalan): ±68–70 °C, RAM 80 %.
+
+### 4.0d Preview video delay rendah (30-11-2026, kode + unit test jadi, **belum diuji dari browser**)
+Masalah: preview ikut fps vision (1–3 fps) dan tertinggal selama decode+preprocess+inferensi+encode; MJPEG web
+juga `sleep` tetap dan frame bisa menumpuk di TCP bila koneksi lambat. Perubahan:
+- Web memakai `GET /api/frame?view=raw|processed&after=<seq>` (pull: frame berikutnya diminta setelah frame ini tampil,
+  maks 1 frame di jaringan). `raw` = JPEG langsung dari `StreamReader` (dibangunkan callback, tanpa polling), tidak
+  lewat pipeline; dibatasi `api.stream_max_fps` (kini 15). `/api/stream` (MJPEG) tetap ada untuk klien lain.
+- Tab Live kini menampilkan **raw** + kotak deteksi di `<canvas>`; pipeline mengirim topik bus/WS `dets`
+  (koordinat raw via `Preprocessor.box_to_raw`, membalik rotate/flip/ROI). Kotak hilang bila >1,5 s tanpa pembaruan.
+- Pipeline tidak lagi meng-encode raw beranotasi (hemat CPU); snapshot event tetap dari processed beranotasi.
+- Uji lokal di Orange Pi (MJPEG palsu 20 fps QVGA + detektor asli + uvicorn, klien `/api/frame`): raw ±12 fps,
+  umur frame median **32 ms** (p90 53 ms); processed 3 fps, inferensi ±190 ms. Belum diuji dengan kacamata asli
+  (offline) dan browser HP. Catatan: `avahi-daemon` ternyata `disabled`/inactive → `*.local` tidak ter-resolve.
 
 ### 4.0a Autostart saat boot (dicek 28-11-2026, **belum diuji dengan reboot sungguhan**)
 Rantai yang semuanya `enabled`: Wi-Fi `SAFE` (NetworkManager, autoconnect) → `mosquitto` → `bluetooth` (AutoEnable default)
