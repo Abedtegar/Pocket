@@ -192,7 +192,36 @@ function panicChip(p) {
 function fmtAge(s) {
   return s < 60 ? `${Math.round(s)} dtk` : s < 3600 ? `${Math.round(s / 60)} mnt` : `${Math.round(s / 3600)} jam`;
 }
+function renderNet(s) {
+  const n = s.net;
+  if (!n) return;
+  const m = n.modem, sp = n.speed;
+  $("#s-signal").textContent = m.signal_dbm ?? "–";
+  $("#s-bars").className = `bars ${m.bars >= 3 ? "" : m.bars === 2 ? "mid" : "low"}`;
+  $$("#s-bars i").forEach((b, i) => b.classList.toggle("on", i < m.bars));
+  $("#s-signal-sub").textContent = !m.configured ? "isi MODEM_PASSWORD di .env pocket device"
+    : m.error ? m.error
+    : !m.ok ? "membaca…"
+    : [!m.sim_ok ? "SIM tidak terbaca" : null, m.carrier, m.lte_online ? "LTE online" : "LTE terputus",
+       m.signal_dbm == null ? "sinyal tidak terbaca" : ["sangat lemah", "lemah", "cukup", "baik", "sangat baik"][m.bars],
+      ].filter(Boolean).join(" · ");
+  $("#s-speed").textContent = sp.down_mbps ?? "–";
+  $("#s-speed-sub").textContent = [
+    sp.running ? "sedang menguji…" : sp.error || (sp.age_s == null ? "belum diuji" : null),
+    sp.up_mbps != null ? `unggah ${sp.up_mbps} Mbps` : null,
+    n.latency_ms != null ? `ping ${Math.round(n.latency_ms)} ms` : null,
+    sp.age_s != null && !sp.running ? `diuji ${fmtAge(sp.age_s)} lalu` : null,
+  ].filter(Boolean).join(" · ");
+  $("#speed-btn").disabled = sp.running;
+}
+$("#speed-btn").addEventListener("click", async () => {
+  $("#speed-btn").disabled = true;
+  $("#s-speed-sub").textContent = "sedang menguji…";
+  // hasil dan pesan gagal tampil lewat status WebSocket
+  await api("/api/net/speedtest", { method: "POST" }).catch(() => {});
+});
 function renderStatus(s) {
+  renderNet(s);
   lastStatus = s;
   const hr = s.hr;
   $("#s-bpm").textContent = hr.finger && hr.bpm ? hr.bpm : "–";

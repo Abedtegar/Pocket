@@ -26,7 +26,8 @@ from .outputs.speaker import Speaker
 from .outputs.status_led import StatusLed
 from .outputs.telegram import Telegram
 from .recorder import DatasetRecorder
-from .sensors import netcheck
+from .sensors import modem, netcheck
+from .sensors.speedtest import SpeedTest
 from .state import State
 from .storage.db import Database
 from .storage.snapshots import SnapshotStore
@@ -207,9 +208,12 @@ async def amain() -> None:
                                       zone_source=lambda: ctx.rules.zones if ctx.rules else None)
     ctx.engine.automation = ctx.automation
     await ctx.automation.load()
+    ctx.speedtest = SpeedTest(cfg, state)
     tasks += [
         asyncio.create_task(ctx.rules.periodic(), name="rules"),
         asyncio.create_task(netcheck.run(cfg, state, bus), name="netcheck"),
+        asyncio.create_task(modem.run(cfg, state), name="modem"),
+        asyncio.create_task(ctx.speedtest.periodic(), name="speedtest"),
         asyncio.create_task(ctx.telegram.outbox_worker(bus), name="outbox"),
         asyncio.create_task(retention_task(ctx), name="retention"),
         asyncio.create_task(status_log_task(ctx), name="status_log"),

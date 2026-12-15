@@ -162,3 +162,25 @@ def test_pipeline_sends_dets_in_raw_coords_and_clears_once():
     p._process(jpeg)
     p._process(jpeg)
     assert len(sent) == 2 and sent[-1]["dets"] == []  # kosong dikirim sekali saja
+
+
+def test_names_from_onnx_metadata_when_config_mismatch():
+    from guardian.vision.detector import Detector, _names_from_meta
+
+    assert _names_from_meta("{0: 'pisau', 1: 'gunting'}") == ["pisau", "gunting"]
+    assert _names_from_meta("bukan python") == []
+    assert _names_from_meta(None) == []
+
+    class FakeBackend:
+        meta_names = ["pisau", "gunting"]
+
+    det = Detector.__new__(Detector)
+    det.backend = FakeBackend()
+    det._names_cfg = ["pisau", "celurit", "parang_golok", "gunting", "tongkat_pemukul"]  # config model lama
+    det.names = det._names_cfg
+    det._resolve_names(2)
+    assert det.names == ["pisau", "gunting"]
+
+    det._names_cfg = det.names = ["a", "b"]  # config cocok jumlahnya -> config menang
+    det._resolve_names(2)
+    assert det.names == ["a", "b"]

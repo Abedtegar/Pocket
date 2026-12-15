@@ -34,6 +34,12 @@ grep -q '^include_dir /etc/mosquitto/conf.d' /etc/mosquitto/mosquitto.conf 2>/de
 sudo systemctl enable mosquitto
 sudo systemctl restart mosquitto
 
+echo "== network-online (NetworkManager, bukan systemd-networkd) =="
+# networkd tidak mengelola link apa pun di sini -> wait-online-nya selalu timeout 120 s dan menahan
+# network-online.target, sehingga mosquitto/guardian (dan web lewat Funnel) baru hidup ±2,5 menit setelah boot.
+sudo systemctl disable --now systemd-networkd-wait-online.service 2>/dev/null || true
+sudo systemctl enable NetworkManager-wait-online.service
+
 echo "== hostname (mDNS guardian.local, dicari kacamata sebagai broker) =="
 # Arch memakai systemd-resolved untuk mDNS (avahi tidak diperlukan).
 [ "$(cat /etc/hostname 2>/dev/null)" = guardian ] || sudo hostnamectl set-hostname guardian

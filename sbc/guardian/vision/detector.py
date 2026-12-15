@@ -4,6 +4,7 @@ Tahap: letterbox -> inferensi -> obj*cls -> NMS -> skala balik ke ukuran frame.
 """
 from __future__ import annotations
 
+import ast
 import logging
 import time
 from pathlib import Path
@@ -99,6 +100,19 @@ def postprocess(pred: np.ndarray, conf_thr: float, iou_thr: float, ratio: float,
     return out
 
 
+def _names_from_meta(raw: str | None) -> list[str]:
+    """Nama kelas dari metadata ONNX ekspor Ultralytics, mis. "{0: 'pisau', 1: 'gunting'}"."""
+    if not raw:
+        return []
+    try:
+        val = ast.literal_eval(raw)
+    except (ValueError, SyntaxError):
+        return []
+    if isinstance(val, dict):
+        return [str(val[k]) for k in sorted(val)]
+    return [str(v) for v in val] if isinstance(val, (list, tuple)) else []
+
+
 class OnnxBackend:
     def __init__(self, path: Path, threads: int):
         import onnxruntime as ort
@@ -113,6 +127,7 @@ class OnnxBackend:
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         self.sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
         self.input_name = self.sess.get_inputs()[0].name
+        self.meta_names = _names_from_meta(self.sess.get_modelmeta().custom_metadata_map.get("names"))
 
     def infer(self, blob: np.ndarray) -> np.ndarray:
         return self.sess.run(None, {self.input_name: blob})[0]
@@ -170,9 +185,13 @@ class Detector:
     def _resolve_names(self, num_classes: int) -> None:
         if self.names and len(self.names) == num_classes:
             return
+        meta = getattr(self.backend, "meta_names", [])
         if self._names_cfg and len(self._names_cfg) != num_classes:
-            log.warning("jumlah vision.names (%d) != kelas model (%d)", len(self._names_cfg), num_classes)
-        if num_classes == 80 and not self._names_cfg:
+            log.warning("jumlah vision.names (%d) != kelas model (%d)%s", len(self._names_cfg), num_classes,
+                        f"; pakai nama dari metadata model {meta}" if len(meta) == num_classes else "")
+        if len(meta) == num_classes and (not self._names_cfg or len(self._names_cfg) != num_classes):
+            self.names = meta
+        elif num_classes == 80 and not self._names_cfg:
             self.names = COCO_NAMES
         elif not self._names_cfg:
             self.names = [str(i) for i in range(num_classes)]

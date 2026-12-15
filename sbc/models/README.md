@@ -1,6 +1,6 @@
 # models/
 
-Taruh model hasil ekspor di sini (tidak masuk git).
+Taruh model hasil ekspor di sini (tidak masuk git). Riwayat versi, hash, dan cara rollback: `../../docs/MODELS.md`.
 
 - ONNX: `yolov5n_weapon.onnx` (set `vision.model` di `config.yaml`)
 - NCNN: folder berisi `*.param` + `*.bin` (set `vision.backend: ncnn`, `vision.model: models/<folder>`,

@@ -68,6 +68,8 @@ class Config:
             "TELEGRAM_CHAT_ID": os.getenv("TELEGRAM_CHAT_ID", os.getenv("CHAT_ID", "")),
             "WEB_PASSWORD_HASH": os.getenv("WEB_PASSWORD_HASH", ""),
             "SESSION_SECRET": os.getenv("SESSION_SECRET", ""),
+            "MODEM_USER": os.getenv("MODEM_USER", ""),
+            "MODEM_PASSWORD": os.getenv("MODEM_PASSWORD", ""),
         }
 
     # ---- akses ----

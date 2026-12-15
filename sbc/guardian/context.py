@@ -28,4 +28,5 @@ class AppContext:
     sounds: Any = None
     automation: Any = None
     talk: Any = None
+    speedtest: Any = None
     extra: dict = field(default_factory=dict)

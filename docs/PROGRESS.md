@@ -1,6 +1,6 @@
 # Progres pengerjaan Guardian
 
-Terakhir diperbarui: 28-11-2026. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
+Terakhir diperbarui: 12-12-2026. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
 dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, aturan kerja di `../CLAUDE.md`.
 
 ---
@@ -11,7 +11,9 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 |---|---|---|
 | `sbc/` program pocket device (M4–M7b) | Kode lengkap | Orange Pi (Arch Linux ARM): 31 unit test lulus. **28-11-2026: berjalan sebagai service systemd** (`guardian.service` enabled). Speaker Bluetooth terverifikasi; INA219 kalibrasi terverifikasi (wiring belum final); uji event satu per satu **belum** |
 | `kamera esp32s3/` firmware kacamata (M1–M2) | Kode lengkap, fw 2.0.0 | **Terverifikasi 27-11-2026**: stream MJPEG tampil di browser, MQTT `online`/`hr`/`status`/`camera/state` diterima di Orange Pi |
-| Model senjata (M8) | **Tahap 1 multi-kelas terpasang (30-11-2026)**: `sbc/models/yolov5n_weapon_multi.onnx` (5 kelas `pisau, celurit, parang_golok, gunting, tongkat_pemukul`, notebook `sbc/models/train_multiclass.ipynb`), output [1, 6300, 10]; `config.yaml` sudah diarahkan ke model ini. Val (data publik): mAP50 **0.832** (pisau 0.885, gunting 0.819, celurit 0.792), mAP50-95 ≈ 0.48, P ≈ 0.87, R ≈ 0.73 (lebih rendah dari model 1 kelas: mAP50 0.904, R 0.82). **`parang_golok` dan `tongkat_pemukul` tidak punya label sama sekali** (baris/kolom kosong di confusion matrix), jadi kedua kelas itu belum dilatih; cek output sel 2b. Confusion matrix (conf 0.25): terlewat celurit 27 %, gunting 22 %, pisau 14 %; 77 % false positive di latar adalah `pisau`. Kurva konvergen sejak ±epoch 110 (epoch lebih banyak tidak membantu; butuh data). Model lama 1 kelas `yolov5n_weapon.onnx` (mAP50 0.904) disimpan sebagai cadangan | Benchmark Orange Pi (ONNX, 2 thread, 320): infer 193 ms (p95 201), total 201 ms, **5.0 FPS** (> max_fps 3), RAM 118 MB, suhu 67 → 75 °C. Belum diuji dengan kacamata |
+| Model senjata (M8) | **v6 terpasang (12-12-2026)**: `sbc/models/yolov5n_gunting_pisau_v6.onnx`, **2 kelas `gunting, pisau`** (urutan sama dengan v5; dari `model/hasil_v6/`, 150 epoch dari yolov5n.pt, `data_v6.yaml`). Val: mAP50 **0.775** (gunting 0.713, pisau 0.830), P 0.83, R 0.71. Test: mAP50 **0.418** (gunting 0.469, pisau **0.367**; v5 0.256 dengan pisau 0.010). **Riwayat semua versi + hash + cara rollback: [MODELS.md](MODELS.md)**. Cadangan: v5 `yolov5n_gunting_pisau_v5.onnx`, v4, v3, v2, v1, v0 | Benchmark Orange Pi v6 (ONNX, 2 thread, 320): infer 209 ms, total 218 ms, **4.6 FPS**, RAM 114 MB (CPU 71 → 82 °C). Belum diuji live dengan kacamata |
+| Model senjata v2/s2 (arsip) | **Tahap 2, aktif 02-12 → 04-12-2026**: `sbc/models/yolov5n_weapon_s2.onnx` (fine-tune dari s1 multi, `data_s2.yaml`, run `model/runs/weapon_v5n_s2_multi`). Val s2: mAP50 **0.723** (pisau 0.858, celurit 0.799, gunting 0.714, **parang_golok 0.520** — kini ada data), mAP50-95 0.39, P 0.81, R 0.63; `tongkat_pemukul` masih tanpa data. Catatan: best = **epoch 0**, lalu berhenti oleh patience 20 di epoch 21 (fine-tune justru menurunkan metrik; coba lr0 lebih kecil/freeze). Run `weapon_v5n_s2_multi_test`: mAP50 0.151 (pisau 0.000, gunting 0.303) — sumber test set perlu dipastikan. Cadangan: `yolov5n_weapon_multi.onnx` (s1, 4 kelas efektif 3) dan `yolov5n_weapon.onnx` (1 kelas) | Benchmark Orange Pi (ONNX, 2 thread, 320): infer 197 ms, total 205 ms, **4.9 FPS**, RAM 112 MB. Belum diuji dengan kacamata |
+| Model senjata s1 (arsip) | **Tahap 1 multi-kelas terpasang (30-11-2026)**: `sbc/models/yolov5n_weapon_multi.onnx` (5 kelas `pisau, celurit, parang_golok, gunting, tongkat_pemukul`, notebook `sbc/models/train_multiclass.ipynb`), output [1, 6300, 10]; `config.yaml` sudah diarahkan ke model ini. Val (data publik): mAP50 **0.832** (pisau 0.885, gunting 0.819, celurit 0.792), mAP50-95 ≈ 0.48, P ≈ 0.87, R ≈ 0.73 (lebih rendah dari model 1 kelas: mAP50 0.904, R 0.82). **`parang_golok` dan `tongkat_pemukul` tidak punya label sama sekali** (baris/kolom kosong di confusion matrix), jadi kedua kelas itu belum dilatih; cek output sel 2b. Confusion matrix (conf 0.25): terlewat celurit 27 %, gunting 22 %, pisau 14 %; 77 % false positive di latar adalah `pisau`. Kurva konvergen sejak ±epoch 110 (epoch lebih banyak tidak membantu; butuh data). Model lama 1 kelas `yolov5n_weapon.onnx` (mAP50 0.904) disimpan sebagai cadangan | Benchmark Orange Pi (ONNX, 2 thread, 320): infer 193 ms (p95 201), total 201 ms, **5.0 FPS** (> max_fps 3), RAM 118 MB, suhu 67 → 75 °C. Belum diuji dengan kacamata |
 | Jaringan (M3) | **Berubah dari plan**, lihat bagian 2 | **Berjalan**: Wi-Fi `SAFE`, mDNS `guardian.local` ↔ `guardian-glasses.local`, broker `0.0.0.0:1883` |
 
 ### Hasil uji integrasi ESP ↔ Orange Pi (27-11-2026)
@@ -34,7 +36,7 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 | M6 Event engine + Telegram + speaker + LED | Kode jadi. **Speaker selesai** (Bluetooth HW-BT, lihat bagian 5). **Telegram terkirim** (alarm `glasses_offline` 28-11 diterima). Sisa: uji tiap event, outbox, shutdown dengan nilai palsu |
 | M7 Web + PWA | **Sebagian (28-11)**: dibuka dari HP lewat Funnel (data seluler) + login, **PWA ter-install** di HP. Sisa: cek semua halaman 8.2, alarm < 2 dtk |
 | M7b Rekam dataset | Kode jadi (tervalidasi di smoke test laptop) |
-| M8 Model terlatih | **Tahap 1** (data publik) selesai; sisa data primer kacamata + fine-tune + metrik test set primer |
+| M8 Model terlatih | v0 → v1 (s1) → v2 (s2) → v3 pisau+gunting → v4 gunting → v5 gunting+pisau → **v6 gunting+pisau aktif** (12-12, [MODELS.md](MODELS.md)). Sisa: uji live dengan kacamata, ukur alarm palsu (rekaman tanpa gunting), data primer + metrik test primer |
 | M9 Integrasi + systemd + uji lapangan | **Sebagian**: service systemd enabled & jalan (28-11-2026). Sisa: uji reboot, uji 1 jam tanpa crash, ukur daya/durasi baterai, suhu |
 
 ---
@@ -94,6 +96,32 @@ Berkas yang **tidak ada di git** dan harus dibuat manual:
 ---
 
 ## 4. Langkah berikutnya (urutan disarankan, di Orange Pi)
+
+### 4.0h Model v6 gunting+pisau (12-12-2026)
+- `config.yaml` → `yolov5n_gunting_pisau_v6.onnx`; `names/classes` tetap `[gunting, pisau]` (metadata ONNX sama dengan v5).
+- Sisa: `sudo systemctl start guardian` (service **inactive** saat integrasi), cek log `detector siap: yolov5n_gunting_pisau_v6.onnx`,
+  uji live dengan kacamata, ukur alarm palsu di latar tanpa senjata.
+
+### 4.0g Model v5 gunting+pisau (08-12-2026)
+- `config.yaml` → `yolov5n_gunting_pisau_v5.onnx`, `names/classes: [gunting, pisau]` (urutan sesuai metadata ONNX,
+  kebalikan v3). Pisau kembali memicu `weapon`. 95 unit test lulus. Benchmark 4.8 FPS (v4 5.0).
+- Sisa: `sudo systemctl start guardian` (service **inactive** saat integrasi), cek log `detector siap: yolov5n_gunting_pisau_v5.onnx`,
+  uji gunting dan pisau di depan kacamata, ukur alarm palsu (val: banyak FP di latar), cek label set test pisau.
+
+### 4.0f Model v4 gunting (04-12-2026 sore)
+- `config.yaml` → `yolov5n_gunting_v4.onnx`, `names/classes: [gunting]`. Pilihan user: ganti v3 (bukan dua model sekaligus);
+  konsekuensinya pisau tidak terdeteksi. 95 unit test lulus. Benchmark sama dengan v3 (5.0 FPS).
+- Cek di frame rekaman `S006_gunting3`: v4 mendeteksi gunting di 16/41 frame, v3 di 8/41 (bias: S006 kemungkinan ikut training).
+- Sisa: `sudo systemctl start guardian` (service **inactive** saat integrasi), cek log `detector siap: yolov5n_gunting_v4.onnx`,
+  uji gunting di depan kacamata, rekam sesi tanpa gunting untuk mengukur alarm palsu.
+
+### 4.0e Model v3 pisau+gunting (04-12-2026)
+- `config.yaml` → `yolov5n_pisau_gunting_v3.onnx`, `names/classes: [pisau, gunting]`. Baris v2 disimpan sebagai komentar.
+- `vision/detector.py`: nama kelas diambil dari metadata ONNX bila jumlah `vision.names` tidak cocok dengan model
+  (cegah label tertukar saat ganti model). Unit test baru; total 95 lulus.
+- Sisa: restart `guardian` (service sedang **inactive** saat integrasi), cek log `detector siap: yolov5n_pisau_gunting_v3.onnx`,
+  uji pisau/gunting di depan kacamata (deteksi, temporal 3/5, alarm), cek ulang label set test v3/v2 (indeks kelas).
+  Keputusan terbuka: apakah celurit/parang/tongkat memang dilepas (v3 hanya 2 kelas)?
 
 ### 4.0 Prioritas per 28-11-2026
 1. Commit perubahan yang menumpuk (power, speaker, Bluetooth, WIRING.md, dll.).
@@ -175,6 +203,15 @@ Rantai yang semuanya `enabled`: Wi-Fi `SAFE` (NetworkManager, autoconnect) → `
 Cek setelah reboot: `systemctl is-active guardian tailscaled mosquitto`, `journalctl -u guardian -b | grep -E "Bluetooth siap|berjalan"`,
 buka https://guardian.tail872fdf.ts.net dari HP. Jangan jalankan `python -m guardian` manual (lihat bagian 5).
 
+**04-12-2026, boot lambat (diagnosis dari journal):** `systemd-networkd-wait-online` ter-enable padahal semua link
+`unmanaged` (jaringan dipegang NetworkManager) → timeout 120 s → `network-online.target` baru tercapai ±137 s →
+guardian start ±140 s, web listen ±152–165 s. Selama itu Tailscale sudah Running (±34 s) tapi Funnel membalas
+`proxy error: dial tcp 127.0.0.1:8000: connection refused` (HP melihat 502/gagal). Nada siap = start guardian + BT
+(retry 15 s) + tunggu kacamata (maks 60 s); tidak dipicu akses web (hanya kebetulan waktunya sama).
+Perbaikan: `sudo systemctl disable --now systemd-networkd-wait-online` (sudah masuk `deploy/setup_arch.sh`).
+Catatan lain: jam sistem mundur ±44 jam sampai NTP sukses (±80–165 s, Orange Pi tanpa RTC berbaterai) → event di
+menit pertama bertimestamp salah; 4G sesekali putus (netcheck PUTUS, DNS modem `192.168.100.1` timeout).
+
 ### 4.1 Verifikasi kamera tanpa Orange Pi (laptop, bisa kapan saja)
 Laptop tersambung ke Wi-Fi `SAFE`, buka `http://guardian-glasses.local:81/stream`, atau IP dari baris serial
 `[wifi] stream: http://...`. Pesan `[mqtt] gagal connect` di serial normal selama broker belum ada.
@@ -244,3 +281,4 @@ Setelah stabil: `sudo systemctl enable --now guardian`.
 - `hw_gpio.py` mendukung libgpiod Python v2 (`pip install gpiod`) dan v1 (`python3-libgpiod`). Kode hardware
   (gpiod, INA219, GPS UART, aplay) belum pernah dijalankan di perangkat asli, jadi bug di sana paling mungkin muncul.
 - Diagnostik clang di VS Code untuk firmware ("Arduino.h not found") bukan error build; yang menentukan `pio run`.
+- 11-12-2026: tab Live punya kartu **Sinyal modem 4G** dan **Kecepatan internet** (`sensors/modem.py`, `sensors/speedtest.py`, `POST /api/net/speedtest`, `status.net`). Modem "4G UFI" `192.168.100.1` API `POST /himiapi/json` wajib login → isi `MODEM_USER`/`MODEM_PASSWORD` di `.env`; tanpa itu kartu sinyal kosong. Uji kecepatan (speed.cloudflare.com) memakai kuota ±4 MB, hanya lewat tombol (`network.speedtest.interval_min: 0`). Byte counter `wlan0` sengaja tidak dipakai (tercampur stream kacamata); RSSI Wi-Fi dari driver UWE5622 selalu 0 dBm. **Belum**: login + pembacaan sinyal modem asli (dibuat dari kode JS web modem, teruji dengan modem tiruan).

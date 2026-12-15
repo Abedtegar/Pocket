@@ -32,6 +32,13 @@ main { padding: 12px; max-width: 1100px; margin: 0 auto; }
 .stat .value { font-size: 28px; font-weight: 700; margin: 4px 0; }
 .stat .value small { font-size: 14px; font-weight: 400; color: var(--muted); }
 
+.bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 22px; margin-right: 4px; }
+.bars i { width: 5px; background: var(--line); border-radius: 1px; }
+.bars i:nth-child(1) { height: 25%; } .bars i:nth-child(2) { height: 50%; }
+.bars i:nth-child(3) { height: 75%; } .bars i:nth-child(4) { height: 100%; }
+.bars i.on { background: var(--ok); } .bars.mid i.on { background: var(--warn); } .bars.low i.on { background: var(--bad); }
+.speed-btn { margin-top: 8px; padding: 5px 10px; font-size: 13px; }
+
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--muted); }
 .dot.on { background: var(--ok); } .dot.off { background: var(--bad); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }

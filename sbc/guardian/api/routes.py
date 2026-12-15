@@ -368,6 +368,20 @@ async def test_speaker(request: Request, body: dict = Body(default={})):
     return res
 
 
+@router.post("/api/net/speedtest")
+async def net_speedtest(request: Request):
+    """Uji kecepatan internet; memakai kuota modem (±4 MB)."""
+    st = ctx_of(request).speedtest
+    if st is None:
+        raise HTTPException(503, "uji kecepatan belum siap")
+    if st.running:
+        raise HTTPException(409, "uji kecepatan sedang berjalan")
+    try:
+        return await st.run()
+    except Exception:
+        raise HTTPException(502, "uji kecepatan gagal")
+
+
 @router.post("/api/test/telegram")
 async def test_telegram(request: Request):
     ctx = ctx_of(request)

@@ -19,15 +19,19 @@ mqtt:
 vision:
   enabled: true
   backend: onnx            # onnx | ncnn (K2)
-  model: models/yolov5n_weapon_multi.onnx   # untuk ncnn: folder berisi *.param + *.bin
+  # Model aktif v6 (2 kelas, URUTAN: gunting=0, pisau=1). Riwayat + cara kembali ke model lama: docs/MODELS.md.
+  # Rollback = ganti 3 baris model/names/classes ini (mis. v5: models/yolov5n_gunting_pisau_v5.onnx + [gunting, pisau]),
+  # lalu restart guardian.
+  model: models/yolov5n_gunting_pisau_v6.onnx   # untuk ncnn: folder berisi *.param + *.bin
   ncnn_input: in0          # nama blob input NCNN (pnnx: in0, onnx2ncnn: images)
   ncnn_output: out0        # nama blob output NCNN (pnnx: out0, onnx2ncnn: output)
   arch: yolov5             # output [1, N, 5+C], NMS dilakukan sendiri
   imgsz: 320
   iou: 0.45
   conf: 0.45
-  names: [pisau, celurit, parang_golok, gunting, tongkat_pemukul]   # urutan = indeks kelas model; uji model COCO set [] (80 kelas otomatis)
-  classes: [pisau, celurit, parang_golok, gunting, tongkat_pemukul] # kelas yang memicu alarm (model lama 1 kelas: [senjata_tajam])
+  names: [gunting, pisau]    # urutan = indeks kelas model; [] = ambil dari metadata ONNX (COCO 80 kelas otomatis)
+  classes: [gunting, pisau]  # kelas yang memicu alarm
+  # v4 (1 kelas): [gunting]; v3 (2 kelas, urutan beda!): [pisau, gunting]; v2/s1 (5 kelas): names/classes [pisau, celurit, parang_golok, gunting, tongkat_pemukul]; v0 (1 kelas): [senjata_tajam]
   temporal_n: 3            # terdeteksi di 3
   temporal_m: 5            # dari 5 frame terakhir
   max_fps: 3               # 3 fps cukup untuk senjata; temporal 3/5 = jendela ±1,7 s
@@ -185,6 +189,15 @@ network:
   check_host: 1.1.1.1
   check_port: 53
   check_interval_s: 20
+  modem:                   # sinyal 4G dari web admin modem; MODEM_USER + MODEM_PASSWORD di .env
+    enabled: true
+    url: http://192.168.100.1
+    interval_s: 10
+  speedtest:               # uji kecepatan (tombol di tab Live); tiap uji memakai kuota ±(down_mb + up_mb)
+    down_mb: 3
+    up_mb: 1
+    max_s: 8               # batas waktu per arah saat koneksi lambat
+    interval_min: 0        # uji otomatis tiap N menit; 0 = hanya lewat tombol (hemat kuota)
 
 storage:
   db: data/guardian.db
