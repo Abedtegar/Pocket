@@ -1,4 +1,4 @@
-/* Guardian — tab Otomasi: editor aturan Blockly + pustaka suara (upload / rekam).
+/* GUIDEO — layar Otomasi: editor aturan Blockly + pustaka suara (upload / rekam).
  * Nama tipe blok, field, dan input HARUS sama dengan guardian/automation/blocks.py (server yang menjalankan). */
 "use strict";
 
@@ -66,7 +66,7 @@
     } };
     B.guardian_in_zone = { init() {
       this.appendDummyInput().appendField("berada di").appendField(new F.FieldDropdown(zoneOptions), "ZONE");
-      this.setOutput(true, "Boolean"); this.setColour(C_SENSOR); this.setTooltip("Lokasi GPS di dalam zona rawan (tab Zona).");
+      this.setOutput(true, "Boolean"); this.setColour(C_SENSOR); this.setTooltip("Lokasi GPS di dalam zona rawan (layar Zona).");
     } };
     B.guardian_time_between = { init() {
       this.appendDummyInput().appendField("jam antara")
@@ -95,7 +95,7 @@
     } };
     B.guardian_set_alarm = { init() {
       this.appendDummyInput().appendField("🚨 nyalakan alarm (LED merah, sampai ditangani)");
-      stmt(this, C_ACTION, "Sama seperti alarm default: LED merah berkedip dan banner alarm di aplikasi sampai ditandai ditangani.");
+      stmt(this, C_ACTION, "Sama seperti alarm default: LED merah berkedip dan pop-up alarm di aplikasi sampai ditandai ditangani.");
     } };
     B.guardian_led = { init() {
       this.appendDummyInput().appendField("💡 LED").appendField(new F.FieldDropdown(cat.led_colors.map((c) => [c, c])), "COLOR")
@@ -206,22 +206,28 @@
       defineBlocks();
       $("#blockly-loading").remove();
       const small = window.innerWidth < 700;
-      const theme = Blockly.Theme.defineTheme("guardian", { base: Blockly.Themes.Classic, componentStyles: {
-        workspaceBackgroundColour: "#1b1f26", toolboxBackgroundColour: "#14171c", toolboxForegroundColour: "#e6e8eb",
-        flyoutBackgroundColour: "#232832", flyoutForegroundColour: "#e6e8eb", flyoutOpacity: 0.97,
-        scrollbarColour: "#5b6370", scrollbarOpacity: 0.6, insertionMarkerColour: "#ffffff",
-        insertionMarkerOpacity: 0.3, cursorColour: "#d0d0d0" } });
+      const theme = Blockly.Theme.defineTheme("guideo", { base: Blockly.Themes.Classic,
+        fontStyle: { family: "Inter, system-ui, sans-serif" }, componentStyles: {
+        workspaceBackgroundColour: "#ffffff", toolboxBackgroundColour: "#e0f3ff", toolboxForegroundColour: "#0c396e",
+        flyoutBackgroundColour: "#f2f2f2", flyoutForegroundColour: "#292929", flyoutOpacity: 0.97,
+        scrollbarColour: "#a3a3a3", scrollbarOpacity: 0.6, insertionMarkerColour: "#08366a",
+        insertionMarkerOpacity: 0.3, cursorColour: "#08366a" } });
       AU.ws = Blockly.inject("blockly", {
         toolbox: toolbox(), renderer: "zelos", theme, media: `${BLOCKLY}/media/`,
         trashcan: true, sounds: false, comments: false, disable: false,
         zoom: { controls: true, wheel: true, pinch: true, startScale: small ? 0.6 : 0.75, maxScale: 2, minScale: 0.3 },
         move: { scrollbars: true, drag: true, wheel: false },
       });
+      // editor berada di dalam layar yang bisa digulir: beri tahu Blockly agar posisi sentuh tetap tepat
+      $("#tab-automation").addEventListener("scroll", () => { Blockly.hideChaff(); AU.ws.updateInverseScreenCTM(); }, { passive: true });
       AU.ws.addChangeListener((e) => { if (!e.isUiEvent && !AU.loadingWs) { AU.dirty = true; setMsg("ada perubahan belum disimpan"); } });
     }
     AU.loadingWs = true;
-    AU.ws.clear();
-    Blockly.serialization.workspaces.load(d.workspace, AU.ws);
+    Blockly.Events.disable(); // event Blockly tiba belakangan: tanpa ini langsung dianggap "belum disimpan"
+    try {
+      AU.ws.clear();
+      Blockly.serialization.workspaces.load(d.workspace, AU.ws);
+    } finally { Blockly.Events.enable(); }
     AU.loadingWs = false;
     AU.dirty = false;
     showWarnings(d.warnings, d.errors);
@@ -264,13 +270,12 @@
     try {
       AU.sounds = await api("/api/sounds");
       const fmt = (s) => (s.duration_s != null ? `${s.duration_s.toFixed(1)} s` : "");
-      $("#snd-list").innerHTML = AU.sounds.map((s) => `<div class="snd-row">
-        <span class="name">${s.builtin ? "" : "★ "}${esc(s.label)} <span class="muted">${fmt(s)}</span></span>
-        <button class="btn" data-act="preview" data-id="${esc(s.id)}" title="dengar di HP ini">▶</button>
-        <button class="btn" data-act="device" data-id="${esc(s.id)}" title="putar di speaker perangkat">🔊</button>
-        ${s.builtin ? "" : `<button class="btn" data-act="loud" data-id="${esc(s.id)}" title="keraskan">📢</button>
-        <button class="btn" data-act="del" data-id="${esc(s.id)}" title="hapus">🗑</button>`}
-      </div>`).join("") || "kosong";
+      const btn = (act, s, title, ic) => `<button type="button" class="icon-btn" data-act="${act}" data-id="${esc(s.id)}" aria-label="${title}" title="${title}">${icon(ic)}</button>`;
+      $("#snd-list").innerHTML = AU.sounds.map((s) => `<div class="sound">
+        <div><p class="sound__name">${s.builtin ? "" : "★ "}${esc(s.label)}</p><p class="sound__dur">${fmt(s)}</p></div>
+        <div class="sound__actions">${btn("preview", s, "Dengar di HP ini", "play")}${btn("device", s, "Putar di speaker perangkat", "speaker")}${
+          s.builtin ? "" : btn("loud", s, "Keraskan", "loud") + btn("del", s, "Hapus", "trash")}</div>
+      </div>`).join("") || `<p class="empty">Belum ada suara.</p>`;
     } catch (e) { $("#snd-list").textContent = "gagal: " + e.message; }
   }
 

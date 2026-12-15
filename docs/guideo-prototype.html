@@ -1,0 +1,1401 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08366a">
+<title>GUIDEO — Prototipe UI</title>
+<style>
+/* ============================================================
+   GUIDEO — prototipe UI
+   Diturunkan dari Figma "REDESIGN PROJECT" halaman APP GUIDEO
+   Semua warna & ukuran mengikuti token desain.
+   ============================================================ */
+
+:root{
+  /* warna */
+  --navy:#08366a;
+  --navy-ink:#0c396e;
+  --brand-text:#185f92;
+  --cream:#ffebd6;
+  --bg:#f2f2f2;
+  --surface:#ffffff;
+  --landing-bg:#e0f3ff;
+  --login-bg:#a2d3fa;
+  --muted:#d0d0d0;
+  --neutral-300:#a3a3a3;
+  --neutral-400:#858585;
+  --neutral-500:#666666;
+  --neutral-700:#3d3d3d;
+  --neutral-800:#292929;
+  --orange-900:#331f0a;
+  --border:#e8e8e8;
+  --border-field:#d0d0d0;
+  --divider:#d9d8d8;
+  --green:#00d01c;
+  --red:#c92d2d;
+  --record:#ff0000;
+  --amber:#ff9443;
+  --yellow:#ffe74d;
+  --telegram:#0048ad;
+  --grey-chip:#9b9b9b;
+
+  /* bentuk */
+  --r-card:10px;
+  --r-lg:15px;
+  --r-pill:40px;
+
+  --topbar-h:86px;
+  --menubar-h:76px;
+  --app-w:440px;
+}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{
+  background:#dfe4ea;
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  display:flex;align-items:center;justify-content:center;
+}
+button{font:inherit;cursor:pointer}
+input,select{font:inherit}
+
+/* ---------- Kerangka perangkat ---------- */
+.device{
+  position:relative;
+  width:100%;max-width:var(--app-w);
+  height:100dvh;max-height:956px;
+  background:var(--bg);
+  overflow:hidden;
+  display:flex;flex-direction:column;
+  box-shadow:0 18px 50px rgba(0,0,0,.22);
+}
+@media(min-width:520px) and (min-height:980px){
+  .device{border-radius:34px}
+}
+
+/* ---------- Layar ---------- */
+.screen{
+  position:absolute;inset:0;
+  display:none;
+  flex-direction:column;
+  background:var(--bg);
+}
+.screen.is-active{display:flex}
+
+/* ---------- Top bar ---------- */
+.topbar{
+  display:flex;align-items:center;gap:14px;
+  height:var(--topbar-h);flex:0 0 auto;
+  padding:0 20px;padding-top:env(safe-area-inset-top);
+  background:var(--surface);
+  border-bottom:1px solid var(--divider);
+}
+.topbar--sub{justify-content:flex-start;gap:12px}
+.topbar__title{
+  margin:0;font-size:22px;font-weight:600;
+  letter-spacing:-.44px;color:#7f7f7f;
+}
+.icon-btn{
+  display:grid;place-items:center;
+  width:36px;height:36px;padding:0;border:0;border-radius:10px;
+  background:none;color:#111;flex:0 0 auto;
+}
+.icon-btn:active{background:#0000000d}
+
+/* ---------- Logo ---------- */
+.logo{display:flex;align-items:center;gap:8px;color:var(--navy)}
+.logo__mark{flex:0 0 auto}
+.logo__word{
+  font-size:26px;font-weight:800;letter-spacing:.5px;line-height:1;
+}
+.logo--center{margin-inline:auto;transform:translateX(-18px)}
+.logo--sm .logo__word{font-size:19px}
+.logo--sm .logo__mark{width:26px;height:26px}
+.logo--lg .logo__word{font-size:40px}
+.logo--lg .logo__mark{width:54px;height:54px}
+
+/* ---------- Konten ---------- */
+.content{
+  flex:1 1 auto;min-height:0;
+  overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:15px 19px 24px;
+  display:flex;flex-direction:column;gap:14px;
+}
+.content--flush{padding-left:0;padding-right:0}
+
+/* ---------- Infobar ---------- */
+.infobar{display:flex;align-items:flex-start;gap:9px}
+.infobar svg{flex:0 0 auto;color:var(--orange-900);margin-top:1px}
+.infobar p{
+  flex:1;margin:0;font-size:13px;font-weight:500;line-height:1.25;
+  letter-spacing:-.26px;color:var(--orange-900);
+}
+.dot{flex:0 0 auto;width:19px;height:19px;border-radius:50%;background:var(--muted);transition:background .2s}
+.dot--on{background:var(--green)}
+.dot--off{background:var(--neutral-300)}
+.dot--sm{width:13px;height:13px}
+
+/* ---------- Kamera ---------- */
+.camera{
+  position:relative;width:100%;aspect-ratio:402/535;
+  border-radius:var(--r-lg);overflow:hidden;background:#20262e;flex:0 0 auto;
+}
+.camera__feed{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.camera__scan{
+  position:absolute;inset:0;
+  background:linear-gradient(transparent 0%,rgba(255,255,255,.07) 50%,transparent 100%);
+  background-size:100% 14px;animation:scan 5s linear infinite;pointer-events:none;
+}
+@keyframes scan{to{background-position:0 420px}}
+.camera__off{
+  position:absolute;inset:0;display:none;
+  flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  background:#2b3138;color:#9aa3ad;font-size:13px;font-weight:500;
+}
+.camera.is-off .camera__off{display:flex}
+.camera.is-off .camera__feed,.camera.is-off .camera__scan{opacity:.12}
+
+.hr-card{
+  position:absolute;left:10px;bottom:10px;width:128px;
+  padding:11px 13px;background:var(--surface);
+  border:1px solid var(--neutral-300);border-radius:var(--r-card);
+  color:var(--neutral-700);
+}
+.hr-card__head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.hr-card__label{font-size:11px;font-weight:500;line-height:1.2;max-width:52px}
+.hr-card__value{display:flex;align-items:baseline;gap:3px;margin:9px 0 0;font-size:30px;font-weight:700;letter-spacing:-.6px;line-height:1}
+.hr-card__unit{font-size:12px;font-weight:500}
+.pulse{animation:pulse 1s ease}
+@keyframes pulse{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+
+/* ---------- Voice ---------- */
+.voice{display:flex;align-items:flex-start;gap:16px;flex:0 0 auto}
+.voice__mic{display:flex;flex-direction:column;align-items:center;gap:6px}
+.mic-btn{
+  display:grid;place-items:center;width:72px;height:72px;
+  border:3px solid var(--record);border-radius:50%;
+  background:var(--surface);color:var(--record);
+  transition:transform .12s,background-color .12s,color .12s;
+}
+.mic-btn[aria-pressed="true"]{background:var(--record);color:#fff;transform:scale(.95)}
+.voice__hint{font-size:10px;font-weight:500;color:var(--neutral-700);white-space:nowrap}
+.voice__bar{flex:1;height:6px;margin-top:33px;border-radius:10px;background:var(--muted);overflow:hidden}
+.voice__fill{width:0%;height:100%;border-radius:10px;background:var(--record);transition:width .15s linear}
+
+/* ---------- Menu bar ---------- */
+.menubar{
+  display:flex;align-items:center;justify-content:space-around;
+  height:var(--menubar-h);flex:0 0 auto;
+  padding-bottom:env(safe-area-inset-bottom);
+  background:var(--surface);border-top:2px solid var(--border);
+}
+.menubar button{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  min-width:68px;padding:4px 0;border:0;background:none;
+  color:var(--muted);font-size:13px;font-weight:500;letter-spacing:-.26px;
+}
+.menubar button.is-active{color:var(--navy);font-weight:600}
+.menubar svg{height:26px;width:auto}
+
+/* ---------- Peta ---------- */
+.map{
+  position:relative;width:100%;aspect-ratio:402/470;
+  border-radius:var(--r-lg);overflow:hidden;background:#f7e3cd;flex:0 0 auto;
+}
+.map svg{position:absolute;inset:0;width:100%;height:100%}
+.map__zoom{
+  position:absolute;left:14px;top:14px;
+  display:flex;flex-direction:column;
+  border-radius:6px;overflow:hidden;box-shadow:0 1px 4px #0003;
+}
+.map__zoom button{width:34px;height:32px;border:0;background:#fff;font-size:18px;line-height:1;color:#333}
+.map__zoom button+button{border-top:1px solid #e3e3e3}
+.pin{position:absolute;transform:translate(-50%,-100%);transition:left .6s ease,top .6s ease}
+.pin__head{
+  width:26px;height:26px;border-radius:50% 50% 50% 0;
+  transform:rotate(-45deg);background:var(--navy);border:3px solid #fff;
+  box-shadow:0 2px 6px #0004;
+}
+.zone-circle{
+  position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+  background:#c92d2d22;border:2px solid #c92d2d88;
+}
+
+/* ---------- Kartu umum ---------- */
+.card{
+  background:var(--surface);border-radius:var(--r-card);
+  padding:16px 18px;border:1px solid transparent;
+}
+.card__title{margin:0 0 14px;font-size:16px;font-weight:600;letter-spacing:-.32px;color:#686868}
+.section-title{margin:0;font-size:16px;font-weight:600;letter-spacing:-.32px;color:var(--orange-900)}
+.section-sub{margin:4px 0 0;font-size:12px;font-weight:500;letter-spacing:-.24px;color:var(--neutral-500)}
+
+/* kartu lokasi anak */
+.loc-card{background:var(--surface);border-radius:var(--r-card);padding:13px 14px;box-shadow:0 1px 4px #00000012}
+.loc-card__top{display:flex;align-items:center;justify-content:space-between}
+.loc-card__title{margin:0;font-size:14px;font-weight:700;letter-spacing:-.28px;color:var(--neutral-800)}
+.badge-live{
+  display:inline-flex;align-items:center;gap:4px;
+  background:var(--green);color:#fff;font-size:11px;font-weight:500;
+  padding:3px 10px;border-radius:20px;
+}
+.loc-card__body{display:flex;align-items:center;gap:11px;margin:10px 0}
+.loc-card__icon{width:34px;height:34px;border-radius:10px;background:#4e4b82;display:grid;place-items:center;color:#fff;flex:0 0 auto}
+.loc-card__pos{margin:0;font-size:13px;font-weight:600;letter-spacing:-.26px;color:var(--neutral-800)}
+.loc-card__coord{margin:3px 0 0;font-size:10px;font-weight:500;letter-spacing:-.2px;color:var(--neutral-400)}
+.loc-card__foot{
+  display:flex;align-items:center;justify-content:space-between;
+  border-top:1px solid #e7e7e7;padding-top:8px;
+}
+.loc-card__meta{display:flex;align-items:center;gap:5px;font-size:8px;font-weight:500;color:var(--neutral-400)}
+.link-btn{display:inline-flex;align-items:center;gap:5px;border:0;background:none;font-size:13px;font-weight:500;letter-spacing:-.26px;color:#000;padding:0}
+
+/* ---------- Form ---------- */
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field label{font-size:13px;font-weight:500;letter-spacing:-.26px;color:#686868}
+.field input,.field select{
+  height:30px;padding:0 10px;
+  border:1px solid var(--border-field);border-radius:5px;background:#fff;
+  font-size:13px;color:#333;width:100%;
+}
+.field input:focus,.field select:focus{outline:2px solid #08366a33;border-color:var(--navy)}
+.field-row{display:flex;gap:12px}
+.field-row>.field{flex:1}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:#7f7f7f;margin-bottom:4px}
+.check input{width:16px;height:16px;accent-color:var(--navy)}
+
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;
+  height:36px;padding:0 22px;border:0;border-radius:var(--r-pill);
+  background:var(--navy);color:var(--cream);
+  font-size:15px;font-weight:600;letter-spacing:.2px;
+}
+.btn:active{filter:brightness(1.15)}
+.btn--block{width:100%}
+.btn--ghost{background:#e6e6e6;color:#292929}
+.btn--dark{background:#0d0d0d;color:#fff}
+.btn--amber{background:#ff9933;color:#fff}
+.btn--sm{height:28px;font-size:12px;padding:0 14px}
+
+/* ---------- Chip / pill ---------- */
+.chip{
+  display:inline-flex;align-items:center;gap:6px;
+  height:27px;padding:0 13px;border-radius:var(--r-pill);
+  border:1px solid var(--border-field);background:#fff;
+  font-size:12px;font-weight:600;color:#000;
+}
+.chip--solid{background:var(--navy-ink);border-color:var(--navy-ink);color:#fff}
+.pill{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;height:19px;padding:0 12px;border-radius:10px;font-size:10px;font-weight:500;color:#fff;white-space:nowrap}
+.pill--green{background:var(--green)}
+.pill--grey{background:var(--grey-chip)}
+.pill--tele{background:var(--telegram);gap:5px}
+
+/* ---------- Zona ---------- */
+.zone-card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r-lg);padding:14px 16px;
+}
+.zone-card__top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.zone-card__name{margin:0;font-size:14px;font-weight:500;color:#000}
+.zone-card__radius{margin:4px 0 0;font-size:12px;font-weight:500;color:#838383}
+.zone-card__foot{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-top:11px;padding-top:9px;border-top:1px solid #ededed;
+}
+.zone-card__coord{font-size:11px;color:#838383}
+.mini-btn{display:inline-flex;align-items:center;gap:4px;border:0;background:none;font-size:10px;font-weight:500;color:#666;padding:4px 2px}
+.mini-btn--danger{color:red}
+.toggle-pill{border:0}
+
+/* ---------- Riwayat ---------- */
+.event{position:relative;display:flex;margin-bottom:14px}
+.event__strip{width:8px;border-radius:var(--r-card) 0 0 var(--r-card);flex:0 0 auto}
+.event--red .event__strip{background:var(--red)}
+.event--amber .event__strip{background:var(--amber)}
+.event--yellow .event__strip{background:var(--yellow)}
+.event__body{flex:1;background:#fff;border-radius:var(--r-card);padding:14px 16px;min-width:0}
+.event__head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.event__title{margin:0;font-size:14px;font-weight:600;letter-spacing:-.28px;color:#000}
+.event__date{margin:5px 0 0;font-size:12px;color:#767676}
+.event__detail{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:10px 0 0}
+.event__key{font-size:12px;font-weight:600;color:#000}
+.event__coord{font-size:10px;color:#767676}
+.event__foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+.event__thumb{width:84px;height:96px;border-radius:5px;background:#d9d9d9;flex:0 0 auto;margin-right:12px;display:grid;place-items:center;color:#9a9a9a}
+.event__with-thumb{display:flex}
+
+/* ---------- Otomasi ---------- */
+.rule{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid #ededed}
+.rule:last-child{border-bottom:0}
+.rule__info{flex:1;min-width:0}
+.rule__name{margin:0;font-size:14px;font-weight:600;color:#1d1d1d}
+.rule__desc{margin:3px 0 0;font-size:11px;color:#8a8a8a}
+.switch{position:relative;width:42px;height:24px;border-radius:20px;background:var(--muted);border:0;flex:0 0 auto;transition:background .2s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch[aria-checked="true"]{background:var(--green)}
+.switch[aria-checked="true"]::after{transform:translateX(18px)}
+.sound{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #ededed}
+.sound__name{margin:0;font-size:15px;font-weight:500;color:#5b5b5b}
+.sound__dur{margin:3px 0 0;font-size:12px;color:#5b5b5b}
+.sound__actions{margin-left:auto;display:flex;gap:14px;color:#5b5b5b}
+.sound__actions button{border:0;background:none;color:inherit;padding:4px}
+
+/* ---------- Side menu ---------- */
+.scrim{
+  position:absolute;inset:0;background:#494949b0;opacity:0;pointer-events:none;
+  transition:opacity .25s;z-index:20;
+}
+.scrim.is-open{opacity:1;pointer-events:auto}
+.drawer{
+  position:absolute;inset:0 auto 0 0;width:77%;max-width:338px;
+  background:#fff;z-index:21;
+  transform:translateX(-100%);transition:transform .28s cubic-bezier(.3,.8,.4,1);
+  display:flex;flex-direction:column;padding:16px 0;
+}
+.drawer.is-open{transform:none}
+.drawer__head{display:flex;align-items:center;justify-content:space-between;padding:8px 18px 26px}
+.drawer__item{
+  display:flex;align-items:center;gap:18px;width:calc(100% - 34px);margin:0 17px 10px;
+  padding:14px 19px;border:0;border-radius:var(--r-card);background:none;
+  font-size:19px;font-weight:600;letter-spacing:-.38px;color:var(--orange-900);text-align:left;
+}
+.drawer__item.is-active{background:var(--landing-bg)}
+.drawer__group{margin:26px 0 6px;padding:0 36px;font-size:19px;font-weight:600;color:#858585;letter-spacing:-.38px}
+
+/* ---------- Landing ---------- */
+.landing{background:var(--landing-bg);align-items:center;justify-content:center;padding:40px 30px;gap:0}
+.landing__art{position:relative;width:310px;height:310px;display:grid;place-items:center;margin-bottom:30px}
+.landing__rings{position:absolute;inset:0}
+.landing__ring{position:absolute;border-radius:50%;background:#bcdcf7;opacity:.55}
+.landing__bubble{
+  position:absolute;width:62px;height:62px;border-radius:50% 50% 50% 0;
+  transform:rotate(-45deg);background:#fff;display:grid;place-items:center;
+  box-shadow:0 4px 14px #0000001f;color:var(--navy);
+}
+.landing__bubble svg{transform:rotate(45deg)}
+.landing__tagline{
+  margin:0 0 46px;font-size:23px;font-weight:700;line-height:1.35;
+  letter-spacing:-.46px;text-align:center;color:var(--brand-text);max-width:240px;
+}
+.landing__terms{margin:14px 0 0;font-size:13px;color:#838383;text-align:center;line-height:1.5;max-width:300px}
+.landing__terms b{color:#6e6e6e}
+
+/* ---------- Login ---------- */
+.login{background:var(--login-bg);align-items:center;justify-content:center;padding:30px}
+.login__card{width:100%;max-width:298px;background:#fff;border-radius:20px;padding:26px 22px 24px;text-align:center}
+.login__label{margin:20px 0 10px;font-size:13px;font-weight:500;color:#525252;text-align:left}
+.login__input{
+  width:100%;height:42px;border:0;border-radius:var(--r-card);
+  background:#ededed;padding:0 15px;font-size:13px;color:#333;
+}
+.login__input:focus{outline:2px solid #08366a33}
+.login__btn{
+  width:100%;height:42px;margin-top:8px;border:0;border-radius:var(--r-card);
+  background:var(--navy);color:#fff;font-size:15px;font-weight:600;
+}
+.login__err{margin:10px 0 0;font-size:12px;color:#c92d2d;min-height:15px}
+
+/* ---------- Toast ---------- */
+.toast{
+  position:absolute;left:50%;bottom:96px;transform:translate(-50%,16px);
+  background:#1d1d1dec;color:#fff;font-size:13px;font-weight:500;
+  padding:10px 18px;border-radius:var(--r-pill);
+  opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:40;
+  max-width:88%;text-align:center;
+}
+.toast.is-on{opacity:1;transform:translate(-50%,0)}
+
+.empty{margin:0;font-size:13px;color:#9a9a9a;text-align:center;padding:18px 0}
+</style>
+</head>
+<body>
+<div class="device" id="device">
+
+<!-- ======================= LANDING ======================= -->
+<section class="screen is-active landing" id="screen-landing">
+  <div class="landing__art">
+    <div class="landing__rings">
+      <div class="landing__ring" style="inset:0"></div>
+      <div class="landing__ring" style="inset:52px"></div>
+      <div class="landing__ring" style="inset:104px"></div>
+    </div>
+    <div class="logo logo--lg" style="position:relative">
+      <svg class="logo__mark" viewBox="0 0 48 48" width="54" height="54" aria-hidden="true">
+        <circle cx="15" cy="11" r="6" fill="#08366a"/>
+        <circle cx="31" cy="11" r="6" fill="#08366a"/>
+        <path d="M23.5 42S7 32.5 7 23.2A8.2 8.2 0 0 1 23.5 19A8.2 8.2 0 0 1 40 23.2C40 32.5 23.5 42 23.5 42" fill="#08366a"/>
+        <circle cx="23.5" cy="26" r="4.6" fill="#fff"/>
+      </svg>
+      <span class="logo__word">GUIDEO</span>
+    </div>
+    <div class="landing__bubble" style="top:10px;right:6px">
+      <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2l8 3v6c0 5-3.4 9.4-8 11c-4.6-1.6-8-6-8-11V5z"/></svg>
+    </div>
+    <div class="landing__bubble" style="width:44px;height:44px;right:-14px;top:150px">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2m6-6V11a6 6 0 0 0-5-5.9V4a1 1 0 1 0-2 0v1.1A6 6 0 0 0 6 11v5l-2 2v1h16v-1z"/></svg>
+    </div>
+    <div class="landing__bubble" style="left:38px;bottom:-6px">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 21s-7.5-4.6-9.3-9A5.2 5.2 0 0 1 12 6.6a5.2 5.2 0 0 1 9.3 5.4C19.5 16.4 12 21 12 21"/></svg>
+    </div>
+  </div>
+
+  <p class="landing__tagline">A Little Closer to Their World</p>
+  <button class="btn" style="width:241px;font-family:inherit;letter-spacing:1px" data-go="login">START NOW</button>
+  <p class="landing__terms">By clicking the button, you agree to our<br><b>Terms of Use</b> and <b>Privacy Policy.</b></p>
+</section>
+
+<!-- ======================= LOGIN ======================= -->
+<section class="screen login" id="screen-login">
+  <form class="login__card" id="login-form" autocomplete="off">
+    <div class="logo logo--sm" style="justify-content:center">
+      <svg class="logo__mark" viewBox="0 0 48 48" width="30" height="30" aria-hidden="true">
+        <circle cx="15" cy="11" r="6" fill="#08366a"/><circle cx="31" cy="11" r="6" fill="#08366a"/>
+        <path d="M23.5 42S7 32.5 7 23.2A8.2 8.2 0 0 1 23.5 19A8.2 8.2 0 0 1 40 23.2C40 32.5 23.5 42 23.5 42" fill="#08366a"/>
+        <circle cx="23.5" cy="26" r="4.6" fill="#fff"/>
+      </svg>
+      <span class="logo__word">GUIDEO</span>
+    </div>
+    <p class="login__label">Masukkan password pocket device</p>
+    <input class="login__input" type="password" id="login-pass" placeholder="Password">
+    <p class="login__err" id="login-err"></p>
+    <button class="login__btn" type="submit">Masuk</button>
+  </form>
+</section>
+
+<!-- ======================= LIVE ======================= -->
+<section class="screen" id="screen-live">
+  <header class="topbar">
+    <button class="icon-btn" data-drawer="open" aria-label="Buka menu">
+      <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+    </button>
+    <div class="logo logo--center">
+      <svg class="logo__mark" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">
+        <circle cx="15" cy="11" r="6" fill="#08366a"/><circle cx="31" cy="11" r="6" fill="#08366a"/>
+        <path d="M23.5 42S7 32.5 7 23.2A8.2 8.2 0 0 1 23.5 19A8.2 8.2 0 0 1 40 23.2C40 32.5 23.5 42 23.5 42" fill="#08366a"/>
+        <circle cx="23.5" cy="26" r="4.6" fill="#fff"/>
+      </svg>
+      <span class="logo__word">GUIDEO</span>
+    </div>
+  </header>
+
+  <div class="content">
+    <div class="infobar">
+      <svg viewBox="0 0 24 24" width="21" height="21"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9a10 10 0 1 0 0 20a10 10 0 0 0 0-20m0 18a8 8 0 1 1 0-16a8 8 0 0 1 0 16"/></svg>
+      <p>Anda sedang melihat tampilan langsung dari kamera kacamata anak.</p>
+      <span class="dot dot--on js-cam-dot" title="Klik untuk simulasi online/offline" data-action="toggle-cam"></span>
+    </div>
+
+    <div class="camera" id="camera">
+      <svg class="camera__feed" viewBox="0 0 402 535" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#b9d9ef"/><stop offset="1" stop-color="#e3eef5"/>
+          </linearGradient>
+        </defs>
+        <rect width="402" height="300" fill="url(#sky)"/>
+        <rect y="280" width="402" height="255" fill="#8a7257"/>
+        <path d="M150 535 L190 280 L230 280 L300 535Z" fill="#cbbda6"/>
+        <path d="M0 300 L120 290 L120 420 L0 440Z" fill="#cfd4d2"/>
+        <path d="M0 300 L120 290 L120 320 L0 330Z" fill="#9aa3a0"/>
+        <rect x="300" y="250" width="102" height="285" fill="#4e6b43" opacity=".85"/>
+        <circle cx="340" cy="230" r="58" fill="#4f7a42"/>
+        <circle cx="390" cy="265" r="46" fill="#3f6836"/>
+        <rect x="60" y="180" width="6" height="140" fill="#6b6b6b"/>
+        <path d="M63 180 L200 196" stroke="#5a5a5a" stroke-width="2" fill="none"/>
+      </svg>
+      <div class="camera__scan"></div>
+      <div class="camera__off">
+        <svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M3.3 2L2 3.3L4.7 6H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12.7l4 4l1.3-1.3zM22 8l-4 3.2v-2L8.8 18H18V9.8L22 13z"/></svg>
+        <span>Kamera offline</span>
+      </div>
+
+      <div class="hr-card">
+        <div class="hr-card__head">
+          <span class="hr-card__label">Detak Jantung</span>
+          <svg id="hr-icon" viewBox="0 0 24 24" width="26" height="24" aria-hidden="true"><path fill="#ff2d2d" d="M12 21s-7.5-4.6-9.3-9A5.2 5.2 0 0 1 12 6.6a5.2 5.2 0 0 1 9.3 5.4C19.5 16.4 12 21 12 21"/></svg>
+        </div>
+        <p class="hr-card__value"><span id="hr-value">109</span><span class="hr-card__unit">bpm</span></p>
+      </div>
+    </div>
+
+    <div class="voice">
+      <div class="voice__mic">
+        <button class="mic-btn" id="mic" aria-pressed="false" aria-label="Tekan untuk bicara">
+          <svg viewBox="0 0 24 24" width="28" height="28">
+            <path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3"/>
+            <path fill="currentColor" d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/>
+          </svg>
+        </button>
+        <span class="voice__hint">Tekan untuk bicara</span>
+      </div>
+      <div class="voice__bar"><div class="voice__fill" id="voice-fill"></div></div>
+    </div>
+  </div>
+
+  <nav class="menubar" data-menubar></nav>
+</section>
+
+<!-- ======================= PETA ======================= -->
+<section class="screen" id="screen-peta">
+  <header class="topbar">
+    <button class="icon-btn" data-drawer="open" aria-label="Buka menu">
+      <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+    </button>
+    <div class="logo logo--center">
+      <svg class="logo__mark" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">
+        <circle cx="15" cy="11" r="6" fill="#08366a"/><circle cx="31" cy="11" r="6" fill="#08366a"/>
+        <path d="M23.5 42S7 32.5 7 23.2A8.2 8.2 0 0 1 23.5 19A8.2 8.2 0 0 1 40 23.2C40 32.5 23.5 42 23.5 42" fill="#08366a"/>
+        <circle cx="23.5" cy="26" r="4.6" fill="#fff"/>
+      </svg>
+      <span class="logo__word">GUIDEO</span>
+    </div>
+  </header>
+
+  <div class="content">
+    <div class="infobar">
+      <svg viewBox="0 0 24 24" width="21" height="21"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9a10 10 0 1 0 0 20a10 10 0 0 0 0-20m0 18a8 8 0 1 1 0-16a8 8 0 0 1 0 16"/></svg>
+      <p>Anda sedang melihat lokasi anak.</p>
+      <span class="dot dot--on js-cam-dot" data-action="toggle-cam"></span>
+    </div>
+
+    <div class="map" id="map-peta">
+      <svg viewBox="0 0 402 470" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <rect width="402" height="470" fill="#f6ddc4"/>
+        <path d="M250 470 L300 330 L402 300 L402 470Z" fill="#eaf2f6"/>
+        <circle cx="70" cy="250" r="34" fill="#eaf2f6"/>
+        <g stroke="#fff" stroke-width="7">
+          <path d="M0 90H402M0 180H402M0 270H402M0 360H402"/>
+          <path d="M80 0V470M170 0V470M260 0V470M340 0V470"/>
+        </g>
+        <g fill="#f3c69a" opacity=".55">
+          <rect x="95" y="100" width="60" height="65"/><rect x="185" y="195" width="60" height="60"/>
+          <rect x="10" y="285" width="55" height="60"/><rect x="275" y="105" width="50" height="60"/>
+        </g>
+        <g>
+          <rect x="112" y="118" width="22" height="16" fill="#f58fd0"/>
+          <rect x="196" y="208" width="16" height="22" fill="#8fe06a"/>
+          <rect x="283" y="120" width="20" height="20" fill="#a9a0f0"/>
+          <rect x="30" y="300" width="18" height="18" fill="#6fe3d4"/>
+        </g>
+      </svg>
+      <div class="map__zoom">
+        <button type="button" data-zoom="in" aria-label="Perbesar">+</button>
+        <button type="button" data-zoom="out" aria-label="Perkecil">−</button>
+      </div>
+      <div class="pin" id="child-pin" style="left:52%;top:46%">
+        <div class="pin__head"></div>
+      </div>
+    </div>
+
+    <div class="loc-card">
+      <div class="loc-card__top">
+        <p class="loc-card__title">Lokasi anak</p>
+        <span class="badge-live">
+          <svg viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6M6.3 5.6L4.9 4.2a11 11 0 0 0 0 15.6l1.4-1.4a9 9 0 0 1 0-12.8m12.8-1.4l-1.4 1.4a9 9 0 0 1 0 12.8l1.4 1.4a11 11 0 0 0 0-15.6"/></svg>
+          Live
+        </span>
+      </div>
+      <div class="loc-card__body">
+        <div class="loc-card__icon">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.3 7 13 7 13s7-7.7 7-13a7 7 0 0 0-7-7m0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5"/></svg>
+        </div>
+        <div>
+          <p class="loc-card__pos">Posisi saat ini</p>
+          <p class="loc-card__coord" id="peta-coord">-6.175400, 106.827150</p>
+        </div>
+      </div>
+      <div class="loc-card__foot">
+        <span class="loc-card__meta">
+          <svg viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7"/></svg>
+          <span id="peta-updated">Diperbarui 1 detik yang lalu</span>
+        </span>
+        <button class="link-btn" data-action="open-maps">
+          <svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M14 3v2h3.6l-9.8 9.8l1.4 1.4L19 6.4V10h2V3zM5 5h5V3H3v18h18v-7h-2v5H5z"/></svg>
+          Buka Maps
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <nav class="menubar" data-menubar></nav>
+</section>
+
+<!-- ======================= ZONA ======================= -->
+<section class="screen" id="screen-zona">
+  <header class="topbar">
+    <button class="icon-btn" data-drawer="open" aria-label="Buka menu">
+      <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+    </button>
+    <div class="logo logo--center">
+      <svg class="logo__mark" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">
+        <circle cx="15" cy="11" r="6" fill="#08366a"/><circle cx="31" cy="11" r="6" fill="#08366a"/>
+        <path d="M23.5 42S7 32.5 7 23.2A8.2 8.2 0 0 1 23.5 19A8.2 8.2 0 0 1 40 23.2C40 32.5 23.5 42 23.5 42" fill="#08366a"/>
+        <circle cx="23.5" cy="26" r="4.6" fill="#fff"/>
+      </svg>
+      <span class="logo__word">GUIDEO</span>
+    </div>
+  </header>
+
+  <div class="content">
+    <div>
+      <h2 class="section-title">Zona Pemantauan</h2>
+      <p class="section-sub">Klik peta untuk menentukan titik pusat zona</p>
+    </div>
+
+    <div class="map" id="map-zona" style="aspect-ratio:402/323">
+      <svg viewBox="0 0 402 323" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <rect width="402" height="323" fill="#f6ddc4"/>
+        <path d="M250 323 L300 200 L402 175 L402 323Z" fill="#eaf2f6"/>
+        <g stroke="#fff" stroke-width="7">
+          <path d="M0 70H402M0 150H402M0 230H402"/><path d="M80 0V323M170 0V323M260 0V323M340 0V323"/>
+        </g>
+        <g fill="#f3c69a" opacity=".55">
+          <rect x="95" y="80" width="60" height="60"/><rect x="185" y="160" width="60" height="60"/>
+        </g>
+      </svg>
+      <div class="map__zoom">
+        <button type="button" data-zoom="in" aria-label="Perbesar">+</button>
+        <button type="button" data-zoom="out" aria-label="Perkecil">−</button>
+      </div>
+      <div class="zone-circle" id="zone-preview" style="left:50%;top:50%;width:90px;height:90px"></div>
+      <div class="pin" id="zone-pin" style="left:50%;top:50%"><div class="pin__head"></div></div>
+    </div>
+
+    <div>
+      <h2 class="section-title">Tambah Zona Pemantauan</h2>
+      <p class="section-sub">Tentukan nama dan jangkauan area yang ingin dipantau.</p>
+    </div>
+
+    <form id="zone-form">
+      <div class="field-row" style="margin-bottom:6px">
+        <div class="field" style="flex:1.25"><input id="zone-name" placeholder="Nama zona" style="height:39px;border-radius:10px;font-size:14px"></div>
+        <div class="field" style="flex:1">
+          <div style="display:flex;align-items:center;gap:6px">
+            <input id="zone-radius" type="number" min="20" max="2000" value="200" placeholder="Radius" style="height:39px;border-radius:10px;font-size:14px">
+            <span style="font-size:14px;color:var(--neutral-500)">m</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 16px">
+        <div>
+          <h2 class="section-title">Titik Pusat</h2>
+          <p class="section-sub" id="zone-center">-6.169255, 106.807468</p>
+        </div>
+        <span style="background:#e6e6e6;color:var(--neutral-800);font-size:11px;font-weight:600;padding:5px 14px;border-radius:20px">Otomatis dari peta</span>
+      </div>
+
+      <button class="btn btn--block" type="submit">Simpan Zona</button>
+    </form>
+
+    <h2 class="section-title" style="margin-top:6px">Zona Tersimpan</h2>
+    <div id="zone-list" style="display:flex;flex-direction:column;gap:12px"></div>
+  </div>
+
+  <nav class="menubar" data-menubar></nav>
+</section>
+
+<!-- ======================= RIWAYAT ======================= -->
+<section class="screen" id="screen-riwayat">
+  <header class="topbar topbar--sub">
+    <button class="icon-btn" data-back aria-label="Kembali">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M20 11H7.8l5.6-5.6L12 4l-8 8l8 8l1.4-1.4L7.8 13H20z"/></svg>
+    </button>
+    <h1 class="topbar__title">Riwayat Aktivitas</h1>
+  </header>
+
+  <div class="content">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <select class="chip" id="riwayat-filter" style="padding-right:8px">
+        <option value="all">Semua jenis</option>
+        <option value="zona">Zona rawan</option>
+        <option value="hr">Detak jantung</option>
+        <option value="senjata">Senjata</option>
+      </select>
+      <button class="chip chip--solid" data-action="mark-all">Tandai semua ditangani</button>
+      <button class="icon-btn" data-action="refresh-riwayat" aria-label="Muat ulang" style="margin-left:auto">
+        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7"/></svg>
+      </button>
+    </div>
+    <div id="riwayat-list"></div>
+  </div>
+</section>
+
+<!-- ======================= PENGATURAN ======================= -->
+<section class="screen" id="screen-pengaturan">
+  <header class="topbar topbar--sub">
+    <button class="icon-btn" data-back aria-label="Kembali">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M20 11H7.8l5.6-5.6L12 4l-8 8l8 8l1.4-1.4L7.8 13H20z"/></svg>
+    </button>
+    <h1 class="topbar__title">Pengaturan</h1>
+  </header>
+
+  <div class="content">
+    <form id="settings-form" style="display:flex;flex-direction:column;gap:14px">
+
+      <div class="card">
+        <h3 class="card__title">Detak Jantung</h3>
+        <div class="field-row">
+          <div class="field"><label>Ambang tinggi (bpm)</label><input type="number" value="130" name="hr_high"></div>
+          <div class="field"><label>Ambang rendah (bpm)</label><input type="number" value="55" name="hr_low"></div>
+        </div>
+        <div class="field" style="max-width:160px"><label>Sustain (detik)</label><input type="number" value="10" name="hr_sustain"></div>
+        <label class="check"><input type="checkbox" checked name="hr_contact"> wajib sensor menempel</label>
+      </div>
+
+      <div class="card">
+        <h3 class="card__title">Deteksi</h3>
+        <div class="field"><label>Confidence</label><input type="number" step="0.05" value="0.45" name="conf"></div>
+        <div class="field"><label>IoU NMS</label><input type="number" step="0.05" value="0.50" name="iou"></div>
+        <div class="field"><label>Temporal N</label><input type="number" value="3" name="tn"></div>
+        <div class="field"><label>Temporal M</label><input type="number" value="5" name="tm"></div>
+        <div class="field"><label>Maks FPS</label><input type="number" value="8" name="fps"></div>
+        <div class="field" style="margin-bottom:0"><label>Kelas senjata (pisahkan koma)</label><input value="knife, gun" name="classes"></div>
+      </div>
+
+      <div class="card">
+        <h3 class="card__title">Baterai pocket device</h3>
+        <div class="field"><label>Rendah (%)</label><input type="number" value="25" name="bat_low"></div>
+        <div class="field"><label>Kritis (%)</label><input type="number" value="10" name="bat_crit"></div>
+        <div class="field"><label>Shutdown (%)</label><input type="number" value="5" name="bat_off"></div>
+        <div class="field" style="margin-bottom:0"><label>Kapasitas (mAh)</label><input type="number" value="5000" name="bat_cap"></div>
+      </div>
+
+      <div class="card">
+        <h3 class="card__title">Lain-lain</h3>
+        <div class="field"><label>Timeout kacamata offline (s)</label><input type="number" value="30" name="to_glasses"></div>
+        <div class="field"><label>GPS basi setelah (s)</label><input type="number" value="60" name="to_gps"></div>
+        <div class="field" style="margin-bottom:0"><label>Volume speaker (%)</label><input type="number" value="80" name="vol"></div>
+      </div>
+
+      <div class="card">
+        <h3 class="card__title">Cooldown notifikasi (detik)</h3>
+        <div class="field"><label>Weapon</label><input type="number" value="60" name="cd_weapon"></div>
+        <div class="field"><label>hr_high</label><input type="number" value="120" name="cd_hrhigh"></div>
+        <div class="field"><label>hr_low</label><input type="number" value="120" name="cd_hrlow"></div>
+        <div class="field"><label>zone_enter</label><input type="number" value="90" name="cd_zone"></div>
+        <div class="field"><label>panic</label><input type="number" value="0" name="cd_panic"></div>
+        <div class="field"><label>glasses_offline</label><input type="number" value="300" name="cd_off"></div>
+        <div class="field"><label>gps_lost</label><input type="number" value="300" name="cd_gps"></div>
+        <div class="field"><label>battery_low</label><input type="number" value="600" name="cd_batlow"></div>
+        <div class="field"><label>battery_critical</label><input type="number" value="300" name="cd_batcrit"></div>
+        <div class="field" style="margin-bottom:0"><label>custom</label><input type="number" value="60" name="cd_custom"></div>
+      </div>
+
+      <div class="card">
+        <h3 class="card__title">Uji perangkat</h3>
+        <div class="field-row" style="align-items:flex-end">
+          <div class="field" style="margin-bottom:0">
+            <select name="test_target"><option>Kacamata</option><option>Pocket device</option></select>
+          </div>
+          <button type="button" class="btn btn--ghost btn--sm" data-action="test" data-what="Uji speaker">Uji speaker</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-action="test" data-what="Uji Telegram">Uji Telegram</button>
+        </div>
+        <div class="field-row" style="align-items:flex-end;margin-top:12px">
+          <div class="field" style="margin-bottom:0">
+            <label>Uji LED</label>
+            <select name="test_led"><option>Merah</option><option>Kuning</option><option>Hijau</option></select>
+          </div>
+          <button type="button" class="btn btn--ghost btn--sm" data-action="test" data-what="Simulasikan event">Simulasikan event</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card__title" style="margin-bottom:8px">Diagnostik sensor (data mentah)</h3>
+        <pre id="diag" style="margin:0;font-size:11px;line-height:1.7;color:#5b5b5b;white-space:pre-wrap"></pre>
+      </div>
+
+      <button class="btn" type="submit" style="width:222px">Simpan pengaturan</button>
+    </form>
+  </div>
+</section>
+
+<!-- ======================= OTOMASI ======================= -->
+<section class="screen" id="screen-otomasi">
+  <header class="topbar topbar--sub">
+    <button class="icon-btn" data-back aria-label="Kembali">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M20 11H7.8l5.6-5.6L12 4l-8 8l8 8l1.4-1.4L7.8 13H20z"/></svg>
+    </button>
+    <h1 class="topbar__title">Otomasi</h1>
+  </header>
+
+  <div class="content">
+    <div class="card">
+      <h3 class="card__title" style="color:#000;font-size:14px;margin-bottom:6px">Aturan kustom aktif</h3>
+      <div id="rule-list"></div>
+    </div>
+
+    <div class="card">
+      <h3 class="card__title" style="color:#000;font-size:16px">Tambah aturan</h3>
+      <form id="rule-form">
+        <div class="field"><label>Nama aturan</label><input id="rule-name" placeholder="mis. Panic di malam hari"></div>
+        <div class="field">
+          <label>Jika</label>
+          <select id="rule-trigger">
+            <option>weapon terdeteksi</option>
+            <option>hr_high</option>
+            <option>hr_low</option>
+            <option>zone_enter</option>
+            <option>panic</option>
+            <option>battery_low</option>
+            <option>glasses_offline</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Maka</label>
+          <select id="rule-action">
+            <option>Kirim Telegram</option>
+            <option>Putar suara</option>
+            <option>Nyalakan LED merah</option>
+            <option>Rekam 10 detik</option>
+          </select>
+        </div>
+        <button class="btn btn--block" type="submit">Tambah aturan</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h3 class="card__title" style="color:#000;font-size:19px">Pustaka suara</h3>
+      <div id="sound-list"></div>
+
+      <h3 class="card__title" style="color:#000;font-size:19px;margin:22px 0 12px">Tambah suara baru</h3>
+      <div class="field"><input id="sound-name" placeholder="nama suara"></div>
+      <div class="field" style="flex-direction:row;align-items:center;gap:10px">
+        <button type="button" class="btn btn--ghost btn--sm" data-action="choose-file">choose file</button>
+        <span style="font-size:12px;color:#989898" id="sound-file">No file chosen</span>
+      </div>
+      <div style="display:flex;gap:12px;margin-top:6px">
+        <button class="btn btn--dark" style="flex:1;font-size:13px" data-action="record-sound">Rekam suara</button>
+        <button class="btn btn--amber" style="flex:1;font-size:13px" data-action="upload-sound">Unggah</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= SIDE MENU ======================= -->
+<div class="scrim" id="scrim" data-drawer="close"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer__head">
+    <div class="logo logo--sm">
+      <svg class="logo__mark" viewBox="0 0 48 48" width="30" height="30" aria-hidden="true">
+        <circle cx="15" cy="11" r="6" fill="#08366a"/><circle cx="31" cy="11" r="6" fill="#08366a"/>
+        <path d="M23.5 42S7 32.5 7 23.2A8.2 8.2 0 0 1 23.5 19A8.2 8.2 0 0 1 40 23.2C40 32.5 23.5 42 23.5 42" fill="#08366a"/>
+        <circle cx="23.5" cy="26" r="4.6" fill="#fff"/>
+      </svg>
+      <span class="logo__word">GUIDEO</span>
+    </div>
+    <button class="icon-btn" data-drawer="close" aria-label="Tutup menu" style="color:var(--navy)">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M20 11H7.8l5.6-5.6L12 4l-8 8l8 8l1.4-1.4L7.8 13H20z"/></svg>
+    </button>
+  </div>
+
+  <button class="drawer__item" data-go="pengaturan">
+    <svg viewBox="0 0 24 24" width="26" height="26"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6"/><path fill="none" stroke="currentColor" stroke-width="1.8" d="M19.4 13.5a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1v.3a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-2.8-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3.3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.1-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3.3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 2.8 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7h.3a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.5 1"/></svg>
+    Pengaturan
+  </button>
+  <button class="drawer__item" data-go="riwayat">
+    <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l4 4l4-4H6a7 7 0 1 1 7 7a6.9 6.9 0 0 1-4.3-1.5l-1.4 1.5A9 9 0 1 0 13 3m-1 5v5l4.3 2.5l.7-1.2l-3.5-2.1V8z"/></svg>
+    Riwayat
+  </button>
+  <button class="drawer__item" data-go="live">
+    <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M20 5h-3.2L15 3H9L7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2m-8 13a5 5 0 1 1 0-10a5 5 0 0 1 0 10m0-8a3 3 0 1 0 0 6a3 3 0 0 0 0-6"/></svg>
+    Kamera
+  </button>
+
+  <p class="drawer__group">ABOUT DEVICE</p>
+  <button class="drawer__item" data-go="otomasi">
+    <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M5.5 3A2.5 2.5 0 0 0 3 5.5v2A2.5 2.5 0 0 0 5.5 10H7v4H5.5A2.5 2.5 0 0 0 3 16.5v2A2.5 2.5 0 0 0 5.5 21h2A2.5 2.5 0 0 0 10 18.5v-2A2.5 2.5 0 0 0 7.5 14H9v-4H7.5A2.5 2.5 0 0 0 10 7.5v-2A2.5 2.5 0 0 0 7.5 3zM16 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8m0 2a2 2 0 1 1 0 4a2 2 0 0 1 0-4"/></svg>
+    Otomasi
+  </button>
+</aside>
+
+<div class="toast" id="toast"></div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ============================================================
+   STATE — di aplikasi nyata ini datang dari pocket device
+   ============================================================ */
+const state = {
+  screen:"landing",
+  tab:"live",
+  cameraOnline:true,
+  hr:109,
+  history:[],
+  zones:[
+    {id:1,name:"Gang belakang pasar",radius:200,coord:"-6.17120, 106.83065",active:true},
+    {id:2,name:"Perlintasan Kereta", radius:200,coord:"-6.17120, 106.83065",active:true},
+    {id:3,name:"Lahan kosong",       radius:200,coord:"-6.17120, 106.83065",active:true}
+  ],
+  rules:[
+    {id:1,name:"Senjata → Telegram + sirene",trigger:"weapon terdeteksi",action:"Kirim Telegram",on:true},
+    {id:2,name:"Masuk zona rawan",          trigger:"zone_enter",       action:"Kirim Telegram",on:true},
+    {id:3,name:"Baterai kritis",            trigger:"battery_low",      action:"Nyalakan LED merah",on:false}
+  ],
+  sounds:[
+    {name:"battery",dur:"0.4 s"},
+    {name:"weapon", dur:"0.4 s"},
+    {name:"test",   dur:"0.4 s"},
+    {name:"zone",   dur:"0.4 s"}
+  ]
+};
+
+const seedHistory = [
+  {id:1,type:"zona",   sev:"red",   title:"Masuk zona rawan",   date:"12 Des 2026", key:"Zona Gang belakang pasar", handled:true},
+  {id:2,type:"hr",     sev:"amber", title:"Detak jantung tinggi",date:"12 Des 2026", key:"138 bpm",                 handled:true},
+  {id:3,type:"senjata",sev:"yellow",title:"Senjata tajam terdeteksi",date:"11 Des 2026",key:"Pisau 87%",            handled:true, thumb:true},
+  {id:4,type:"zona",   sev:"red",   title:"Masuk zona rawan",   date:"12 Des 2026", key:"Area rel kereta",         handled:false},
+  {id:5,type:"hr",     sev:"amber", title:"Detak jantung tinggi",date:"12 Des 2026", key:"121 bpm",                 handled:true},
+  {id:6,type:"senjata",sev:"yellow",title:"Senjata tajam terdeteksi",date:"11 Des 2026",key:"Pisau 90%",            handled:true, thumb:true}
+];
+state.history = seedHistory.map(e=>Object.assign({},e));
+
+const COORD = "-6.17120, 106.83065 (gps)";
+const $  = (s,r)=> (r||document).querySelector(s);
+const $$ = (s,r)=> Array.prototype.slice.call((r||document).querySelectorAll(s));
+
+/* ============================================================
+   NAVIGASI
+   ============================================================ */
+const TABS = [
+  {id:"live", label:"Live", icon:'<svg viewBox="0 0 42 28"><rect x="0" y="4" width="26" height="20" rx="4" fill="currentColor"/><path d="M28 12l12-6v16l-12-6z" fill="currentColor"/></svg>'},
+  {id:"peta", label:"Peta", icon:'<svg viewBox="0 0 25 33"><path fill="currentColor" d="M12.5 0A10.5 10.5 0 0 0 2 10.5C2 18 12.5 33 12.5 33S23 18 23 10.5A10.5 10.5 0 0 0 12.5 0m0 14.5a4 4 0 1 1 0-8a4 4 0 0 1 0 8"/></svg>'},
+  {id:"zona", label:"Zona", icon:'<svg viewBox="0 0 36 30"><path fill="currentColor" d="M0 4l12-4v26L0 30zm13-4l10 4v26l-10-4zm11 4l12-4v26l-12 4z"/></svg>'}
+];
+
+function buildMenubars(){
+  $$("[data-menubar]").forEach(function(nav){
+    nav.innerHTML = TABS.map(function(t){
+      return '<button data-go="'+t.id+'">'+t.icon+'<span>'+t.label+'</span></button>';
+    }).join("");
+  });
+}
+
+function go(id){
+  const el = document.getElementById("screen-"+id);
+  if(!el) return;
+  $$(".screen").forEach(s=>s.classList.remove("is-active"));
+  el.classList.add("is-active");
+  state.screen = id;
+  if(TABS.some(t=>t.id===id)){
+    state.tab = id;
+    $$("[data-menubar] button").forEach(function(b){
+      b.classList.toggle("is-active", b.dataset.go===id);
+    });
+  }
+  $$(".drawer__item").forEach(function(b){
+    b.classList.toggle("is-active", b.dataset.go===id);
+  });
+  const c = $(".content", el);
+  if(c) c.scrollTop = 0;
+  closeDrawer();
+}
+
+function openDrawer(){ $("#drawer").classList.add("is-open"); $("#scrim").classList.add("is-open"); }
+function closeDrawer(){ $("#drawer").classList.remove("is-open"); $("#scrim").classList.remove("is-open"); }
+
+/* ============================================================
+   TOAST
+   ============================================================ */
+let toastTimer;
+function toast(msg){
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("is-on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.classList.remove("is-on"), 2200);
+}
+
+/* ============================================================
+   LOGIN
+   ============================================================ */
+$("#login-form").addEventListener("submit", function(e){
+  e.preventDefault();
+  const v = $("#login-pass").value.trim();
+  if(!v){ $("#login-err").textContent = "Password tidak boleh kosong."; return; }
+  $("#login-err").textContent = "";
+  $("#login-pass").value = "";
+  go("live");
+  toast("Terhubung ke pocket device");
+});
+
+/* ============================================================
+   LIVE — detak jantung, kamera, push-to-talk
+   ============================================================ */
+function tickHeartRate(){
+  if(state.screen!=="live") return;
+  const drift = Math.round((Math.random()-0.5)*6);
+  state.hr = Math.min(150, Math.max(70, state.hr + drift));
+  $("#hr-value").textContent = state.hr;
+  const icon = $("#hr-icon");
+  icon.classList.remove("pulse");
+  void icon.offsetWidth;
+  icon.classList.add("pulse");
+}
+setInterval(tickHeartRate, 1400);
+
+function setCamera(online){
+  state.cameraOnline = online;
+  $("#camera").classList.toggle("is-off", !online);
+  $$(".js-cam-dot").forEach(function(d){
+    d.classList.toggle("dot--on", online);
+    d.classList.toggle("dot--off", !online);
+  });
+  toast(online ? "Kacamata online" : "Kacamata offline");
+}
+
+let talking=false, talkTimer=null, talkProgress=0;
+function startTalk(){
+  if(talking) return;
+  talking = true; talkProgress = 0;
+  $("#mic").setAttribute("aria-pressed","true");
+  talkTimer = setInterval(function(){
+    talkProgress = Math.min(100, talkProgress + 2);
+    $("#voice-fill").style.width = talkProgress + "%";
+    if(talkProgress>=100) stopTalk();
+  }, 60);
+}
+function stopTalk(){
+  if(!talking) return;
+  talking = false;
+  clearInterval(talkTimer);
+  $("#mic").setAttribute("aria-pressed","false");
+  const sent = talkProgress;
+  setTimeout(()=>{ $("#voice-fill").style.width = "0%"; }, 350);
+  if(sent>5) toast("Pesan suara terkirim ke kacamata");
+}
+const mic = $("#mic");
+mic.addEventListener("pointerdown", startTalk);
+mic.addEventListener("pointerup", stopTalk);
+mic.addEventListener("pointerleave", stopTalk);
+mic.addEventListener("pointercancel", stopTalk);
+
+/* ============================================================
+   PETA — posisi anak bergerak pelan
+   ============================================================ */
+let petaAge = 1;
+setInterval(function(){
+  if(state.screen!=="peta") return;
+  petaAge++;
+  $("#peta-updated").textContent = "Diperbarui " + petaAge + " detik yang lalu";
+}, 1000);
+
+setInterval(function(){
+  if(state.screen!=="peta") return;
+  const pin = $("#child-pin");
+  const l = 40 + Math.random()*25, t = 35 + Math.random()*25;
+  pin.style.left = l.toFixed(1)+"%";
+  pin.style.top  = t.toFixed(1)+"%";
+  const lat = (-6.1754 + (Math.random()-0.5)*0.002).toFixed(6);
+  const lng = (106.82715 + (Math.random()-0.5)*0.002).toFixed(6);
+  $("#peta-coord").textContent = lat + ", " + lng;
+  petaAge = 1;
+  $("#peta-updated").textContent = "Diperbarui 1 detik yang lalu";
+}, 5000);
+
+/* ============================================================
+   ZONA
+   ============================================================ */
+let zoneSeq = 100;
+let zoneCenter = {lat:-6.169255, lng:106.807468};
+
+function renderZones(){
+  const list = $("#zone-list");
+  if(!state.zones.length){
+    list.innerHTML = '<p class="empty">Belum ada zona tersimpan.</p>';
+    return;
+  }
+  list.innerHTML = state.zones.map(function(z){
+    return ''+
+    '<article class="zone-card" data-zone="'+z.id+'">'+
+      '<div class="zone-card__top">'+
+        '<div><p class="zone-card__name">'+esc(z.name)+'</p>'+
+        '<p class="zone-card__radius">Radius '+z.radius+' m</p></div>'+
+        '<button class="pill toggle-pill '+(z.active?"pill--green":"pill--grey")+'" data-action="toggle-zone">'+(z.active?"Aktif":"Nonaktif")+'</button>'+
+      '</div>'+
+      '<div class="zone-card__foot">'+
+        '<span class="zone-card__coord">'+z.coord+'</span>'+
+        '<span style="display:flex;gap:10px">'+
+          '<button class="mini-btn" data-action="edit-zone">'+
+            '<svg viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M3 17.2V21h3.8L17.8 10L14 6.2zm17.7-12a1 1 0 0 0 0-1.4l-2.5-2.5a1 1 0 0 0-1.4 0l-2 2L18.7 7z"/></svg>Edit</button>'+
+          '<button class="mini-btn mini-btn--danger" data-action="delete-zone">'+
+            '<svg viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg>Hapus</button>'+
+        '</span>'+
+      '</div>'+
+    '</article>';
+  }).join("");
+}
+
+$("#zone-form").addEventListener("submit", function(e){
+  e.preventDefault();
+  const name = $("#zone-name").value.trim();
+  const radius = parseInt($("#zone-radius").value,10);
+  if(!name){ toast("Isi nama zona dulu"); return; }
+  if(!radius || radius<20){ toast("Radius minimal 20 m"); return; }
+  state.zones.unshift({
+    id:++zoneSeq, name:name, radius:radius,
+    coord:zoneCenter.lat.toFixed(5)+", "+zoneCenter.lng.toFixed(5),
+    active:true
+  });
+  $("#zone-name").value = "";
+  renderZones();
+  toast("Zona “"+name+"” disimpan");
+});
+
+$("#map-zona").addEventListener("click", function(e){
+  if(e.target.closest(".map__zoom")) return;
+  const r = this.getBoundingClientRect();
+  const x = ((e.clientX - r.left)/r.width)*100;
+  const y = ((e.clientY - r.top)/r.height)*100;
+  $("#zone-pin").style.left = x+"%";
+  $("#zone-pin").style.top  = y+"%";
+  $("#zone-preview").style.left = x+"%";
+  $("#zone-preview").style.top  = y+"%";
+  zoneCenter.lat = -6.169255 + (y-50)*0.0004;
+  zoneCenter.lng = 106.807468 + (x-50)*0.0004;
+  $("#zone-center").textContent = zoneCenter.lat.toFixed(6)+", "+zoneCenter.lng.toFixed(6);
+});
+
+$("#zone-radius").addEventListener("input", function(){
+  const r = Math.min(400, Math.max(30, parseInt(this.value,10)||200));
+  const px = 45 + (r/400)*90;
+  $("#zone-preview").style.width = px+"px";
+  $("#zone-preview").style.height = px+"px";
+});
+
+/* ============================================================
+   RIWAYAT
+   ============================================================ */
+function renderHistory(){
+  const filter = $("#riwayat-filter").value;
+  const rows = state.history.filter(e=> filter==="all" || e.type===filter);
+  const box = $("#riwayat-list");
+  if(!rows.length){ box.innerHTML = '<p class="empty">Tidak ada aktivitas untuk filter ini.</p>'; return; }
+
+  box.innerHTML = rows.map(function(e){
+    const badge = e.handled
+      ? '<span class="pill pill--green">Ditangani</span>'
+      : '<span class="pill pill--grey">Belum ditangani</span>';
+    const thumb = e.thumb
+      ? '<div class="event__thumb"><svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2M8.5 13.5l2.5 3l3.5-4.5l4.5 6H5z"/></svg></div>'
+      : '';
+    return ''+
+    '<article class="event event--'+e.sev+'" data-event="'+e.id+'">'+
+      '<div class="event__strip"></div>'+
+      '<div class="event__body">'+
+        '<div class="event__with-thumb">'+ thumb +
+          '<div style="flex:1;min-width:0">'+
+            '<div class="event__head">'+
+              '<div><p class="event__title">'+esc(e.title)+'</p>'+
+              '<p class="event__date">'+e.date+'</p></div>'+ badge +
+            '</div>'+
+            '<div class="event__detail">'+
+              '<span class="event__key">'+esc(e.key)+'</span>'+
+              '<span class="event__coord">'+COORD+'</span>'+
+            '</div>'+
+          '</div>'+
+        '</div>'+
+        '<div class="event__foot">'+
+          '<button class="pill pill--tele" data-action="toggle-handled">Telegram'+
+            '<svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M9 16.2L4.8 12l-1.4 1.4L9 19L21 7l-1.4-1.4z"/></svg></button>'+
+          '<button class="link-btn" data-action="open-maps">'+
+            '<svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M14 3v2h3.6l-9.8 9.8l1.4 1.4L19 6.4V10h2V3zM5 5h5V3H3v18h18v-7h-2v5H5z"/></svg>Buka Maps</button>'+
+        '</div>'+
+      '</div>'+
+    '</article>';
+  }).join("");
+}
+$("#riwayat-filter").addEventListener("change", renderHistory);
+
+/* ============================================================
+   OTOMASI
+   ============================================================ */
+let ruleSeq = 100;
+function renderRules(){
+  const box = $("#rule-list");
+  if(!state.rules.length){ box.innerHTML = '<p class="empty">Belum ada aturan.</p>'; return; }
+  box.innerHTML = state.rules.map(function(r){
+    return ''+
+    '<div class="rule" data-rule="'+r.id+'">'+
+      '<div class="rule__info">'+
+        '<p class="rule__name">'+esc(r.name)+'</p>'+
+        '<p class="rule__desc">Jika '+esc(r.trigger)+' → '+esc(r.action)+'</p>'+
+      '</div>'+
+      '<button class="switch" role="switch" aria-checked="'+r.on+'" data-action="toggle-rule" aria-label="Aktifkan aturan"></button>'+
+    '</div>';
+  }).join("");
+}
+
+$("#rule-form").addEventListener("submit", function(e){
+  e.preventDefault();
+  const name = $("#rule-name").value.trim();
+  if(!name){ toast("Isi nama aturan dulu"); return; }
+  state.rules.push({
+    id:++ruleSeq, name:name,
+    trigger:$("#rule-trigger").value,
+    action:$("#rule-action").value,
+    on:true
+  });
+  $("#rule-name").value="";
+  renderRules();
+  toast("Aturan ditambahkan");
+});
+
+function renderSounds(){
+  $("#sound-list").innerHTML = state.sounds.map(function(s){
+    return ''+
+    '<div class="sound">'+
+      '<div><p class="sound__name">'+esc(s.name)+'</p><p class="sound__dur">'+s.dur+'</p></div>'+
+      '<div class="sound__actions">'+
+        '<button data-action="play-sound" data-name="'+esc(s.name)+'" aria-label="Putar">'+
+          '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></button>'+
+        '<button data-action="speak-sound" data-name="'+esc(s.name)+'" aria-label="Putar di kacamata">'+
+          '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4"/></svg></button>'+
+      '</div>'+
+    '</div>';
+  }).join("");
+}
+
+/* ============================================================
+   PENGATURAN — diagnostik berjalan
+   ============================================================ */
+setInterval(function(){
+  if(state.screen!=="pengaturan") return;
+  const now = new Date().toLocaleTimeString("id-ID");
+  $("#diag").textContent =
+    "waktu      : "+now+"\n"+
+    "hr_raw     : "+state.hr+" bpm (kontak: ya)\n"+
+    "spo2       : "+(96+Math.floor(Math.random()*3))+" %\n"+
+    "gps_fix    : 3D, sat "+(7+Math.floor(Math.random()*4))+"\n"+
+    "rssi       : -"+(55+Math.floor(Math.random()*20))+" dBm\n"+
+    "batt_pocket: "+(72-Math.floor(Math.random()*3))+" %\n"+
+    "batt_glass : "+(64-Math.floor(Math.random()*3))+" %\n"+
+    "yolo_fps   : "+(6+Math.floor(Math.random()*3));
+}, 1000);
+
+$("#settings-form").addEventListener("submit", function(e){
+  e.preventDefault();
+  toast("Pengaturan disimpan ke pocket device");
+});
+
+/* ============================================================
+   EVENT DELEGATION
+   ============================================================ */
+document.addEventListener("click", function(e){
+  const t = e.target;
+
+  const goBtn = t.closest("[data-go]");
+  if(goBtn){ go(goBtn.dataset.go); return; }
+
+  const drawerBtn = t.closest("[data-drawer]");
+  if(drawerBtn){ drawerBtn.dataset.drawer==="open" ? openDrawer() : closeDrawer(); return; }
+
+  if(t.closest("[data-back]")){ go(state.tab); return; }
+
+  const act = t.closest("[data-action]");
+  if(!act) return;
+  const action = act.dataset.action;
+
+  if(action==="toggle-cam"){ setCamera(!state.cameraOnline); }
+
+  else if(action==="toggle-zone"){
+    const id = +act.closest("[data-zone]").dataset.zone;
+    const z = state.zones.find(z=>z.id===id);
+    z.active = !z.active; renderZones();
+    toast("Zona "+z.name+(z.active?" diaktifkan":" dinonaktifkan"));
+  }
+  else if(action==="delete-zone"){
+    const id = +act.closest("[data-zone]").dataset.zone;
+    const z = state.zones.find(z=>z.id===id);
+    state.zones = state.zones.filter(z=>z.id!==id);
+    renderZones(); toast("Zona "+z.name+" dihapus");
+  }
+  else if(action==="edit-zone"){
+    const id = +act.closest("[data-zone]").dataset.zone;
+    const z = state.zones.find(z=>z.id===id);
+    $("#zone-name").value = z.name;
+    $("#zone-radius").value = z.radius;
+    state.zones = state.zones.filter(x=>x.id!==id);
+    renderZones();
+    const zc = $("#screen-zona .content"); if(zc) zc.scrollTop = 0;
+    toast("Ubah lalu simpan ulang");
+  }
+
+  else if(action==="toggle-handled"){
+    const id = +act.closest("[data-event]").dataset.event;
+    const ev = state.history.find(x=>x.id===id);
+    ev.handled = !ev.handled; renderHistory();
+    toast(ev.handled ? "Ditandai sudah ditangani" : "Ditandai belum ditangani");
+  }
+  else if(action==="mark-all"){
+    state.history.forEach(e=>e.handled=true); renderHistory();
+    toast("Semua kejadian ditandai ditangani");
+  }
+  else if(action==="refresh-riwayat"){
+    state.history = seedHistory.map(e=>Object.assign({},e));
+    renderHistory(); toast("Riwayat dimuat ulang");
+  }
+
+  else if(action==="toggle-rule"){
+    const id = +act.closest("[data-rule]").dataset.rule;
+    const r = state.rules.find(x=>x.id===id);
+    r.on = !r.on; renderRules();
+    toast("Aturan "+(r.on?"aktif":"nonaktif"));
+  }
+  else if(action==="play-sound"){ toast("Memutar “"+act.dataset.name+"” di ponsel"); }
+  else if(action==="speak-sound"){ toast("Memutar “"+act.dataset.name+"” di kacamata"); }
+  else if(action==="choose-file"){ $("#sound-file").textContent = "suara-baru.wav"; }
+  else if(action==="record-sound"){ toast("Merekam… (simulasi)"); }
+  else if(action==="upload-sound"){
+    const n = $("#sound-name").value.trim() || "suara-baru";
+    state.sounds.push({name:n,dur:"0.6 s"});
+    $("#sound-name").value=""; $("#sound-file").textContent="No file chosen";
+    renderSounds(); toast("Suara “"+n+"” diunggah");
+  }
+
+  else if(action==="open-maps"){ toast("Membuka aplikasi peta… (simulasi)"); }
+  else if(action==="test"){ toast(act.dataset.what+" dikirim ke perangkat"); }
+});
+
+/* zoom peta (visual saja) */
+document.addEventListener("click", function(e){
+  const z = e.target.closest("[data-zoom]");
+  if(!z) return;
+  const map = z.closest(".map");
+  const svg = map.querySelector("svg");
+  let s = parseFloat(map.dataset.scale||"1");
+  s = z.dataset.zoom==="in" ? Math.min(2.2, s*1.25) : Math.max(1, s/1.25);
+  map.dataset.scale = s;
+  svg.style.transform = "scale("+s+")";
+  svg.style.transformOrigin = "center";
+});
+
+function esc(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+
+/* ============================================================
+   INIT
+   ============================================================ */
+buildMenubars();
+renderZones();
+renderHistory();
+renderRules();
+renderSounds();
+go("landing");
+
+/* pintasan keyboard untuk demo di desktop */
+document.addEventListener("keydown", function(e){
+  if(e.key==="Escape") closeDrawer();
+});
+})();
+</script>
+</body>
+</html>

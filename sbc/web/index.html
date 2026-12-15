@@ -3,298 +3,371 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#14171c">
-  <title>Guardian</title>
+  <meta name="theme-color" content="#08366a">
+  <title>GUIDEO</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="/style.css?v=10">
+  <link rel="stylesheet" href="/style.css?v=12">
 </head>
 <body>
-  <!-- Login -->
-  <div id="login" class="overlay hidden">
-    <form id="login-form" class="card login-card">
-      <h1>Guardian</h1>
-      <p class="muted">Masukkan password pocket device</p>
-      <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" required>
-      <button type="submit" class="btn primary">Masuk</button>
-      <p id="login-err" class="err"></p>
-    </form>
-  </div>
+<!-- Pustaka ikon: dipakai lewat elemen use di bawah -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 48 48"><circle cx="15" cy="11" r="6" fill="currentColor"/><circle cx="31" cy="11" r="6" fill="currentColor"/><path d="M23.5 42S7 32.5 7 23.2A8.2 8.2 0 0 1 23.5 19A8.2 8.2 0 0 1 40 23.2C40 32.5 23.5 42 23.5 42" fill="currentColor"/><circle cx="23.5" cy="26" r="4.6" fill="#fff"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path fill="currentColor" d="M20 11H7.8l5.6-5.6L12 4l-8 8l8 8l1.4-1.4L7.8 13H20z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9a10 10 0 1 0 0 20a10 10 0 0 0 0-20m0 18a8 8 0 1 1 0-16a8 8 0 0 1 0 16"/></symbol>
+  <symbol id="i-cam-off" viewBox="0 0 24 24"><path fill="currentColor" d="M3.3 2L2 3.3L4.7 6H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12.7l4 4l1.3-1.3zM22 8l-4 3.2v-2L8.8 6H16a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21s-7.5-4.6-9.3-9A5.2 5.2 0 0 1 12 6.6a5.2 5.2 0 0 1 9.3 5.4C19.5 16.4 12 21 12 21"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3"/><path fill="currentColor" d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></symbol>
+  <symbol id="i-live" viewBox="0 0 42 28"><rect y="4" width="26" height="20" rx="4" fill="currentColor"/><path d="M28 12l12-6v16l-12-6z" fill="currentColor"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 25 33"><path fill="currentColor" d="M12.5 0A10.5 10.5 0 0 0 2 10.5C2 18 12.5 33 12.5 33S23 18 23 10.5A10.5 10.5 0 0 0 12.5 0m0 14.5a4 4 0 1 1 0-8a4 4 0 0 1 0 8"/></symbol>
+  <symbol id="i-zone" viewBox="0 0 36 30"><path fill="currentColor" d="M0 4l12-4v26L0 30zm13-4l10 4v26l-10-4zm11 4l12-4v26l-12 4z"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path fill="currentColor" d="M14 3v2h3.6l-9.8 9.8l1.4 1.4L19 6.4V10h2V3zM5 5h5V3H3v18h18v-7h-2v5H5z"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path fill="currentColor" d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2L4.8 12l-1.4 1.4L9 19L21 7l-1.4-1.4z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path fill="currentColor" d="M3 17.2V21h3.8L17.8 10L14 6.2zm17.7-12a1 1 0 0 0 0-1.4l-2.5-2.5a1 1 0 0 0-1.4 0l-2 2L18.7 7z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4"/></symbol>
+  <symbol id="i-loud" viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9zm14 2h-2v2h2v2h2v-2h2v-2h-2V9h-2z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2L1 21h22zm1 16h-2v-2h2zm0-4h-2V9h2z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6"/><path fill="none" stroke="currentColor" stroke-width="1.8" d="M19.4 13.5a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1v.3a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-2.8-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3.3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.1-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3.3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 2.8 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7h.3a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.5 1"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l4 4l4-4H6a7 7 0 1 1 7 7a6.9 6.9 0 0 1-4.3-1.5l-1.4 1.5A9 9 0 1 0 13 3m-1 5v5l4.3 2.5l.7-1.2l-3.5-2.1V8z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path fill="currentColor" d="M20 5h-3.2L15 3H9L7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2m-8 13a5 5 0 1 1 0-10a5 5 0 0 1 0 10m0-8a3 3 0 1 0 0 6a3 3 0 0 0 0-6"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 3A2.5 2.5 0 0 0 3 5.5v2A2.5 2.5 0 0 0 5.5 10H7v4H5.5A2.5 2.5 0 0 0 3 16.5v2A2.5 2.5 0 0 0 5.5 21h2A2.5 2.5 0 0 0 10 18.5v-2A2.5 2.5 0 0 0 7.5 14H9v-4H7.5A2.5 2.5 0 0 0 10 7.5v-2A2.5 2.5 0 0 0 7.5 3zM16 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8m0 2a2 2 0 1 1 0 4a2 2 0 0 1 0-4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path fill="currentColor" d="M4 13h4v8H4zm6-10h4v18h-4zm6 6h4v12h-4z"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3h8v2H5v14h8v2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2m11.6 4.4L21 12l-4.4 4.6l-1.4-1.4l2-2.2H9v-2h8.2l-2-2.2z"/></symbol>
+</svg>
 
-  <!-- Banner alarm -->
-  <div id="alarm" class="alarm hidden" role="alert">
-    <div>
-      <strong id="alarm-title">ALARM</strong>
-      <div id="alarm-detail" class="small"></div>
-    </div>
-    <button id="alarm-ack" class="btn">Tandai ditangani</button>
-  </div>
-
-  <header class="top">
-    <div class="brand">Guardian <span id="conn" class="dot off" title="koneksi ke pocket device"></span></div>
-    <nav id="tabs">
-      <button data-tab="live" class="active">Live</button>
-      <button data-tab="map">Peta</button>
-      <button data-tab="zones">Zona</button>
-      <button data-tab="history">Riwayat</button>
-      <button data-tab="camera">Kamera</button>
-      <button data-tab="automation">Otomasi</button>
-      <button data-tab="settings">Pengaturan</button>
-    </nav>
+<div class="device">
+  <!-- Bar atas: layar utama = menu + logo, layar dari sidebar (.is-sub) = kembali + judul -->
+  <header class="topbar" id="topbar">
+    <button class="icon-btn topbar__menu" id="menu-open" type="button" aria-label="Buka menu"><svg class="ic ic-28"><use href="#i-menu"/></svg></button>
+    <button class="icon-btn topbar__back" id="nav-back" type="button" aria-label="Kembali"><svg class="ic ic-26"><use href="#i-back"/></svg></button>
+    <div class="logo topbar__logo"><svg class="logo__mark"><use href="#i-logo"/></svg><span class="logo__word">GUIDEO</span></div>
+    <h1 class="topbar__title" id="screen-title"></h1>
+    <span id="conn" class="conn off" title="koneksi ke pocket device"></span>
   </header>
 
   <main>
-    <!-- LIVE -->
+    <!-- ======================= LIVE ======================= -->
     <section id="tab-live" class="tab active">
-      <div class="video-wrap">
-        <img id="live-video" alt="Video kacamata">
+      <!-- DESAIN SEMENTARA: pengingat alarm yang belum ditangani -->
+      <button id="alarm-strip" class="alarm-strip hidden" type="button" data-go="history">
+        <svg class="ic ic-20"><use href="#i-alert"/></svg><span>Ada alarm yang belum ditangani</span><b>Lihat</b></button>
+      <div class="infobar">
+        <svg class="ic ic-21"><use href="#i-info"/></svg>
+        <p id="live-info">Menghubungkan ke pocket device…</p>
+        <span class="dot" id="live-dot"></span>
+      </div>
+      <div class="camera" id="live-camera">
+        <img id="live-video" alt="">
         <canvas id="live-boxes" class="video-boxes"></canvas>
-        <div id="live-overlay" class="video-overlay">Menunggu video…</div>
-      </div>
-      <div class="grid">
-        <div class="card stat"><div class="label">Detak jantung</div>
-          <div class="value"><span id="s-bpm">–</span> <small>bpm</small></div>
-          <div id="s-finger" class="small muted"></div></div>
-        <div class="card stat"><div class="label">Kacamata</div>
-          <div class="value" id="s-glasses">–</div>
-          <div id="s-glasses-sub" class="small muted"></div></div>
-        <div class="card stat"><div class="label">Baterai pocket device</div>
-          <div class="value"><span id="s-pct">–</span><small>%</small></div>
-          <div id="s-power" class="small muted"></div></div>
-        <div class="card stat"><div class="label">Deteksi</div>
-          <div class="value"><span id="s-vfps">–</span> <small>fps</small></div>
-          <div id="s-dets" class="small muted"></div></div>
-        <div class="card stat"><div class="label">Suhu CPU pocket device</div>
-          <div class="value"><span id="s-cputemp">–</span> <small>°C</small></div>
-          <div id="s-host" class="small muted"></div></div>
-        <div class="card stat"><div class="label">Sinyal modem 4G</div>
-          <div class="value"><span id="s-bars" class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-            <span id="s-signal">–</span> <small>dBm</small></div>
-          <div id="s-signal-sub" class="small muted"></div></div>
-        <div class="card stat"><div class="label">Kecepatan internet</div>
-          <div class="value"><span id="s-speed">–</span> <small>Mbps</small></div>
-          <div id="s-speed-sub" class="small muted"></div>
-          <button id="speed-btn" class="btn speed-btn" type="button">Uji kecepatan</button></div>
-      </div>
-      <div class="card talk-card">
-        <button id="talk-btn" class="talk-btn" type="button" aria-label="Tahan untuk bicara">
-          <span class="talk-icon">🎙</span><span id="talk-label">Tahan untuk bicara</span></button>
-        <div class="talk-side">
-          <div class="talk-meter"><div id="talk-level"></div></div>
-          <div id="talk-msg" class="small muted">Tahan tombol lalu bicara: suara Anda keluar di speaker anak (jeda ±0,5 detik).</div>
+        <div id="live-overlay" class="camera__off">
+          <svg class="ic ic-34"><use href="#i-cam-off"/></svg><span id="live-overlay-text">Menunggu video…</span></div>
+        <div class="hr-card">
+          <div class="hr-card__head"><span class="hr-card__label">Detak Jantung</span>
+            <svg class="ic ic-24 hr-card__icon" id="hr-icon"><use href="#i-heart"/></svg></div>
+          <p class="hr-card__value"><span id="s-bpm">–</span><span class="hr-card__unit">bpm</span></p>
+          <p class="hr-card__sub" id="s-finger"></p>
         </div>
       </div>
-      <div class="card">
-        <div class="chips" id="s-chips"></div>
-        <div id="s-gps" class="small muted"></div>
+      <div class="voice">
+        <div class="voice__mic">
+          <button id="talk-btn" class="mic-btn" type="button" aria-label="Tahan untuk bicara"><svg class="ic ic-28"><use href="#i-mic"/></svg></button>
+          <span class="voice__hint" id="talk-label">Tahan untuk bicara</span>
+        </div>
+        <div class="voice__side">
+          <div class="voice__bar"><div class="voice__fill" id="talk-level"></div></div>
+          <p id="talk-msg" class="note">Tahan tombol lalu bicara: suara Anda keluar di speaker anak (jeda ±0,5 detik).</p>
+        </div>
       </div>
     </section>
 
-    <!-- PETA -->
+    <!-- ======================= PETA ======================= -->
     <section id="tab-map" class="tab">
+      <div class="infobar"><svg class="ic ic-21"><use href="#i-info"/></svg>
+        <p>Anda sedang melihat lokasi anak dan jejak 60 menit terakhir.</p><span class="dot" id="map-dot"></span></div>
       <div id="map" class="map"></div>
-      <div class="card small" id="map-info">Posisi belum tersedia</div>
+      <div class="loc-card">
+        <div class="loc-card__top"><p class="loc-card__title">Lokasi anak</p><span class="pill pill--grey" id="map-badge">Tanpa GPS</span></div>
+        <div class="loc-card__body">
+          <div class="loc-card__icon"><svg class="ic ic-18"><use href="#i-pin"/></svg></div>
+          <div><p class="loc-card__pos">Posisi saat ini</p><p class="loc-card__coord" id="map-info">Posisi belum tersedia</p></div>
+        </div>
+        <div class="loc-card__foot">
+          <span class="loc-card__meta"><svg class="ic ic-13"><use href="#i-reload"/></svg><span id="map-updated">–</span></span>
+          <a class="link-btn hidden" id="map-open" target="_blank" rel="noopener"><svg class="ic ic-13"><use href="#i-open"/></svg>Buka Maps</a>
+        </div>
+      </div>
     </section>
 
-    <!-- ZONA -->
+    <!-- ======================= ZONA ======================= -->
     <section id="tab-zones" class="tab">
-      <p class="muted small">Klik peta untuk memilih titik pusat zona rawan.</p>
-      <div id="zone-map" class="map short"></div>
-      <form id="zone-form" class="card row-form">
-        <input id="zone-name" placeholder="Nama zona" required maxlength="60">
-        <input id="zone-radius" type="number" min="10" max="50000" value="200" required> <span>m</span>
-        <input id="zone-lat" type="number" step="any" placeholder="lat" required>
-        <input id="zone-lon" type="number" step="any" placeholder="lon" required>
-        <button class="btn primary" type="submit">Simpan zona</button>
+      <div><h2 class="section-title">Zona Pemantauan</h2><p class="section-sub">Klik peta untuk menentukan titik pusat zona</p></div>
+      <div id="zone-map" class="map map--short"></div>
+      <form id="zone-form" class="zone-form" novalidate>
+        <div><h2 class="section-title" id="zone-form-title">Tambah Zona Pemantauan</h2>
+          <p class="section-sub">Tentukan nama dan jangkauan area yang ingin dipantau.</p></div>
+        <div class="zone-form__row">
+          <div class="field field--lg"><input id="zone-name" placeholder="Nama zona" maxlength="60" aria-label="Nama zona"></div>
+          <div class="field field--lg field--unit"><input id="zone-radius" type="number" min="10" max="50000" value="200" aria-label="Radius (meter)"><span>m</span></div>
+        </div>
+        <div class="zone-form__row zone-form__row--center">
+          <div><h2 class="section-title">Titik Pusat</h2><p class="section-sub" id="zone-center">Belum dipilih</p></div>
+          <span class="tag">Otomatis dari peta</span>
+        </div>
+        <input id="zone-lat" type="hidden"><input id="zone-lon" type="hidden">
+        <button class="btn btn--block" type="submit" id="zone-submit">Simpan Zona</button>
+        <button class="btn btn--block btn--ghost hidden" type="button" id="zone-cancel">Batal mengubah</button>
       </form>
-      <div id="zone-list"></div>
+      <h2 class="section-title">Zona Tersimpan</h2>
+      <div id="zone-list" class="stack"></div>
     </section>
 
-    <!-- RIWAYAT -->
+    <!-- ======================= RIWAYAT ======================= -->
     <section id="tab-history" class="tab">
-      <div class="row-form">
-        <select id="hist-type">
+      <div class="toolbar">
+        <select class="chip" id="hist-type" aria-label="Jenis kejadian">
           <option value="">Semua jenis</option>
           <option value="panic">Panic</option>
           <option value="weapon">Senjata</option>
-          <option value="hr_high">HR tinggi</option>
-          <option value="hr_low">HR rendah</option>
+          <option value="hr_high">Detak tinggi</option>
+          <option value="hr_low">Detak rendah</option>
           <option value="zone_enter">Zona rawan</option>
-          <option value="glasses_offline">Kacamata offline</option>
+          <option value="glasses_offline">Kacamata terputus</option>
           <option value="gps_lost">GPS hilang</option>
           <option value="battery_low">Baterai rendah</option>
           <option value="battery_critical">Baterai kritis</option>
+          <option value="custom">Aturan kustom</option>
         </select>
-        <button id="hist-refresh" class="btn">Muat ulang</button>
-        <button id="hist-ackall" class="btn">Tandai semua ditangani</button>
+        <button class="chip chip--solid" id="hist-ackall" type="button">Tandai semua ditangani</button>
+        <button class="icon-btn toolbar__end" id="hist-refresh" type="button" aria-label="Muat ulang"><svg class="ic ic-24"><use href="#i-reload"/></svg></button>
       </div>
-      <div id="hist-list"></div>
+      <div id="hist-list" class="stack"></div>
     </section>
 
-    <!-- KAMERA -->
+    <!-- ======================= DETAIL (DESAIN SEMENTARA) ======================= -->
+    <section id="tab-detail" class="tab">
+      <div class="stat-grid">
+        <div class="card stat"><p class="stat__label">Kacamata</p><p class="stat__value" id="s-glasses">–</p><p class="note" id="s-glasses-sub"></p></div>
+        <div class="card stat"><p class="stat__label">Baterai pocket device</p><p class="stat__value"><span id="s-pct">–</span><small>%</small></p><p class="note" id="s-power"></p></div>
+        <div class="card stat"><p class="stat__label">Sinyal modem 4G</p>
+          <p class="stat__value"><span id="s-bars" class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="s-signal">–</span><small>dBm</small></p><p class="note" id="s-signal-sub"></p></div>
+        <div class="card stat"><p class="stat__label">Kecepatan internet</p><p class="stat__value"><span id="s-speed">–</span><small>Mbps</small></p><p class="note" id="s-speed-sub"></p>
+          <button id="speed-btn" class="btn btn--ghost btn--sm" type="button">Uji kecepatan</button></div>
+        <div class="card stat"><p class="stat__label">Deteksi</p><p class="stat__value"><span id="s-vfps">–</span><small>fps</small></p><p class="note" id="s-dets"></p></div>
+        <div class="card stat"><p class="stat__label">Suhu pocket device</p><p class="stat__value"><span id="s-cputemp">–</span><small>°C</small></p><p class="note" id="s-host"></p></div>
+      </div>
+      <div class="card"><h3 class="card__title">Status sistem</h3><div class="chips" id="s-chips"></div><p class="note" id="s-gps"></p></div>
+    </section>
+
+    <!-- ======================= TUNING KAMERA (DESAIN SEMENTARA) ======================= -->
     <section id="tab-camera" class="tab">
-      <div class="preview-pair">
-        <figure><img id="cam-raw" alt="raw"><figcaption>Raw (dari ESP32)</figcaption></figure>
-        <figure><img id="cam-proc" alt="processed"><figcaption>Processed (dilihat YOLO)</figcaption></figure>
+      <div class="segmented" role="group" aria-label="Pilih pratinjau">
+        <button type="button" data-cam-view="raw">Asli</button>
+        <button type="button" data-cam-view="processed" class="is-active">Diproses (dilihat AI)</button>
       </div>
-      <div class="card small" id="cam-latency">–</div>
-      <div class="card">
-        <div class="row-form">
-          <label>Preset <select id="preset-select"></select></label>
-          <button id="preset-apply" class="btn">Terapkan</button>
-          <input id="preset-name" placeholder="nama preset baru" maxlength="40">
-          <button id="preset-save" class="btn">Simpan sebagai preset</button>
-          <button id="preset-delete" class="btn">Hapus</button>
-          <button id="preset-reset" class="btn">Kembali ke default</button>
-        </div>
+      <div class="camera"><img id="cam-view" alt="">
+        <div id="cam-overlay" class="camera__off"><svg class="ic ic-34"><use href="#i-cam-off"/></svg><span>Menunggu video…</span></div></div>
+      <p class="note" id="cam-latency">–</p>
+
+      <div class="card"><h3 class="card__title">Preset</h3>
+        <div class="field"><label for="preset-select">Preset tersimpan</label><select id="preset-select"></select></div>
+        <div class="btn-row"><button id="preset-apply" class="btn btn--sm" type="button">Terapkan</button>
+          <button id="preset-reset" class="btn btn--ghost btn--sm" type="button">Kembali ke default</button>
+          <button id="preset-delete" class="btn btn--danger btn--sm" type="button">Hapus</button></div>
+        <div class="field field--gap"><label for="preset-name">Simpan pengaturan sekarang sebagai</label><input id="preset-name" placeholder="nama preset baru" maxlength="40"></div>
+        <button id="preset-save" class="btn btn--sm" type="button">Simpan preset</button>
       </div>
-      <div class="two-col">
-        <div class="card"><h3>Sensor ESP32 (lapis 1)</h3><div id="sensor-controls"></div>
-          <div id="sensor-msg" class="small muted"></div></div>
-        <div class="card"><h3>Pra-pemrosesan SBC (lapis 2)</h3><div id="pre-controls"></div>
-          <div id="pre-msg" class="small muted"></div></div>
-      </div>
-      <div class="card">
-        <h3>Rekam dataset</h3>
-        <form id="rec-form" class="rec-grid">
-          <input name="nama" placeholder="nama sesi (opsional)">
-          <input name="lokasi" placeholder="lokasi">
-          <select name="cahaya"><option value="">cahaya…</option><option>siang</option><option>teduh</option>
-            <option>indoor</option><option>malam</option><option>backlight</option></select>
-          <select name="jarak"><option value="">jarak…</option><option>dekat</option><option>sedang</option><option>jauh</option></select>
-          <select name="gerak"><option value="">gerak…</option><option>diam</option><option>jalan</option><option>menoleh</option></select>
-          <input name="benda" placeholder="benda (pisau, celurit, …)">
-          <input name="relawan_id" placeholder="relawan_id">
-          <input name="catatan" placeholder="catatan">
-          <label class="small"><input type="checkbox" name="pause_detector" checked> matikan detektor saat merekam</label>
+
+      <div class="card"><h3 class="card__title">Sensor kacamata</h3><div id="sensor-controls"></div><p id="sensor-msg" class="note"></p></div>
+      <div class="card"><h3 class="card__title">Pra-pemrosesan pocket device</h3><div id="pre-controls"></div><p id="pre-msg" class="note"></p></div>
+
+      <div class="card"><h3 class="card__title">Rekam dataset</h3>
+        <form id="rec-form">
+          <div class="field"><label>Nama sesi (opsional)</label><input name="nama"></div>
+          <div class="field"><label>Lokasi</label><input name="lokasi"></div>
+          <div class="field-row">
+            <div class="field"><label>Cahaya</label><select name="cahaya"><option value="">–</option><option>siang</option><option>teduh</option><option>indoor</option><option>malam</option><option>backlight</option></select></div>
+            <div class="field"><label>Jarak</label><select name="jarak"><option value="">–</option><option>dekat</option><option>sedang</option><option>jauh</option></select></div>
+            <div class="field"><label>Gerak</label><select name="gerak"><option value="">–</option><option>diam</option><option>jalan</option><option>menoleh</option></select></div>
+          </div>
+          <div class="field-row">
+            <div class="field"><label>Benda</label><input name="benda" placeholder="pisau, gunting, …"></div>
+            <div class="field"><label>ID relawan</label><input name="relawan_id"></div>
+          </div>
+          <div class="field"><label>Catatan</label><input name="catatan"></div>
+          <label class="check"><input type="checkbox" name="pause_detector" checked> matikan detektor saat merekam</label>
         </form>
-        <div class="row-form">
-          <button id="rec-start" class="btn primary">● Rekam dataset</button>
-          <button id="rec-stop" class="btn">■ Stop</button>
-          <span id="rec-status" class="small muted"></span>
-        </div>
+        <div class="btn-row btn-row--top"><button id="rec-start" class="btn btn--record btn--sm" type="button">● Rekam</button>
+          <button id="rec-stop" class="btn btn--ghost btn--sm" type="button">■ Stop</button></div>
+        <p id="rec-status" class="note"></p>
       </div>
     </section>
 
-    <!-- OTOMASI -->
+    <!-- ======================= OTOMASI ======================= -->
     <section id="tab-automation" class="tab">
       <div class="card">
-        <label class="switch-row"><input type="checkbox" id="au-enabled">
-          <b>Aturan kustom aktif</b></label>
-        <p class="small muted">Nonaktif = sistem default (suara + Telegram bawaan tiap event). Aktif = hanya aturan
-          di bawah yang dijalankan. Deteksi sensor dan riwayat event tetap berjalan seperti biasa.</p>
-        <div class="row-form">
-          <button class="btn primary" id="au-save">Simpan</button>
-          <button class="btn" id="au-revert">Batalkan perubahan</button>
-          <button class="btn" id="au-reset">Reset ke default</button>
-          <span id="au-msg" class="small muted"></span>
-        </div>
-        <div id="au-warn" class="small"></div>
+        <div class="switch-row"><label for="au-enabled" class="card__title card__title--dark">Aturan kustom aktif</label><input type="checkbox" class="switch" id="au-enabled"></div>
+        <p class="note">Nonaktif = sistem default (suara + Telegram bawaan tiap kejadian). Aktif = hanya aturan di bawah yang dijalankan. Deteksi dan riwayat tetap berjalan.</p>
+        <div class="btn-row btn-row--top"><button class="btn btn--sm" id="au-save" type="button">Simpan</button>
+          <button class="btn btn--ghost btn--sm" id="au-revert" type="button">Batalkan</button>
+          <button class="btn btn--ghost btn--sm" id="au-reset" type="button">Reset ke default</button></div>
+        <p id="au-msg" class="note"></p><div id="au-warn"></div>
       </div>
+
+      <!-- DESAIN SEMENTARA: editor blok -->
       <div id="blockly-wrap">
-        <div class="blockly-bar">
-          <button class="btn" id="au-full">⛶ Layar penuh</button>
-          <button class="btn" id="au-tidy">Rapikan</button>
-          <span class="small muted">Ketuk kategori di kiri lalu seret blok ke kanvas · hapus: seret ke 🗑</span>
-        </div>
-        <div id="blockly" class="blockly-area" style="position:relative;height:70vh;min-height:380px"><div class="video-overlay" id="blockly-loading">Memuat editor blok…</div></div>
+        <div class="blockly-bar"><button class="btn btn--sm" id="au-full" type="button">⛶ Layar penuh</button>
+          <button class="btn btn--ghost btn--sm" id="au-tidy" type="button">Rapikan</button>
+          <p class="note">Ketuk kategori lalu seret blok ke kanvas. Hapus: seret ke tempat sampah.</p></div>
+        <div id="blockly" class="blockly-area"><div class="blockly-loading" id="blockly-loading">Memuat editor blok…</div></div>
       </div>
-      <div class="two-col">
-        <div class="card">
-          <h3>Pustaka suara</h3>
-          <div id="snd-list" class="small">memuat…</div>
-          <h3 style="margin-top:12px">Tambah suara</h3>
-          <label>Nama suara <input id="snd-name" maxlength="40" placeholder="mis. lari_ke_keramaian"></label>
-          <div class="row-form">
-            <input type="file" id="snd-file" accept="audio/*">
-            <button class="btn" id="snd-upload">Unggah</button>
-          </div>
-          <div class="row-form">
-            <button class="btn" id="snd-rec">● Rekam</button>
-            <span id="snd-rec-time" class="small muted"></span>
-            <audio id="snd-rec-preview" controls class="hidden"></audio>
-            <button class="btn hidden" id="snd-rec-save">Simpan rekaman</button>
-          </div>
-          <div id="snd-msg" class="small muted"></div>
-          <audio id="snd-player" class="hidden"></audio>
-        </div>
-        <div class="card">
-          <h3>Log eksekusi aturan</h3>
-          <div id="au-log" class="small muted">belum ada</div>
-        </div>
+
+      <div class="card"><h3 class="card__title card__title--dark">Pustaka suara</h3>
+        <div id="snd-list">memuat…</div>
+        <h3 class="card__title card__title--dark card__title--gap">Tambah suara baru</h3>
+        <div class="field"><input id="snd-name" maxlength="40" placeholder="nama suara, mis. lari_ke_keramaian" aria-label="Nama suara"></div>
+        <div class="field"><input type="file" id="snd-file" accept="audio/*" aria-label="File suara"></div>
+        <div class="btn-row"><button class="btn btn--dark btn--grow" id="snd-rec" type="button">● Rekam</button>
+          <button class="btn btn--amber btn--grow" id="snd-upload" type="button">Unggah</button></div>
+        <p id="snd-rec-time" class="note"></p>
+        <audio id="snd-rec-preview" controls class="hidden"></audio>
+        <button class="btn btn--block hidden" id="snd-rec-save" type="button">Simpan rekaman</button>
+        <p id="snd-msg" class="note"></p><audio id="snd-player" class="hidden"></audio>
       </div>
+
+      <!-- DESAIN SEMENTARA: log aturan -->
+      <div class="card"><h3 class="card__title card__title--dark">Log eksekusi aturan</h3><div id="au-log" class="note">belum ada</div></div>
     </section>
 
-    <!-- PENGATURAN -->
+    <!-- ======================= PENGATURAN ======================= -->
     <section id="tab-settings" class="tab">
-      <form id="settings-form">
-        <div class="two-col">
-          <div class="card"><h3>Detak jantung</h3>
-            <label>Ambang tinggi (bpm) <input type="number" name="heart_rate.high_bpm" min="60" max="220"></label>
-            <label>Ambang rendah (bpm) <input type="number" name="heart_rate.low_bpm" min="20" max="100"></label>
-            <label>Sustain (detik) <input type="number" name="heart_rate.sustain_s" min="1" max="120"></label>
-            <label><input type="checkbox" name="heart_rate.require_finger"> wajib sensor menempel</label>
+      <form id="settings-form" class="stack">
+        <div class="card"><h3 class="card__title">Detak Jantung</h3>
+          <div class="field-row">
+            <div class="field"><label>Ambang tinggi (bpm)</label><input type="number" name="heart_rate.high_bpm" min="60" max="220"></div>
+            <div class="field"><label>Ambang rendah (bpm)</label><input type="number" name="heart_rate.low_bpm" min="20" max="100"></div>
           </div>
-          <div class="card"><h3>Deteksi</h3>
-            <label>Confidence <input type="number" name="vision.conf" step="0.01" min="0.05" max="0.99"></label>
-            <label>IoU NMS <input type="number" name="vision.iou" step="0.01" min="0.1" max="0.9"></label>
-            <label>Temporal N <input type="number" name="vision.temporal_n" min="1" max="20"></label>
-            <label>Temporal M <input type="number" name="vision.temporal_m" min="1" max="30"></label>
-            <label>Maks FPS <input type="number" name="vision.max_fps" step="0.5" min="0.5" max="30"></label>
-            <label>Kelas senjata (pisahkan koma) <input type="text" name="vision.classes"></label>
-          </div>
-          <div class="card"><h3>Baterai pocket device</h3>
-            <label>Rendah (%) <input type="number" name="power.low_pct" min="1" max="90"></label>
-            <label>Kritis (%) <input type="number" name="power.critical_pct" min="1" max="50"></label>
-            <label>Shutdown (%) <input type="number" name="power.shutdown_pct" min="0" max="30"></label>
-            <label>Kapasitas (mAh) <input type="number" name="power.capacity_mah" min="0" max="100000"></label>
-          </div>
-          <div class="card"><h3>Lain-lain</h3>
-            <label>Timeout kacamata offline (s) <input type="number" name="glasses.offline_timeout_s" min="3" max="300"></label>
-            <label>GPS basi setelah (s) <input type="number" name="gps.stale_s" min="5" max="600"></label>
-            <label>Volume speaker (%) <input type="number" name="speaker.volume_pct" min="0" max="100"></label>
-          </div>
-          <div class="card"><h3>Cooldown notifikasi (detik)</h3><div id="cooldowns"></div></div>
+          <div class="field field--short"><label>Sustain (detik)</label><input type="number" name="heart_rate.sustain_s" min="1" max="120"></div>
+          <label class="check"><input type="checkbox" name="heart_rate.require_finger"> wajib sensor menempel</label>
         </div>
-        <button type="submit" class="btn primary">Simpan pengaturan</button>
-        <span id="settings-msg" class="small muted"></span>
+        <div class="card"><h3 class="card__title">Deteksi</h3>
+          <div class="field"><label>Confidence</label><input type="number" name="vision.conf" step="0.01" min="0.05" max="0.99"></div>
+          <div class="field"><label>IoU NMS</label><input type="number" name="vision.iou" step="0.01" min="0.1" max="0.9"></div>
+          <div class="field"><label>Temporal N</label><input type="number" name="vision.temporal_n" min="1" max="20"></div>
+          <div class="field"><label>Temporal M</label><input type="number" name="vision.temporal_m" min="1" max="30"></div>
+          <div class="field"><label>Maks FPS</label><input type="number" name="vision.max_fps" step="0.5" min="0.5" max="30"></div>
+          <div class="field"><label>Kelas senjata (pisahkan koma)</label><input type="text" name="vision.classes"></div>
+        </div>
+        <div class="card"><h3 class="card__title">Baterai pocket device</h3>
+          <div class="field"><label>Rendah (%)</label><input type="number" name="power.low_pct" min="1" max="90"></div>
+          <div class="field"><label>Kritis (%)</label><input type="number" name="power.critical_pct" min="1" max="50"></div>
+          <div class="field"><label>Shutdown (%)</label><input type="number" name="power.shutdown_pct" min="0" max="30"></div>
+          <div class="field"><label>Kapasitas (mAh)</label><input type="number" name="power.capacity_mah" min="0" max="100000"></div>
+        </div>
+        <div class="card"><h3 class="card__title">Lain-lain</h3>
+          <div class="field"><label>Timeout kacamata offline (s)</label><input type="number" name="glasses.offline_timeout_s" min="3" max="300"></div>
+          <div class="field"><label>GPS basi setelah (s)</label><input type="number" name="gps.stale_s" min="5" max="600"></div>
+          <div class="field"><label>Volume speaker (%)</label><input type="number" name="speaker.volume_pct" min="0" max="100"></div>
+        </div>
+        <div class="card"><h3 class="card__title">Cooldown notifikasi (detik)</h3><div id="cooldowns"></div></div>
+        <button type="submit" class="btn btn--save">Simpan pengaturan</button>
+        <p id="settings-msg" class="note"></p>
       </form>
-      <div class="card">
-        <h3>Uji perangkat</h3>
-        <div class="row-form">
-          <select id="test-sound"><option value="test.wav">test</option></select>
-          <button class="btn" id="test-speaker">Uji speaker</button>
-          <button class="btn" id="test-telegram">Uji Telegram</button>
-          <button class="btn" id="test-led">Uji LED</button>
-        </div>
-        <div class="row-form">
+
+      <div class="card"><h3 class="card__title">Uji perangkat</h3>
+        <div class="field"><label for="test-sound">Suara</label><select id="test-sound"><option value="test.wav">test</option></select></div>
+        <div class="btn-row"><button class="btn btn--ghost btn--sm" id="test-speaker" type="button">Uji speaker</button>
+          <button class="btn btn--ghost btn--sm" id="test-telegram" type="button">Uji Telegram</button>
+          <button class="btn btn--ghost btn--sm" id="test-led" type="button">Uji LED</button></div>
+        <div class="field field--gap"><label for="test-event">Kejadian</label>
           <select id="test-event">
-            <option value="panic">panic</option><option value="weapon">weapon</option>
-            <option value="hr_high">hr_high</option><option value="hr_low">hr_low</option>
-            <option value="zone_enter">zone_enter</option><option value="glasses_offline">glasses_offline</option>
-            <option value="gps_lost">gps_lost</option><option value="battery_low">battery_low</option>
-            <option value="battery_critical">battery_critical</option>
-          </select>
-          <button class="btn" id="test-event-btn">Simulasikan event</button>
-        </div>
-        <div id="test-msg" class="small muted"></div>
+            <option value="panic">Panic</option><option value="weapon">Senjata</option>
+            <option value="hr_high">Detak tinggi</option><option value="hr_low">Detak rendah</option>
+            <option value="zone_enter">Zona rawan</option><option value="glasses_offline">Kacamata terputus</option>
+            <option value="gps_lost">GPS hilang</option><option value="battery_low">Baterai rendah</option>
+            <option value="battery_critical">Baterai kritis</option>
+          </select></div>
+        <button class="btn btn--ghost btn--sm" id="test-event-btn" type="button">Simulasikan kejadian</button>
+        <p id="test-msg" class="note"></p>
       </div>
-      <div class="card">
-        <h3>Diagnostik sensor (data mentah)</h3>
-        <p class="small muted">Diperbarui tiap detik. <code>age_s</code> = detik sejak data terakhir; kosong/lama berarti
-          sensor tidak mengirim apa-apa. INA219: <code>bus_v</code> = tegangan di pin VIN&minus; terhadap GND
-          (≈ 0 V berarti VIN&minus; atau GND belum tersambung ke baterai), <code>shunt_mv</code> = arus × R shunt.</p>
-        <pre id="diag" class="small" style="white-space:pre-wrap;max-height:60vh;overflow:auto">memuat...</pre>
-      </div>
-      <button id="logout" class="btn">Keluar</button>
+
+      <div class="card"><h3 class="card__title">Diagnostik sensor (data mentah)</h3>
+        <p class="note"><b>age_s</b> = detik sejak data terakhir; kosong atau besar berarti sensor tidak mengirim apa-apa. INA219: <b>bus_v</b> mendekati 0 V berarti VIN&minus; atau GND belum tersambung ke baterai.</p>
+        <pre id="diag">memuat…</pre></div>
     </section>
   </main>
 
+  <nav class="menubar" id="tabs" aria-label="Menu utama">
+    <button type="button" data-tab="live"><svg class="ic"><use href="#i-live"/></svg><span>Live</span></button>
+    <button type="button" data-tab="map"><svg class="ic"><use href="#i-pin"/></svg><span>Peta</span></button>
+    <button type="button" data-tab="zones"><svg class="ic"><use href="#i-zone"/></svg><span>Zona</span></button>
+  </nav>
+
+  <!-- ======================= SIDEBAR ======================= -->
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer" aria-label="Menu samping">
+    <div class="drawer__head">
+      <div class="logo logo--sm"><svg class="logo__mark"><use href="#i-logo"/></svg><span class="logo__word">GUIDEO</span></div>
+      <button class="icon-btn drawer__close" id="menu-close" type="button" aria-label="Tutup menu"><svg class="ic ic-26"><use href="#i-back"/></svg></button>
+    </div>
+    <button class="drawer__item" type="button" data-go="settings"><svg class="ic ic-26"><use href="#i-gear"/></svg>Pengaturan</button>
+    <button class="drawer__item" type="button" data-go="history"><svg class="ic ic-26"><use href="#i-history"/></svg>Riwayat</button>
+    <button class="drawer__item" type="button" data-go="camera"><svg class="ic ic-26"><use href="#i-camera"/></svg>Kamera</button>
+    <p class="drawer__group">ABOUT DEVICE</p>
+    <button class="drawer__item" type="button" data-go="detail"><svg class="ic ic-26"><use href="#i-chart"/></svg>Detail</button>
+    <button class="drawer__item" type="button" data-go="automation"><svg class="ic ic-26"><use href="#i-auto"/></svg>Otomasi</button>
+    <button class="drawer__item drawer__item--logout" type="button" id="logout"><svg class="ic ic-26"><use href="#i-logout"/></svg>Keluar</button>
+  </aside>
+
+  <!-- ======================= LANDING (kunjungan pertama) ======================= -->
+  <section id="landing" class="overlay landing hidden">
+    <div class="landing__art">
+      <div class="landing__ring" style="inset:0"></div><div class="landing__ring" style="inset:52px"></div><div class="landing__ring" style="inset:104px"></div>
+      <div class="logo logo--lg"><svg class="logo__mark"><use href="#i-logo"/></svg><span class="logo__word">GUIDEO</span></div>
+      <div class="landing__bubble" style="top:10px;right:6px"><svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2l8 3v6c0 5-3.4 9.4-8 11c-4.6-1.6-8-6-8-11V5z"/></svg></div>
+      <div class="landing__bubble landing__bubble--sm" style="right:-14px;top:150px"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2m6-6V11a6 6 0 0 0-5-5.9V4a1 1 0 1 0-2 0v1.1A6 6 0 0 0 6 11v5l-2 2v1h16v-1z"/></svg></div>
+      <div class="landing__bubble" style="left:38px;bottom:-6px"><svg class="ic ic-24"><use href="#i-heart"/></svg></div>
+    </div>
+    <p class="landing__tagline">A Little Closer to Their World</p>
+    <button class="btn landing__btn" id="landing-start" type="button">START NOW</button>
+  </section>
+
+  <!-- ======================= LOGIN ======================= -->
+  <section id="login" class="overlay login hidden">
+    <form class="login__card" id="login-form">
+      <div class="logo logo--sm logo--center"><svg class="logo__mark"><use href="#i-logo"/></svg><span class="logo__word">GUIDEO</span></div>
+      <label class="login__label" for="login-pass">Masukkan password pocket device</label>
+      <input class="login__input" id="login-pass" type="password" autocomplete="current-password" placeholder="Password" required>
+      <p class="login__err" id="login-err" role="alert"></p>
+      <button class="login__btn" type="submit">Masuk</button>
+    </form>
+  </section>
+
+  <!-- ======================= POP-UP ALARM (DESAIN SEMENTARA) ======================= -->
+  <div id="alarm" class="alarm hidden" role="alertdialog" aria-modal="true" aria-labelledby="alarm-title" aria-describedby="alarm-detail">
+    <div class="alarm__card" id="alarm-card">
+      <div class="alarm__head"><span class="alarm__icon"><svg class="ic ic-34"><use href="#i-alert"/></svg></span>
+        <div><h2 class="alarm__title" id="alarm-title">Alarm</h2><p class="alarm__time" id="alarm-time"></p></div></div>
+      <img id="alarm-photo" class="alarm__photo hidden" alt="Foto saat kejadian">
+      <p class="alarm__detail" id="alarm-detail"></p>
+      <button class="btn btn--block alarm__ack" id="alarm-ack" type="button">Tandai ditangani</button>
+      <div class="btn-row"><a class="btn btn--ghost btn--grow hidden" id="alarm-maps" target="_blank" rel="noopener">Buka Maps</a>
+        <button class="btn btn--ghost btn--grow" id="alarm-close" type="button">Tutup</button></div>
+      <p class="alarm__more hidden" id="alarm-more"></p>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="/app.js?v=10"></script>
-  <script src="/automation.js?v=8"></script>
+  <script src="/app.js?v=11"></script>
+  <script src="/automation.js?v=9"></script>
   <script src="/talk.js?v=8"></script>
 </body>
 </html>

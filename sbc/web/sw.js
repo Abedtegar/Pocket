@@ -1,6 +1,6 @@
 /* Service worker: cache aset statis saja. Data (/api, /ws, /snapshots) selalu live. */
-const CACHE = "guardian-v13";
-const ASSETS = ["/", "/index.html", "/app.js?v=10", "/style.css?v=10", "/manifest.webmanifest", "/automation.js?v=8", "/talk.js?v=8", "/talk-worklet.js",
+const CACHE = "guideo-v15";
+const ASSETS = ["/", "/index.html", "/app.js?v=11", "/style.css?v=12", "/manifest.webmanifest", "/automation.js?v=9", "/talk.js?v=8", "/talk-worklet.js", "/fonts/inter-latin.woff2",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

@@ -1,6 +1,6 @@
-# Guardian: paket desain ulang dashboard
+# GUIDEO: paket desain dashboard
 
-Guardian adalah perangkat keamanan anak: kacamata berkamera dan perangkat saku. Dashboard ini dipakai
+GUIDEO adalah perangkat keamanan anak: kacamata berkamera dan perangkat saku. Dashboard ini dipakai
 **orang tua**, terutama di HP, untuk memantau anak dan bereaksi cepat saat ada alarm.
 
 ## Mencoba
@@ -22,21 +22,22 @@ Bekerja di folder `sumber/`, lalu buka `sumber/index.html` untuk melihat hasilny
 
 Syarat agar desain bisa dipasang kembali ke perangkat:
 1. Pertahankan semua `id`, `name`, dan atribut `data-*`. Elemennya boleh dipindah, dibungkus, atau diberi kelas baru.
-2. Pertahankan kelas yang dipakai JavaScript: `hidden`, `active`, `on`/`off`, `ok`/`warn`/`bad`, `wait`/`live`,
-   `full`, `bars`, `mid`/`low`, `sev1`–`sev3`, `acked`. Gayanya bebas.
+2. Pertahankan kelas yang dipakai JavaScript: `hidden`, `active`, `is-active`, `is-open`, `is-on`, `is-sub`, `is-hidden`,
+   `on`/`off`, `ok`/`warn`/`bad`, `wait`/`live`, `full`, `bars`, `mid`/`low`, `pulse`, `sev1`–`sev3`. Gayanya bebas.
 3. Tetap HTML, CSS, dan JavaScript biasa, tanpa framework atau proses build: perangkatnya komputer kecil.
 4. Ringan dan nyaman di HP (lebar 360 px ke atas). Bahasa antarmuka: Indonesia.
 
 Kalau lebih suka membuat mockup (Figma dan sejenisnya), itu juga boleh.
 
 ## Halaman
-1. **Live**: video, kondisi anak dan perangkat, tombol bicara langsung
-2. **Peta**: posisi dan jejak 60 menit terakhir
-3. **Zona**: mengatur zona rawan
-4. **Riwayat**: daftar kejadian, menandai sudah ditangani
-5. **Kamera**: pengaturan gambar, rekam dataset (teknis)
-6. **Otomasi**: aturan kustom dengan blok, pustaka suara
-7. **Pengaturan**: ambang alarm, uji perangkat, diagnostik (teknis)
+Bar bawah: **Live**, **Peta**, **Zona**. Sidebar: **Pengaturan**, **Riwayat**, **Kamera**, **Detail**, **Otomasi**.
+
+Bagian ini belum ada di GSM dan dibuat sementara, jadi paling membutuhkan revisi. Cari `DESAIN SEMENTARA` di `index.html`
+dan `style.css`:
+1. **Pop-up alarm** dan pengingat alarm di Live
+2. **Tuning Kamera**: pratinjau, preset, pengaturan gambar, rekam dataset (teknis)
+3. **Detail**: status kacamata dan pocket device
+4. **Otomasi**: bingkai editor blok dan log aturan
 
 ## Mengirim hasil
 Kirim kembali folder `sumber/`, atau file mockup-nya.

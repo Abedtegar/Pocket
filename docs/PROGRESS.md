@@ -1,6 +1,6 @@
 # Progres pengerjaan Guardian
 
-Terakhir diperbarui: 12-12-2026. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
+Terakhir diperbarui: 15-12-2026. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
 dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, aturan kerja di `../CLAUDE.md`.
 
 ---
@@ -96,6 +96,18 @@ Berkas yang **tidak ada di git** dan harus dibuat manual:
 ---
 
 ## 4. Langkah berikutnya (urutan disarankan, di Orange Pi)
+
+### 4.0i Dashboard GUIDEO (15-12-2026, teruji di Chromium, **belum diuji di HP**)
+- Desain baru menggantikan dashboard lama di `/`. Dashboard lama tetap di `/lama/`; **hapus `sbc/web/lama/`** (dan ujinya di
+  `tests/test_web.py`) setelah yang baru teruji di HP. Acuan desain (GSM): `docs/guideo-prototype.html`.
+- Keputusan user: Otomasi tetap Blockly (form sederhana dibuang), video 4:3 utuh, status perangkat di sidebar → Detail.
+- **Desain sementara, menunggu revisi user** (cari `DESAIN SEMENTARA` di `index.html`/`style.css`): pop-up alarm + pengingat alarm
+  di Live, Tuning Kamera, Detail, bingkai editor blok + log aturan.
+- Perilaku baru: alarm diantrekan (terparah dulu) dan yang terlewat saat koneksi putus muncul setelah pulih; detak jantung/video lama
+  tidak ditampilkan sebagai kondisi sekarang; zona bisa diedit.
+- Uji: server asli + simulator kacamata/GPS (Telegram, speaker, INA219 dimatikan). **Sisa uji HP**: bicara langsung, rekam suara,
+  Blockly dengan sentuhan, pembaruan PWA ter-install (nama/ikon mungkin baru berubah setelah pasang ulang).
+- Paket demo di `export/` masih versi dashboard lama; perbarui dengan `tools/export_demo.py` bila perlu.
 
 ### 4.0h Model v6 gunting+pisau (12-12-2026)
 - `config.yaml` → `yolov5n_gunting_pisau_v6.onnx`; `names/classes` tetap `[gunting, pisau]` (metadata ONNX sama dengan v5).

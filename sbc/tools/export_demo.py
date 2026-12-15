@@ -1,7 +1,9 @@
 """Ekspor dashboard web jadi HTML mandiri (data simulasi) untuk desainer: ../export/guardian-dashboard-demo[.zip].
 
-Jalankan dari sbc/: .venv/bin/python tools/export_demo.py
+Jalankan dari sbc/: .venv/bin/python tools/export_demo.py [folder_output]
+(folder_output untuk uji tampilan tanpa menimpa export/; isinya dihapus dulu, harus bernama guardian-dashboard-demo)
 """
+import base64
 import json
 import re
 import shutil
@@ -18,7 +20,9 @@ from guardian.config import Config  # noqa: E402
 from guardian.engine.event_engine import SEVERITY  # noqa: E402
 
 WEB, DEMO = SBC / "web", SBC / "tools" / "demo"
-OUT = SBC.parent / "export" / "guardian-dashboard-demo"
+OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else SBC.parent / "export" / "guardian-dashboard-demo"
+assert OUT.name == "guardian-dashboard-demo", "folder output harus bernama guardian-dashboard-demo"
+FONT = "fonts/inter-latin.woff2"
 
 
 def sounds():
@@ -68,9 +72,12 @@ if OUT.exists():
 (OUT / "sumber").mkdir(parents=True)
 for name, text in files.items():
     (OUT / "sumber" / name).write_text(text, encoding="utf-8")
+shutil.copytree(WEB / "fonts", OUT / "sumber" / "fonts")
+font_uri = "data:font/woff2;base64," + base64.b64encode((WEB / FONT).read_bytes()).decode()
+css_one = sub(re.escape(FONT), font_uri, files["style.css"])
 
 one = sub(r'\s*<link rel="icon"[^>]*>', "", html)
-one = sub(r'<link rel="stylesheet" href="style\.css">', f"<style>\n{files['style.css']}\n  </style>", one)
+one = sub(r'<link rel="stylesheet" href="style\.css">', f"<style>\n{css_one}\n  </style>", one)
 one = re.sub(r'<script src="([\w-]+\.js)"></script>',
              lambda m: f"<!-- {m[1]} --><script>\n{files[m[1]].replace('</script', '<\\/script')}\n  </script>", one)
 (OUT / "guardian-demo.html").write_text(one, encoding="utf-8")

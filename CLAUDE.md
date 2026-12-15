@@ -36,6 +36,9 @@ Semua perangkat jadi klien Wi-Fi modem USB 4G (bukan AP Orange Pi). Alamat lewat
 - `automation/` aturan kustom Blockly: `blocks.py` (katalog, template default, validasi), `runner.py` (interpreter).
   Aktif → `EventEngine.emit()` memanggil `automation.on_event` alih-alih `_default_actions`. Web: `web/automation.js`
   (definisi blok; nama tipe/field HARUS sama dengan `blocks.py`).
+- `web/` dashboard **GUIDEO** (GSM acuan: `docs/guideo-prototype.html`). JS hanya bergantung pada `id`/`data-*`; bagian tanpa desain
+  resmi ditandai `DESAIN SEMENTARA`. Ubah aset → naikkan `?v=` di `index.html` + `sw.js` (dicek `tests/test_web.py`).
+  `web/lama/` = dashboard lama (`/lama/`), dihapus setelah GUIDEO teruji di HP; jangan dikembangkan.
 - `storage/` SQLite (skema 6.5) + snapshot. `recorder.py` mode rekam dataset. `api/` FastAPI + WS.
 
 ## Perintah

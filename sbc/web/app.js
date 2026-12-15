@@ -1,4 +1,4 @@
-/* Guardian web — vanilla JS, satu halaman dengan tab. */
+/* GUIDEO (web Guardian) — vanilla JS, satu halaman dengan beberapa layar. Logika hanya bergantung pada `id`/`data-*`. */
 "use strict";
 
 const $ = (s) => document.querySelector(s);
@@ -12,12 +12,36 @@ const TYPE_LABEL = {
   custom: "Aturan kustom",
 };
 const evLabel = (ev) => (ev.type === "custom" && ev.data && ev.data.title) ? ev.data.title : (TYPE_LABEL[ev.type] || ev.type);
-const ALARM_TYPES = new Set(["panic", "weapon", "hr_high", "hr_low"]);
 const LED_LABEL = { red: "merah", green: "hijau", blue: "biru", yellow: "kuning", purple: "ungu", white: "putih", off: "mati", cyan: "cyan" };
 
 let currentTab = "live";
 let lastStatus = null;
-let alarmEvent = null;
+
+// ---------------- Bantuan UI ----------------
+const icon = (name, cls = "") => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+let toastTimer = null;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("is-on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("is-on"), 3000);
+}
+// pesan error API (detail JSON) -> teks yang bisa dibaca
+function errText(e) {
+  try {
+    const d = JSON.parse(e.message);
+    if (typeof d === "string") return d;
+    if (Array.isArray(d)) return d.map((x) => x.msg || JSON.stringify(x)).join(", ");
+    return JSON.stringify(d);
+  } catch (_) { return e.message === "Failed to fetch" ? "tidak tersambung ke pocket device" : e.message; }
+}
+// jalankan aksi; true bila berhasil, kalau gagal tampilkan sebabnya
+async function act(fn, okMsg) {
+  try { await fn(); if (okMsg) toast(okMsg); return true; }
+  catch (e) { toast("Gagal: " + errText(e)); return false; }
+}
+const mapsUrl = (lat, lon) => `https://maps.google.com/?q=${lat},${lon}`;
 
 // ---------------- API ----------------
 async function api(path, opts = {}) {
@@ -34,8 +58,18 @@ async function api(path, opts = {}) {
   return body;
 }
 
-// ---------------- Login ----------------
-function showLogin() { $("#login").classList.remove("hidden"); $("#login-pass").focus(); }
+// ---------------- Landing & login ----------------
+const seenLanding = () => { try { return localStorage.getItem("guideo_seen"); } catch (_) { return "1"; } };
+function showLogin() {
+  $("#login").classList.remove("hidden");
+  if (!seenLanding()) $("#landing").classList.remove("hidden");
+  else if (document.activeElement !== $("#login-pass")) $("#login-pass").focus();
+}
+$("#landing-start").addEventListener("click", () => {
+  try { localStorage.setItem("guideo_seen", "1"); } catch (_) { /* mode privat */ }
+  $("#landing").classList.add("hidden");
+  $("#login-pass").focus();
+});
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("#login-err").textContent = "";
@@ -45,12 +79,25 @@ $("#login-form").addEventListener("submit", async (e) => {
     $("#login-pass").value = "";
     unlockAudio();
     start();
-  } catch (err) { $("#login-err").textContent = "Password salah"; }
+  } catch (err) {
+    $("#login-err").textContent = errText(err) === "password salah" ? "Password salah" : "Gagal masuk: " + errText(err);
+  }
 });
-$("#logout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }); location.reload(); });
+$("#logout").addEventListener("click", async () => {
+  if (await act(() => api("/api/logout", { method: "POST" }))) location.reload();
+});
 
-// ---------------- Tab ----------------
+// ---------------- Navigasi ----------------
+const MAIN_TABS = ["live", "map", "zones"];
+const SUB_TITLE = { history: "Riwayat Aktivitas", detail: "Detail Perangkat", camera: "Tuning Kamera", automation: "Otomasi", settings: "Pengaturan" };
+let mainTab = "live", camView = "processed";
+function setDrawer(open) { for (const id of ["#drawer", "#scrim"]) $(id).classList.toggle("is-open", open); }
+$("#menu-open").addEventListener("click", () => { setDrawer(true); $("#menu-close").focus(); });
+for (const id of ["#menu-close", "#scrim"]) $(id).addEventListener("click", () => setDrawer(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") setDrawer(false); });
+$("#nav-back").addEventListener("click", () => showTab(mainTab));
 $$("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+$$("[data-go]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.go)));
 let diagTimer = null;
 async function loadDiag() {
   try { $("#diag").textContent = JSON.stringify(await api("/api/debug/sensors"), null, 2); }
@@ -58,21 +105,28 @@ async function loadDiag() {
 }
 
 function showTab(name) {
+  const changed = currentTab !== name, isMain = MAIN_TABS.includes(name);
   currentTab = name;
+  if (isMain) mainTab = name;
+  setDrawer(false);
+  $("#topbar").classList.toggle("is-sub", !isMain);
+  $("#tabs").classList.toggle("is-hidden", !isMain);
+  $("#screen-title").textContent = SUB_TITLE[name] || "";
+  $$(".drawer__item").forEach((b) => b.classList.toggle("is-active", b.dataset.go === name));
   clearInterval(diagTimer);
   if (name === "settings") { loadDiag(); diagTimer = setInterval(loadDiag, 1000); }
   $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${name}`));
+  if (changed) $(`#tab-${name}`).scrollTop = 0;
   // stream hanya dibuka di tab yang terlihat (hemat CPU SBC)
   // Live: raw langsung dari kacamata (delay minimal) + kotak deteksi digambar di canvas
   setStream($("#live-video"), name === "live" ? "raw" : null);
-  setStream($("#cam-raw"), name === "camera" ? "raw" : null);
-  setStream($("#cam-proc"), name === "camera" ? "processed" : null);
+  setStream($("#cam-view"), name === "camera" ? camView : null);
   if (name === "map") initMap();
   if (name === "zones") initZoneMap();
   if (name === "history") loadHistory();
-  if (name === "camera") loadCamera();
-  if (name === "settings") { loadSettings(); loadTestSounds(); }
+  if (name === "camera") loadCamera().catch((e) => toast("Gagal memuat: " + errText(e)));
+  if (name === "settings") { loadSettings().catch((e) => toast("Gagal memuat: " + errText(e))); loadTestSounds(); }
   if (name === "automation" && window.openAutomation) window.openAutomation();
 }
 // Video ditarik satu frame per permintaan (/api/frame): frame berikutnya baru diminta setelah frame ini
@@ -123,6 +177,13 @@ async function pullFrames(img, st) {
 }
 $("#live-video").addEventListener("frame", () => { $("#live-overlay").classList.add("hidden"); drawBoxes(); });
 $("#live-video").addEventListener("streamerror", () => $("#live-overlay").classList.remove("hidden"));
+$("#cam-view").addEventListener("frame", () => $("#cam-overlay").classList.add("hidden"));
+$("#cam-view").addEventListener("streamerror", () => $("#cam-overlay").classList.remove("hidden"));
+$$("[data-cam-view]").forEach((b) => b.addEventListener("click", () => {
+  camView = b.dataset.camView;
+  $$("[data-cam-view]").forEach((x) => x.classList.toggle("is-active", x === b));
+  if (currentTab === "camera") setStream($("#cam-view"), camView);
+}));
 
 // ---------------- Kotak deteksi (dari WS "dets", koordinat frame raw) ----------------
 const BOX_STALE_MS = 1500; // kotak dihapus bila tak ada pembaruan selama ini
@@ -160,12 +221,14 @@ setInterval(() => lastDets && performance.now() - lastDets.at > BOX_STALE_MS && 
 window.addEventListener("resize", drawBoxes);
 
 // ---------------- WebSocket ----------------
-let ws = null;
+let ws = null, lostAt = null; // lostAt: jam server terakhir sebelum koneksi putus
 function connectWs() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  ws.onopen = () => $("#conn").className = "dot on";
+  ws.onopen = () => { $("#conn").className = "conn on"; if (lostAt) syncAlarms(Date.parse(lostAt)); lostAt = null; };
   ws.onclose = (e) => {
-    $("#conn").className = "dot off";
+    $("#conn").className = "conn off";
+    lostAt = lostAt || (lastStatus && lastStatus.time);
+    renderDisconnected();
     if (e.code === 4401) { showLogin(); return; }
     setTimeout(connectWs, 2000);
   };
@@ -174,11 +237,14 @@ function connectWs() {
     if (msg.type === "status") renderStatus(msg.data);
     else if (msg.type === "dets") onDets(msg.data);
     else if (msg.type === "event") onEvent(msg.data);
-    else if (msg.type === "event_update" && currentTab === "history") loadHistory();
+    else if (msg.type === "event_update") {
+      if (msg.data.acknowledged) dropAlarm(msg.data.id); // ditangani, mungkin dari HP lain
+      if (currentTab === "history") loadHistory();
+    }
   };
 }
 
-// ---------------- Status (Live) ----------------
+// ---------------- Status (Live + Detail) ----------------
 function chip(text, cls) { return `<span class="chip ${cls}">${esc(text)}</span>`; }
 function panicChip(p) {
   if (!p || !p.enabled) return "";
@@ -220,12 +286,34 @@ $("#speed-btn").addEventListener("click", async () => {
   // hasil dan pesan gagal tampil lewat status WebSocket
   await api("/api/net/speedtest", { method: "POST" }).catch(() => {});
 });
+const HR_STALE_S = 30; // data lebih tua dari ini tidak ditampilkan sebagai detak saat ini
+function setDot(id, on) { $(id).className = "dot " + (on ? "on" : "off"); }
+// Jangan biarkan angka lama terlihat seperti kondisi sekarang saat koneksi ke pocket device putus
+function renderDisconnected() {
+  $("#live-info").textContent = "Terputus dari pocket device. Mencoba menyambung lagi…";
+  $("#s-bpm").textContent = "–"; $("#s-finger").textContent = "terputus";
+  setDot("#live-dot", false); setDot("#map-dot", false);
+  $("#map-badge").textContent = "Terputus"; $("#map-badge").className = "pill pill--grey";
+}
+function renderLive(s) {
+  const hr = s.hr, g = s.glasses, st = s.stream;
+  const fresh = g.online && hr.finger && hr.bpm && hr.age_s != null && hr.age_s < HR_STALE_S;
+  $("#s-bpm").textContent = fresh ? hr.bpm : "–";
+  $("#s-finger").textContent = fresh ? "" : !g.online ? "kacamata terputus" : hr.age_s == null ? "belum ada data"
+    : hr.finger ? "menunggu data" : "sensor tidak menempel";
+  if (fresh) { const ic = $("#hr-icon"); ic.classList.remove("pulse"); void ic.getBoundingClientRect(); ic.classList.add("pulse"); }
+  setDot("#live-dot", g.online);
+  $("#live-info").textContent = g.online ? "Anda sedang melihat tampilan langsung dari kamera kacamata anak."
+    : "Kacamata anak tidak terhubung. Data di bawah bukan kondisi saat ini.";
+  const noVideo = !st.connected || (st.frame_age_s != null && st.frame_age_s > 5);
+  $("#live-overlay-text").textContent = noVideo ? "Kamera offline" : "Menunggu video…";
+  if (noVideo) $("#live-overlay").classList.remove("hidden"); // jangan tampilkan gambar beku
+  $("#alarm-strip").classList.toggle("hidden", !s.alarm.active);
+}
 function renderStatus(s) {
   renderNet(s);
   lastStatus = s;
-  const hr = s.hr;
-  $("#s-bpm").textContent = hr.finger && hr.bpm ? hr.bpm : "–";
-  $("#s-finger").textContent = hr.age_s == null ? "belum ada data" : (hr.finger ? `${hr.age_s}s lalu` : "sensor tidak menempel");
+  renderLive(s);
   const g = s.glasses;
   $("#s-glasses").textContent = g.online ? "Online" : "Offline";
   $("#s-glasses").style.color = g.online ? "var(--ok)" : "var(--bad)";
@@ -236,7 +324,7 @@ function renderStatus(s) {
   $("#s-pct").style.color = p.level === "critical" ? "var(--bad)" : p.level === "low" ? "var(--warn)" : "";
   const f = (x, n) => (x == null ? "?" : x.toFixed(n));
   $("#s-power").textContent = p.level === "invalid"
-    ? `bacaan tidak valid (${f(p.voltage, 2)} V) · cek wiring INA219, lihat Pengaturan → Diagnostik`
+    ? `bacaan tidak valid (${f(p.voltage, 2)} V) · cek wiring INA219, lihat Pengaturan, bagian Diagnostik`
     : p.voltage == null ? (p.enabled ? "membaca…" : "INA219 nonaktif")
     : `${f(p.voltage, 2)} V · ${f(p.current_a, 2)} A · ${f(p.power_w, 1)} W` +
       (p.remaining_h != null ? ` · sisa ±${p.remaining_h} jam` : "") + (p.fake ? " · NILAI PALSU" : "");
@@ -264,15 +352,13 @@ function renderStatus(s) {
   ].join("");
   $("#s-gps").textContent = s.gps.lat != null
     ? `Lokasi: ${s.gps.lat.toFixed(5)}, ${s.gps.lon.toFixed(5)} (${s.gps.fix_age_s}s lalu, HDOP ${s.gps.hdop ?? "?"})` : "Lokasi: belum ada fix GPS";
-  if (currentTab === "map") updateMapPosition();
+  updateMapPosition();
   if (currentTab === "camera") {
     const lat = v.latency_ms || {};
     $("#cam-latency").textContent = `Deteksi ${v.fps} fps · ` + Object.entries(lat).map(([k, x]) => `${k} ${x} ms`).join(" · ") +
       ` · preset: ${s.camera_preset}`;
     renderRecStatus(s.recorder);
   }
-  // alarm (panic/weapon/hr) di-ack dari perangkat lain -> tutup banner di sini juga
-  if (alarmEvent && ALARM_TYPES.has(alarmEvent.type) && !s.alarm.active) hideAlarm();
 }
 
 // ---------------- Alarm ----------------
@@ -293,39 +379,85 @@ function beep(severity) {
 }
 function onEvent(ev) {
   beep(ev.severity);
-  if (ev.severity >= 2) showAlarm(ev);
-  if (navigator.vibrate && ev.severity >= 2) navigator.vibrate([300, 100, 300]);
+  if (ev.severity >= 2) { pushAlarm(ev); if (navigator.vibrate) navigator.vibrate([300, 100, 300]); }
+  else toast(evLabel(ev) + (ev.data && ev.data.zone ? ": " + ev.data.zone : ""));
   if (currentTab === "history") loadHistory();
 }
-function showAlarm(ev) {
-  alarmEvent = ev;
-  $("#alarm-title").textContent = evLabel(ev);
-  const d = ev.data || {};
-  const parts = [new Date(ev.ts).toLocaleTimeString("id-ID")];
-  if (d.label) parts.push(`${d.label} ${(d.conf * 100).toFixed(0)}%`);
-  if (d.bpm) parts.push(`${d.bpm} bpm`);
-  if (ev.lat != null) parts.push(`${ev.lat.toFixed(5)}, ${ev.lon.toFixed(5)}`);
-  $("#alarm-detail").textContent = parts.join(" · ");
-  $("#alarm").classList.remove("hidden");
+function evInfo(ev) {
+  const d = ev.data || {}, out = [];
+  if (d.label) out.push(`${d.label}${d.conf != null ? ` ${(d.conf * 100).toFixed(0)}%` : ""}`);
+  if (d.bpm) out.push(`${d.bpm} bpm`);
+  if (d.zone) out.push(`Zona ${d.zone}`);
+  if (d.pct != null) out.push(`Baterai ${d.pct}%`);
+  if (d.reason) out.push({ lwt: "koneksi terputus", timeout: "tidak ada data" }[d.reason] || String(d.reason));
+  if (d.test || d.source === "web_test") out.push("uji");
+  return out;
 }
-function hideAlarm() { alarmEvent = null; $("#alarm").classList.add("hidden"); }
+// Antrean pop-up: yang paling parah dulu, lalu yang terbaru
+let alarms = [], alarmShownAt = 0;
+function pushAlarm(ev) {
+  if (alarms.some((a) => a.id === ev.id)) return;
+  alarms.push(ev);
+  alarms.sort((a, b) => b.severity - a.severity || Date.parse(b.ts) - Date.parse(a.ts));
+  renderAlarm();
+}
+function dropAlarm(id) { alarms = id === "*" ? [] : alarms.filter((a) => a.id !== id); renderAlarm(); }
+function renderAlarm() {
+  const ev = alarms[0], box = $("#alarm");
+  box.classList.toggle("hidden", !ev);
+  if (!ev) { box.dataset.id = ""; return; }
+  $("#alarm-more").classList.toggle("hidden", alarms.length < 2);
+  $("#alarm-more").textContent = `${alarms.length - 1} kejadian lain menunggu`;
+  if (box.dataset.id === ev.id) return;
+  box.dataset.id = ev.id;
+  alarmShownAt = performance.now();
+  const hasLoc = ev.lat != null;
+  $("#alarm-card").className = `alarm__card sev${ev.severity}`;
+  $("#alarm-title").textContent = evLabel(ev);
+  $("#alarm-time").textContent = new Date(ev.ts).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "medium" });
+  const info = evInfo(ev);
+  $("#alarm-detail").textContent = [info.join(" · "),
+    hasLoc ? `Lokasi: ${ev.lat.toFixed(5)}, ${ev.lon.toFixed(5)}` : "Lokasi tidak tersedia"].filter(Boolean).join("\n");
+  const img = $("#alarm-photo");
+  img.classList.toggle("hidden", !ev.snapshot);
+  if (ev.snapshot) img.src = "/" + ev.snapshot; else img.removeAttribute("src");
+  $("#alarm-maps").classList.toggle("hidden", !hasLoc);
+  if (hasLoc) $("#alarm-maps").href = mapsUrl(ev.lat, ev.lon);
+  $("#alarm-ack").focus({ preventScroll: true });
+}
+$("#alarm-photo").addEventListener("error", (e) => e.target.classList.add("hidden"));
+// kartu baru saja berganti (alarm lain masuk): abaikan ketukan yang ditujukan ke kartu sebelumnya
+const alarmTapOk = () => alarms.length && performance.now() - alarmShownAt > 500;
 $("#alarm-ack").addEventListener("click", async () => {
-  if (alarmEvent) await api(`/api/events/${alarmEvent.id}/ack`, { method: "POST" }).catch(() => {});
-  hideAlarm();
+  if (!alarmTapOk()) return;
+  const id = alarms[0].id;
+  if (!await act(() => api(`/api/events/${id}/ack`, { method: "POST" }), "Ditandai sudah ditangani")) return;
+  dropAlarm(id);
   if (currentTab === "history") loadHistory();
 });
+$("#alarm-close").addEventListener("click", () => { if (alarmTapOk()) dropAlarm(alarms[0].id); });
+// Setelah koneksi pulih: munculkan alarm yang terlewat, tutup yang sudah ditangani
+async function syncAlarms(since) {
+  const evs = await api("/api/events?limit=50").catch(() => null);
+  if (!evs) return;
+  for (const ev of evs) {
+    if (ev.acknowledged) dropAlarm(ev.id);
+    else if (ev.severity >= 2 && Date.parse(ev.ts) >= since) pushAlarm(ev);
+  }
+}
 
 // ---------------- Peta ----------------
 let map, posMarker, trackLine, zoneLayer, zoneMap, zoneMapLayer, zonePick;
+let zones = [], zoneEditId = null;
 const TILE = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const TILE_OPT = { maxZoom: 19, attribution: "© OpenStreetMap" };
 function defaultCenter() { return lastStatus?.gps?.lat != null ? [lastStatus.gps.lat, lastStatus.gps.lon] : [-7.28, 112.79]; }
 function initMap() {
-  if (typeof L === "undefined") { $("#map-info").textContent = "Leaflet gagal dimuat (tidak ada internet). Koordinat tetap tampil di tab Live."; return; }
+  if (typeof L === "undefined") { toast("Peta gagal dimuat (tidak ada internet). Koordinat tetap tampil di bawah."); return; }
   if (!map) {
     map = L.map("map").setView(defaultCenter(), 16);
     L.tileLayer(TILE, TILE_OPT).addTo(map);
-    trackLine = L.polyline([], { color: "#3b82f6" }).addTo(map);
+    trackLine = L.polyline([], { color: "#08366a", weight: 4, opacity: .7 }).addTo(map);
     zoneLayer = L.layerGroup().addTo(map);
   }
   setTimeout(() => map.invalidateSize(), 50);
@@ -333,15 +465,24 @@ function initMap() {
   updateMapPosition(true);
 }
 function updateMapPosition(center) {
-  if (!map || !lastStatus) return;
-  const g = lastStatus.gps;
-  if (g.lat == null) { $("#map-info").textContent = "Posisi belum tersedia"; return; }
+  if (!lastStatus) return;
+  const g = lastStatus.gps, has = g.lat != null, badge = $("#map-badge");
+  setDot("#map-dot", g.fix);
+  badge.textContent = g.fix ? "Live" : has ? "Posisi terakhir" : "Tanpa GPS";
+  badge.className = "pill " + (g.fix ? "pill--green" : "pill--grey");
+  $("#map-info").textContent = has ? `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}` : "Posisi belum tersedia";
+  $("#map-updated").textContent = has && g.fix_age_s != null ? `Diperbarui ${fmtAge(g.fix_age_s)} yang lalu` : "Menunggu sinyal GPS";
+  $("#map-open").classList.toggle("hidden", !has);
+  if (!has) return;
+  $("#map-open").href = mapsUrl(g.lat, g.lon);
+  if (!map) return;
   const ll = [g.lat, g.lon];
-  if (!posMarker) posMarker = L.circleMarker(ll, { radius: 8, color: "#fff", fillColor: "#ef4444", fillOpacity: 1 }).addTo(map);
+  if (!posMarker) {
+    posMarker = L.marker(ll, { icon: L.divIcon({ className: "child-pin", html: icon("pin"), iconSize: [30, 40], iconAnchor: [15, 40] }) }).addTo(map);
+    center = true;
+  }
   posMarker.setLatLng(ll);
   if (center) map.setView(ll);
-  $("#map-info").innerHTML = `Posisi: <b>${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}</b> · ${g.fix ? "fix" : "tanpa fix"} · ${g.fix_age_s}s lalu · ` +
-    `<a href="https://maps.google.com/?q=${g.lat},${g.lon}" target="_blank" rel="noopener">Google Maps</a>`;
 }
 async function loadTrack() {
   const pts = await api("/api/track?minutes=60").catch(() => []);
@@ -349,10 +490,10 @@ async function loadTrack() {
 }
 async function drawZones(layer) {
   if (!layer) return [];
-  const zones = await api("/api/zones").catch(() => []);
+  zones = await api("/api/zones").catch(() => []);
   layer.clearLayers();
-  zones.forEach((z) => L.circle([z.lat, z.lon], { radius: z.radius_m, color: z.active ? "#ef4444" : "#888", weight: 2, fillOpacity: 0.12 })
-    .bindTooltip(z.name).addTo(layer));
+  zones.forEach((z) => L.circle([z.lat, z.lon], { radius: z.radius_m, color: z.active ? "#c92d2d" : "#888", weight: 2, fillOpacity: 0.12 })
+    .bindTooltip(esc(z.name)).addTo(layer));
   return zones;
 }
 
@@ -372,69 +513,104 @@ function initZoneMap() {
   loadZones();
 }
 function previewZone() {
-  if (!zoneMap) return;
   const lat = parseFloat($("#zone-lat").value), lon = parseFloat($("#zone-lon").value), r = parseFloat($("#zone-radius").value);
-  if (isNaN(lat) || isNaN(lon)) return;
-  if (zonePick) zonePick.remove();
-  zonePick = L.circle([lat, lon], { radius: r || 100, color: "#3b82f6", dashArray: "4" }).addTo(zoneMap);
+  if (zonePick) { zonePick.remove(); zonePick = null; }
+  if (isNaN(lat) || isNaN(lon)) { $("#zone-center").textContent = "Belum dipilih"; return; }
+  $("#zone-center").textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+  if (zoneMap) zonePick = L.circle([lat, lon], { radius: r > 0 ? r : 100, color: "#08366a", dashArray: "4" }).addTo(zoneMap);
 }
 $("#zone-radius").addEventListener("input", previewZone);
+function setZoneForm(z) {
+  zoneEditId = z ? z.id : null;
+  $("#zone-name").value = z ? z.name : "";
+  $("#zone-radius").value = z ? z.radius_m : 200;
+  $("#zone-lat").value = z ? z.lat : ""; $("#zone-lon").value = z ? z.lon : "";
+  $("#zone-form-title").textContent = z ? "Ubah Zona Pemantauan" : "Tambah Zona Pemantauan";
+  $("#zone-submit").textContent = z ? "Simpan Perubahan" : "Simpan Zona";
+  $("#zone-cancel").classList.toggle("hidden", !z);
+  previewZone();
+  if (z) { $("#tab-zones").scrollTop = 0; if (zoneMap && zonePick) zoneMap.fitBounds(zonePick.getBounds(), { padding: [20, 20] }); }
+}
+$("#zone-cancel").addEventListener("click", () => setZoneForm(null));
 async function loadZones() {
-  const zones = zoneMapLayer ? await drawZones(zoneMapLayer) : await api("/api/zones");
+  if (zoneMapLayer) await drawZones(zoneMapLayer); else zones = await api("/api/zones").catch(() => []);
   $("#zone-list").innerHTML = zones.length ? zones.map((z) => `
-    <div class="card row-form">
-      <b>${esc(z.name)}</b><span class="small muted">${z.lat.toFixed(5)}, ${z.lon.toFixed(5)} · ${z.radius_m} m</span>
-      <label class="small"><input type="checkbox" data-zone-toggle="${z.id}" ${z.active ? "checked" : ""}> aktif</label>
-      <button class="btn" data-zone-del="${z.id}">Hapus</button>
-    </div>`).join("") : `<p class="muted">Belum ada zona.</p>`;
+    <article class="zone-card">
+      <div class="zone-card__top"><div><p class="zone-card__name">${esc(z.name)}</p><p class="zone-card__radius">Radius ${esc(z.radius_m)} m</p></div>
+        <button type="button" class="pill ${z.active ? "pill--green" : "pill--grey"}" data-zone="${z.id}" data-do="toggle" aria-pressed="${!!z.active}">${z.active ? "Aktif" : "Nonaktif"}</button></div>
+      <div class="zone-card__foot"><span>${z.lat.toFixed(5)}, ${z.lon.toFixed(5)}</span>
+        <span><button type="button" class="mini-btn" data-zone="${z.id}" data-do="edit">${icon("edit", "ic-13")}Edit</button>
+          <button type="button" class="mini-btn mini-btn--danger" data-zone="${z.id}" data-do="delete">${icon("trash", "ic-13")}Hapus</button></span></div>
+    </article>`).join("") : `<p class="empty">Belum ada zona tersimpan.</p>`;
 }
 $("#zone-list").addEventListener("click", async (e) => {
-  const del = e.target.dataset.zoneDel, tog = e.target.dataset.zoneToggle;
-  if (del && confirm("Hapus zona ini?")) { await api(`/api/zones/${del}`, { method: "DELETE" }); loadZones(); }
-  if (tog) { await api(`/api/zones/${tog}`, { method: "PUT", body: { active: e.target.checked } }); loadZones(); }
+  const b = e.target.closest("[data-zone]");
+  const z = b && zones.find((x) => String(x.id) === b.dataset.zone);
+  if (!z) return;
+  if (b.dataset.do === "edit") { setZoneForm(z); return; }
+  if (b.dataset.do === "delete") {
+    if (!confirm(`Hapus zona "${z.name}"?`)) return;
+    if (await act(() => api(`/api/zones/${z.id}`, { method: "DELETE" }), "Zona dihapus") && zoneEditId === z.id) setZoneForm(null);
+  } else {
+    await act(() => api(`/api/zones/${z.id}`, { method: "PUT", body: { active: !z.active } }), `Zona ${z.name} ${z.active ? "dinonaktifkan" : "diaktifkan"}`);
+  }
+  loadZones();
 });
 $("#zone-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  await api("/api/zones", { method: "POST", body: {
-    name: $("#zone-name").value, radius_m: parseFloat($("#zone-radius").value),
-    lat: parseFloat($("#zone-lat").value), lon: parseFloat($("#zone-lon").value) } });
-  $("#zone-name").value = "";
-  if (zonePick) { zonePick.remove(); zonePick = null; }
-  loadZones();
+  const body = { name: $("#zone-name").value.trim(), radius_m: parseFloat($("#zone-radius").value),
+    lat: parseFloat($("#zone-lat").value), lon: parseFloat($("#zone-lon").value) };
+  if (!body.name) return toast("Isi nama zona dulu");
+  if (!(body.radius_m >= 10 && body.radius_m <= 50000)) return toast("Radius harus 10 sampai 50000 m");
+  if (isNaN(body.lat) || isNaN(body.lon)) return toast("Ketuk peta untuk memilih titik pusat");
+  const id = zoneEditId;
+  if (await act(() => api(id == null ? "/api/zones" : `/api/zones/${id}`, { method: id == null ? "POST" : "PUT", body }), "Zona disimpan")) {
+    setZoneForm(null);
+    loadZones();
+  }
 });
 
 // ---------------- Riwayat ----------------
 async function loadHistory() {
   const type = $("#hist-type").value;
-  const evs = await api(`/api/events?limit=100${type ? "&type=" + type : ""}`).catch(() => []);
+  let evs;
+  try { evs = await api(`/api/events?limit=100${type ? "&type=" + type : ""}`); }
+  catch (e) { $("#hist-list").innerHTML = `<p class="empty">Riwayat gagal dimuat: ${esc(errText(e))}</p>`; return; }
   $("#hist-list").innerHTML = evs.length ? evs.map((ev) => {
-    const d = ev.data || {};
-    const info = [];
-    if (d.label) info.push(`${esc(d.label)} ${(d.conf * 100).toFixed(0)}%`);
-    if (d.bpm) info.push(`${d.bpm} bpm`);
-    if (d.zone) info.push(`zona ${esc(d.zone)}`);
-    if (d.pct != null) info.push(`${d.pct}%`);
-    if (d.reason) info.push(esc(d.reason));
-    if (d.test) info.push("uji");
-    const loc = ev.lat != null ? `<a href="https://maps.google.com/?q=${ev.lat},${ev.lon}" target="_blank" rel="noopener">${ev.lat.toFixed(5)}, ${ev.lon.toFixed(5)}</a> (${esc(ev.loc_src)})` : "lokasi tidak ada";
-    return `<div class="card event sev${ev.severity} ${ev.acknowledged ? "acked" : ""}">
-      ${ev.snapshot ? `<a href="/${esc(ev.snapshot)}" target="_blank"><img loading="lazy" src="/${esc(ev.snapshot)}" alt="snapshot"></a>` : ""}
-      <div class="meta">
-        <b>${esc(evLabel(ev))}</b>
-        ${ev.notified ? `<span class="badge">Telegram ✓</span>` : ""}${ev.acknowledged ? `<span class="badge">ditangani</span>` : ""}
-        <div class="small muted">${new Date(ev.ts).toLocaleString("id-ID")} · ${info.join(" · ")}</div>
-        <div class="small">${loc}</div>
+    const hasLoc = ev.lat != null;
+    return `<article class="event sev${Number(ev.severity)}">
+      <div class="event__strip"></div>
+      <div class="event__body">
+        <div class="event__main">
+          ${ev.snapshot ? `<a class="event__thumb" href="/${esc(ev.snapshot)}" target="_blank" rel="noopener"><img loading="lazy" src="/${esc(ev.snapshot)}" alt="Foto kejadian"></a>` : ""}
+          <div>
+            <div class="event__head"><p class="event__title">${esc(evLabel(ev))}</p>
+              <span class="pill ${ev.acknowledged ? "pill--green" : "pill--grey"}">${ev.acknowledged ? "Ditangani" : "Belum ditangani"}</span></div>
+            <p class="event__date">${new Date(ev.ts).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}</p>
+            <p class="event__key">${esc(evInfo(ev).join(" · "))}</p>
+            <p class="event__coord">${hasLoc ? `${ev.lat.toFixed(5)}, ${ev.lon.toFixed(5)} (${esc(ev.loc_src)})` : "lokasi tidak ada"}</p>
+          </div>
+        </div>
+        <div class="event__foot">
+          ${ev.notified ? `<span class="pill pill--tele">Telegram ${icon("check", "ic-13")}</span>` : ""}
+          ${ev.acknowledged ? "" : `<button type="button" class="btn btn--sm" data-ack="${esc(ev.id)}">Tandai ditangani</button>`}
+          ${hasLoc ? `<a class="link-btn" href="${mapsUrl(ev.lat, ev.lon)}" target="_blank" rel="noopener">${icon("open", "ic-13")}Buka Maps</a>` : ""}
+        </div>
       </div>
-      ${ev.acknowledged ? "" : `<button class="btn" data-ack="${ev.id}">Tandai ditangani</button>`}
-    </div>`;
-  }).join("") : `<p class="muted">Belum ada event.</p>`;
+    </article>`;
+  }).join("") : `<p class="empty">Tidak ada aktivitas untuk filter ini.</p>`;
 }
 $("#hist-type").addEventListener("change", loadHistory);
-$("#hist-refresh").addEventListener("click", loadHistory);
-$("#hist-ackall").addEventListener("click", async () => { await api("/api/events/ack_all", { method: "POST" }); hideAlarm(); loadHistory(); });
+$("#hist-refresh").addEventListener("click", async () => { await loadHistory(); toast("Riwayat dimuat ulang"); });
+$("#hist-ackall").addEventListener("click", async () => {
+  if (await act(() => api("/api/events/ack_all", { method: "POST" }), "Semua kejadian ditandai ditangani")) dropAlarm("*");
+  loadHistory();
+});
 $("#hist-list").addEventListener("click", async (e) => {
-  const id = e.target.dataset.ack;
-  if (id) { await api(`/api/events/${id}/ack`, { method: "POST" }); if (alarmEvent?.id === id) hideAlarm(); loadHistory(); }
+  const b = e.target.closest("[data-ack]");
+  if (!b) return;
+  if (await act(() => api(`/api/events/${b.dataset.ack}/ack`, { method: "POST" }), "Ditandai sudah ditangani")) dropAlarm(b.dataset.ack);
+  loadHistory();
 });
 
 // ---------------- Kamera ----------------
@@ -455,6 +631,15 @@ const PRE_CTRL = [
   ["sharpen", "range", 0, 1, 0.05], ["denoise", "check"], ["roi", "text"],
 ];
 
+const CTRL_LABEL = {
+  framesize: "Ukuran gambar", quality: "Kompresi JPEG (kecil = bagus)", brightness: "Kecerahan", contrast: "Kontras", saturation: "Saturasi",
+  sharpness: "Ketajaman", awb: "White balance otomatis", wb_mode: "Mode white balance", aec: "Eksposur otomatis", aec_value: "Nilai eksposur",
+  ae_level: "Tingkat eksposur", agc: "Gain otomatis", agc_gain: "Nilai gain", gainceiling: "Batas gain", hmirror: "Cermin horizontal",
+  vflip: "Balik vertikal", lenc: "Koreksi lensa", bpc: "Koreksi piksel hitam", wpc: "Koreksi piksel putih", raw_gma: "Gamma sensor", dcw: "Perkecil gambar (DCW)",
+  enabled: "Aktifkan pra-pemrosesan", rotate: "Putar (derajat)", flip: "Balik gambar", gamma: "Gamma", clahe: "Kontras adaptif (CLAHE)",
+  clahe_clip: "Batas CLAHE", sharpen: "Pertajam", denoise: "Kurangi derau", roi: "Area gambar (ROI)",
+};
+
 function buildControls(container, defs, values, onChange) {
   container.innerHTML = "";
   defs.forEach(([key, kind, a, b, c]) => {
@@ -465,7 +650,7 @@ function buildControls(container, defs, values, onChange) {
     if (kind === "range") {
       input = Object.assign(document.createElement("input"), { type: "range", min: a, max: b, step: c, value: v ?? 0 });
     } else if (kind === "check") {
-      input = Object.assign(document.createElement("input"), { type: "checkbox", checked: !!v });
+      input = Object.assign(document.createElement("input"), { type: "checkbox", className: "switch", checked: !!v });
     } else if (kind === "select") {
       input = document.createElement("select");
       a.forEach((opt, i) => input.add(new Option(b ? b[i] : opt, opt)));
@@ -475,7 +660,9 @@ function buildControls(container, defs, values, onChange) {
     }
     const out = document.createElement("output");
     out.textContent = kind === "range" ? v : "";
-    row.append(Object.assign(document.createElement("span"), { textContent: key }), input, out);
+    const label = Object.assign(document.createElement("span"), { className: "ctrl__label", textContent: CTRL_LABEL[key] || key, title: key });
+    input.setAttribute("aria-label", CTRL_LABEL[key] || key);
+    if (kind === "range") row.append(label, out, input); else row.append(label, input);
     const ev = kind === "text" ? "change" : "input";
     input.addEventListener(ev, () => {
       let val;
@@ -500,11 +687,11 @@ const sendSensor = debounced(async (p) => {
   try {
     const r = await api("/api/camera/sensor", { method: "PUT", body: p });
     $("#sensor-msg").textContent = Object.keys(r.errors || {}).length ? "Ditolak: " + JSON.stringify(r.errors) : "Terkirim ke kacamata: " + Object.keys(r.applied).join(", ");
-  } catch (e) { $("#sensor-msg").textContent = "Gagal: " + e.message; }
+  } catch (e) { $("#sensor-msg").textContent = "Gagal: " + errText(e); }
 });
 const sendPre = debounced(async (p) => {
   try { await api("/api/camera/preprocess", { method: "PUT", body: p }); $("#pre-msg").textContent = "Diterapkan"; }
-  catch (e) { $("#pre-msg").textContent = "Gagal: " + e.message; }
+  catch (e) { $("#pre-msg").textContent = "Gagal: " + errText(e); }
 });
 async function loadCamera() {
   const [sensor, pre, presets] = await Promise.all([api("/api/camera/sensor"), api("/api/camera/preprocess"), api("/api/camera/presets")]);
@@ -517,20 +704,21 @@ async function loadCamera() {
   sel.value = presets.active;
   renderRecStatus(lastStatus?.recorder);
 }
-$("#preset-apply").addEventListener("click", async () => { await api(`/api/camera/presets/${encodeURIComponent($("#preset-select").value)}/apply`, { method: "POST" }); loadCamera(); });
-$("#preset-save").addEventListener("click", async () => {
+const presetPath = (name) => `/api/camera/presets/${encodeURIComponent(name)}`;
+async function presetAct(fn, okMsg) { if (await act(fn, okMsg)) await act(loadCamera); }
+$("#preset-apply").addEventListener("click", () => presetAct(() => api(`${presetPath($("#preset-select").value)}/apply`, { method: "POST" }), "Preset diterapkan"));
+$("#preset-save").addEventListener("click", () => {
   const name = $("#preset-name").value.trim();
-  if (!name) return alert("Isi nama preset");
-  await api("/api/camera/presets", { method: "POST", body: { name } });
-  $("#preset-name").value = ""; loadCamera();
+  if (!name) return toast("Isi nama preset dulu");
+  presetAct(async () => { await api("/api/camera/presets", { method: "POST", body: { name } }); $("#preset-name").value = ""; }, "Preset disimpan");
 });
-$("#preset-delete").addEventListener("click", async () => {
+$("#preset-delete").addEventListener("click", () => {
   const name = $("#preset-select").value;
-  if (!confirm(`Hapus preset ${name}?`)) return;
-  try { await api(`/api/camera/presets/${encodeURIComponent(name)}`, { method: "DELETE" }); } catch (e) { alert(e.message); }
-  loadCamera();
+  if (confirm(`Hapus preset ${name}?`)) presetAct(() => api(presetPath(name), { method: "DELETE" }), "Preset dihapus");
 });
-$("#preset-reset").addEventListener("click", async () => { if (confirm("Kembalikan ke default config.yaml?")) { await api("/api/camera/reset", { method: "POST" }); loadCamera(); } });
+$("#preset-reset").addEventListener("click", () => {
+  if (confirm("Kembalikan pengaturan kamera ke default?")) presetAct(() => api("/api/camera/reset", { method: "POST" }), "Kembali ke default");
+});
 
 // rekam dataset
 function renderRecStatus(r) {
@@ -543,11 +731,11 @@ $("#rec-start").addEventListener("click", async () => {
   const f = new FormData($("#rec-form"));
   const body = Object.fromEntries(f.entries());
   body.pause_detector = $("#rec-form").pause_detector.checked;
-  try { renderRecStatus(await api("/api/record/start", { method: "POST", body })); } catch (e) { alert(e.message); }
+  try { renderRecStatus(await api("/api/record/start", { method: "POST", body })); } catch (e) { toast("Gagal: " + errText(e)); }
 });
 $("#rec-stop").addEventListener("click", async () => {
-  try { const r = await api("/api/record/stop", { method: "POST" }); alert(`Selesai: ${r.session}\n${r.frames} frame, ${r.fps} fps, ${r.duration_s} s`); }
-  catch (e) { alert(e.message); }
+  try { const r = await api("/api/record/stop", { method: "POST" }); renderRecStatus({ ...r, active: false }); toast(`Rekaman selesai: ${r.frames} frame, ${r.duration_s} s`); }
+  catch (e) { toast("Gagal: " + errText(e)); }
 });
 
 // ---------------- Pengaturan ----------------
@@ -560,7 +748,7 @@ async function loadSettings() {
     else el.value = Array.isArray(v) ? v.join(",") : (v ?? "");
   });
   $("#cooldowns").innerHTML = Object.entries(s.alerts.cooldown_s || {}).map(([k, v]) =>
-    `<label>${esc(k)} <input type="number" min="0" max="86400" data-cooldown="${esc(k)}" value="${v}"></label>`).join("");
+    `<div class="field"><label>${esc(TYPE_LABEL[k] || k)}</label><input type="number" min="0" max="86400" data-cooldown="${esc(k)}" value="${esc(v)}"></div>`).join("");
 }
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -572,12 +760,12 @@ $("#settings-form").addEventListener("submit", async (e) => {
   });
   body.alerts = { cooldown_s: {} };
   $$("[data-cooldown]").forEach((el) => body.alerts.cooldown_s[el.dataset.cooldown] = Number(el.value));
-  try { await api("/api/settings", { method: "PUT", body }); $("#settings-msg").textContent = "Tersimpan ✓"; }
-  catch (err) { $("#settings-msg").textContent = "Gagal: " + err.message; }
+  try { await api("/api/settings", { method: "PUT", body }); $("#settings-msg").textContent = "Tersimpan ✓"; toast("Pengaturan disimpan ke pocket device"); }
+  catch (err) { $("#settings-msg").textContent = "Gagal: " + errText(err); toast("Pengaturan gagal disimpan"); }
 });
 async function test(path, body) {
-  try { const r = await api(path, { method: "POST", body: body || {} }); $("#test-msg").textContent = "OK " + (r && r.type ? r.type : ""); }
-  catch (e) { $("#test-msg").textContent = "Gagal: " + e.message; }
+  try { const r = await api(path, { method: "POST", body: body || {} }); $("#test-msg").textContent = "OK" + (r && r.type ? ": " + (TYPE_LABEL[r.type] || r.type) : ""); }
+  catch (e) { $("#test-msg").textContent = "Gagal: " + errText(e); }
 }
 async function loadTestSounds() {
   try {
@@ -595,7 +783,7 @@ $("#test-speaker").addEventListener("click", async () => {
     const v = r.volume || {};
     const vol = v.volume_pct != null ? ` · volume ${v.volume_pct}% (${v.control})` : (v.error ? ` · volume gagal: ${v.error}` : "");
     msg.textContent = `Speaker OK: ${r.sound} diputar ${r.duration_s} s di ${r.card || r.device}${vol}. Pastikan suaranya terdengar.`;
-  } catch (e) { msg.textContent = "Speaker gagal: " + e.message; }
+  } catch (e) { msg.textContent = "Speaker gagal: " + errText(e); }
 });
 $("#test-telegram").addEventListener("click", () => test("/api/test/telegram"));
 $("#test-led").addEventListener("click", () => test("/api/test/led"));
@@ -604,7 +792,7 @@ $("#test-event-btn").addEventListener("click", () => test("/api/test/event", { t
 // ---------------- Mulai ----------------
 let started = false;
 function start() {
-  if (started) return;
+  if (started) { showTab(currentTab); return; } // login ulang setelah sesi habis
   started = true;
   connectWs();
   showTab(currentTab);
