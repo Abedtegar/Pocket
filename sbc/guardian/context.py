@@ -21,6 +21,7 @@ class AppContext:
     engine: Any = None
     rules: Any = None
     telegram: Any = None
+    webpush: Any = None
     speaker: Any = None
     led: Any = None
     recorder: Any = None

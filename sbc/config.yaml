@@ -150,6 +150,14 @@ telegram:
   enabled: true            # butuh TELEGRAM_TOKEN dan TELEGRAM_CHAT_ID di .env
   retry_interval_s: 30
 
+webpush:                   # notifikasi HP: tiap event yang memunculkan pop-up alarm (severity >= 2) di aplikasi
+  enabled: true            # HP mengaktifkan di Pengaturan > Notifikasi HP; web harus dibuka lewat https (Funnel)
+  subject: https://guardian.tail872fdf.ts.net   # klaim VAPID "sub" (URL situs; tanpa email)
+  key_file: data/vapid_private.pem              # dibuat otomatis; diganti = semua HP harus aktifkan ulang
+  ttl_s: 86400             # layanan push menyimpan notifikasi selama HP offline
+  retry_interval_s: 30     # internet pocket device putus -> dicoba ulang
+  max_age_s: 21600         # notifikasi yang 6 jam tidak terkirim dibuang
+
 talk:                      # bicara langsung dari aplikasi (tombol tahan-untuk-bicara di tab Live)
   max_s: 120               # batas satu sesi
   idle_s: 3                # sesi berakhir bila tidak ada data audio selama ini

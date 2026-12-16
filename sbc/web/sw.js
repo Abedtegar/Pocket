@@ -1,6 +1,6 @@
-/* Service worker: cache aset statis saja. Data (/api, /ws, /snapshots) selalu live. */
-const CACHE = "guideo-v15";
-const ASSETS = ["/", "/index.html", "/app.js?v=11", "/style.css?v=12", "/manifest.webmanifest", "/automation.js?v=9", "/talk.js?v=8", "/talk-worklet.js", "/fonts/inter-latin.woff2",
+/* Service worker: cache aset statis + notifikasi HP (Web Push). Data (/api, /ws, /snapshots) selalu live. */
+const CACHE = "guideo-v16";
+const ASSETS = ["/", "/index.html", "/app.js?v=12", "/style.css?v=12", "/manifest.webmanifest", "/automation.js?v=9", "/talk.js?v=8", "/talk-worklet.js", "/fonts/inter-latin.woff2",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -25,4 +25,47 @@ self.addEventListener("fetch", (e) => {
       return r;
     }).catch(() => caches.match(e.request))
   );
+});
+
+// ---- Notifikasi HP: dikirim pocket device untuk setiap event yang memunculkan pop-up alarm ----
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : "" }; }
+  const sev = Number(d.severity) || 0;
+  e.waitUntil(self.registration.showNotification(d.title || "GUIDEO: alarm", {
+    body: d.body || "",
+    tag: d.id || "guideo",            // event sama tidak dobel
+    renotify: true,
+    requireInteraction: sev >= 2,     // alarm tetap tampil sampai diketuk/digeser
+    vibrate: sev >= 3 ? [500, 150, 500, 150, 500] : [300, 100, 300],
+    icon: "/icons/icon-192.png",
+    timestamp: d.ts ? Date.parse(d.ts) || Date.now() : Date.now(),
+    data: { url: d.url || "/", id: d.id || null },
+  }));
+});
+
+// Ketuk notifikasi: pakai jendela aplikasi yang sudah terbuka (kirim id alarm), atau buka baru di /?alarm=<id>
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const { url, id } = e.notification.data || {};
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const c of wins) {
+      if (new URL(c.url).origin !== self.location.origin) continue;
+      try { await c.focus(); } catch (_) { /* fokus bisa ditolak; pesan tetap dikirim */ }
+      c.postMessage({ type: "open_alarm", id });
+      return;
+    }
+    await self.clients.openWindow(new URL(url || "/", self.location.origin).href);
+  })());
+});
+
+// Browser mengganti langganan (jarang): daftarkan yang baru ke pocket device
+self.addEventListener("pushsubscriptionchange", (e) => {
+  e.waitUntil((async () => {
+    const key = e.oldSubscription && e.oldSubscription.options.applicationServerKey;
+    const sub = e.newSubscription || (key && await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+    if (sub) await fetch("/api/push/subscribe", { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(sub.toJSON()) });
+  })().catch(() => {}));
 });

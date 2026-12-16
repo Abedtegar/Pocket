@@ -394,6 +394,65 @@ async def test_telegram(request: Request):
     return {"ok": True}
 
 
+# ---------------- notifikasi HP (Web Push) ----------------
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=20, max_length=200)
+    auth: str = Field(min_length=8, max_length=100)
+
+
+class PushSubBody(BaseModel):
+    endpoint: str = Field(max_length=2048)
+    keys: PushKeys
+
+
+class PushEndpointBody(BaseModel):
+    endpoint: str | None = Field(default=None, max_length=2048)
+
+
+def _webpush(request: Request):
+    wp = ctx_of(request).webpush
+    if wp is None or not wp.enabled:
+        raise HTTPException(503, "notifikasi HP nonaktif di pocket device (webpush.enabled / log)")
+    return wp
+
+
+@router.get("/api/push")
+async def push_info(request: Request):
+    ctx = ctx_of(request)
+    wp = ctx.webpush
+    on = bool(wp and wp.enabled)
+    return {"enabled": on, "public_key": wp.public_key if on else "",
+            "devices": len(await ctx.db.push_sub_list()), "pending": wp.pending if on else 0}
+
+
+@router.post("/api/push/subscribe")
+async def push_subscribe(body: PushSubBody, request: Request):
+    from ..outputs.webpush import valid_endpoint
+    _webpush(request)
+    if not valid_endpoint(body.endpoint):
+        raise HTTPException(400, "endpoint push tidak valid")
+    ctx = ctx_of(request)
+    await ctx.db.push_sub_upsert(body.endpoint, body.keys.p256dh, body.keys.auth,
+                                 request.headers.get("user-agent", "")[:200], ctx.cfg.now_iso())
+    return {"ok": True, "devices": len(await ctx.db.push_sub_list())}
+
+
+@router.post("/api/push/unsubscribe")
+async def push_unsubscribe(body: PushEndpointBody, request: Request):
+    ctx = ctx_of(request)
+    removed = await ctx.db.push_sub_delete(body.endpoint) if body.endpoint else False
+    return {"ok": True, "removed": removed, "devices": len(await ctx.db.push_sub_list())}
+
+
+@router.post("/api/push/test")
+async def push_test(body: PushEndpointBody, request: Request):
+    """Kirim langsung (tanpa antre) agar hasil uji terlihat. endpoint kosong = semua HP."""
+    res = await _webpush(request).send_test(body.endpoint)
+    if not res["sent"] and not res["failed"] and not res["removed"]:
+        raise HTTPException(400, "belum ada HP yang mengaktifkan notifikasi")
+    return res
+
+
 @router.post("/api/test/led")
 async def test_led(request: Request):
     ctx = ctx_of(request)

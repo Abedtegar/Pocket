@@ -126,7 +126,7 @@ function showTab(name) {
   if (name === "zones") initZoneMap();
   if (name === "history") loadHistory();
   if (name === "camera") loadCamera().catch((e) => toast("Gagal memuat: " + errText(e)));
-  if (name === "settings") { loadSettings().catch((e) => toast("Gagal memuat: " + errText(e))); loadTestSounds(); }
+  if (name === "settings") { loadSettings().catch((e) => toast("Gagal memuat: " + errText(e))); loadTestSounds(); pushRefresh(); }
   if (name === "automation" && window.openAutomation) window.openAutomation();
 }
 // Video ditarik satu frame per permintaan (/api/frame): frame berikutnya baru diminta setelah frame ini
@@ -789,6 +789,115 @@ $("#test-telegram").addEventListener("click", () => test("/api/test/telegram"));
 $("#test-led").addEventListener("click", () => test("/api/test/led"));
 $("#test-event-btn").addEventListener("click", () => test("/api/test/event", { type: $("#test-event").value }));
 
+// ---------------- Notifikasi HP (Web Push) ----------------
+// Pocket device mengirim notifikasi untuk setiap event yang memunculkan pop-up alarm (severity >= 2, lihat onEvent).
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { /* mode privat */ } return null; };
+function b64uBytes(s) {
+  const b = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+function pushSupport() {
+  if (!window.isSecureContext) return "Buka aplikasi lewat alamat https (Tailscale Funnel) agar notifikasi bisa diaktifkan.";
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    return /iPhone|iPad/.test(navigator.userAgent)
+      ? "iPhone: pasang aplikasi ke layar utama (Bagikan → Tambah ke Layar Utama), lalu buka dari ikon itu."
+      : "Browser ini tidak mendukung notifikasi push.";
+  }
+  return "";
+}
+async function pushSub() {
+  const reg = await navigator.serviceWorker.ready;
+  return { reg, sub: await reg.pushManager.getSubscription() };
+}
+function sameKey(sub, key) {
+  const k = sub.options && sub.options.applicationServerKey;
+  if (!k) return true;
+  const a = new Uint8Array(k), b = b64uBytes(key);
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+// langganan HP ini (dibuat bila belum ada / kunci pocket device berganti) lalu didaftarkan ke pocket device
+async function pushRegister(info, create) {
+  let { reg, sub } = await pushSub();
+  if (sub && !sameKey(sub, info.public_key)) { await sub.unsubscribe(); sub = null; }
+  if (!sub && create) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(info.public_key) });
+  if (sub) await api("/api/push/subscribe", { method: "POST", body: sub.toJSON() });
+  return sub;
+}
+async function pushRefresh() {
+  const st = $("#push-state"), on = $("#push-on"), off = $("#push-off");
+  const why = pushSupport();
+  if (why) { st.textContent = why; on.disabled = true; return; }
+  try {
+    const info = await api("/api/push");
+    const { sub } = await pushSub();
+    const active = !!sub && Notification.permission === "granted" && info.enabled;
+    on.classList.toggle("hidden", active);
+    off.classList.toggle("hidden", !active);
+    on.disabled = !info.enabled;
+    st.textContent = !info.enabled ? "Notifikasi HP nonaktif di pocket device."
+      : Notification.permission === "denied" ? "Izin notifikasi diblokir. Buka pengaturan situs/aplikasi di HP, izinkan notifikasi, lalu tekan Aktifkan."
+      : `${active ? "Aktif di HP ini" : "Belum aktif di HP ini"} · ${info.devices} HP terdaftar`
+        + (info.pending ? ` · ${info.pending} notifikasi menunggu internet` : "");
+  } catch (e) { st.textContent = "Gagal memeriksa: " + errText(e); }
+}
+async function pushEnable() {
+  const why = pushSupport();
+  if (why) throw new Error(why);
+  if (await Notification.requestPermission() !== "granted") throw new Error("izin notifikasi tidak diberikan");
+  const info = await api("/api/push");
+  if (!info.enabled) throw new Error("notifikasi HP nonaktif di pocket device");
+  await pushRegister(info, true);
+  store("guideo_push", "1");
+}
+// tiap aplikasi dibuka: daftarkan ulang HP yang pernah mengaktifkan (mis. setelah DB/kunci pocket device berganti)
+async function pushResync() {
+  if (store("guideo_push") !== "1" || pushSupport() || Notification.permission !== "granted") return;
+  try {
+    const info = await api("/api/push");
+    if (info.enabled) await pushRegister(info, true);
+  } catch (_) { /* dicoba lagi saat aplikasi dibuka berikutnya */ }
+}
+$("#push-on").addEventListener("click", async () => { await act(pushEnable, "Notifikasi HP aktif"); pushRefresh(); });
+$("#push-off").addEventListener("click", async () => {
+  await act(async () => {
+    const { sub } = await pushSub();
+    if (sub) {
+      await api("/api/push/unsubscribe", { method: "POST", body: { endpoint: sub.endpoint } });
+      await sub.unsubscribe();
+    }
+    store("guideo_push", "0");
+  }, "Notifikasi HP dimatikan di HP ini");
+  pushRefresh();
+});
+// uji: ke HP ini bila sudah aktif, selain itu ke semua HP terdaftar
+$("#push-test").addEventListener("click", async () => {
+  await act(async () => {
+    const sub = pushSupport() ? null : (await pushSub()).sub;
+    const r = await api("/api/push/test", { method: "POST", body: { endpoint: sub ? sub.endpoint : null } });
+    toast(`Uji terkirim ke ${r.sent} HP` + (r.failed ? `, gagal ${r.failed} (${r.errors[0] || ""})` : "")
+      + (r.removed ? `, ${r.removed} langganan kedaluwarsa dihapus` : ""));
+  });
+  pushRefresh();
+});
+// notifikasi diketuk -> tampilkan pop-up alarm event itu (bila belum ditangani)
+async function openAlarm(id) {
+  if (!id) return;
+  const evs = await api("/api/events?limit=50").catch(() => null);
+  const ev = evs && evs.find((x) => x.id === id);
+  if (!ev) return;
+  showTab("live");
+  if (!ev.acknowledged && ev.severity >= 2) pushAlarm(ev);
+  else toast(`${evLabel(ev)}: sudah ditangani`);
+}
+let pendingAlarm = new URLSearchParams(location.search).get("alarm");
+if (pendingAlarm) history.replaceState(null, "", location.pathname);
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (m) => {
+    if (!m.data || m.data.type !== "open_alarm") return;
+    if (started) openAlarm(m.data.id); else pendingAlarm = m.data.id;
+  });
+}
+
 // ---------------- Mulai ----------------
 let started = false;
 function start() {
@@ -796,6 +905,8 @@ function start() {
   started = true;
   connectWs();
   showTab(currentTab);
+  if (pendingAlarm) { openAlarm(pendingAlarm); pendingAlarm = null; }
+  pushResync();
 }
 (async () => {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

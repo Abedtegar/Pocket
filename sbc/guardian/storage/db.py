@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS camera_presets (
   updated TEXT
 );
 CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, created TEXT, payload TEXT, tries INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT, created TEXT
+);
 """
 
 ALARM_TYPES = ("panic", "weapon", "hr_high", "hr_low")
@@ -193,6 +196,22 @@ class Database:
                                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                                 (key, json.dumps(value)))
         await self.conn.commit()
+
+    # ---- langganan Web Push (notifikasi HP) ----
+    async def push_sub_upsert(self, endpoint: str, p256dh: str, auth: str, ua: str, created: str) -> None:
+        await self.conn.execute(
+            "INSERT INTO push_subs (endpoint, p256dh, auth, ua, created) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, ua = excluded.ua",
+            (endpoint, p256dh, auth, ua, created))
+        await self.conn.commit()
+
+    async def push_sub_list(self) -> list[dict]:
+        return await self._all("SELECT endpoint, p256dh, auth, ua, created FROM push_subs ORDER BY created")
+
+    async def push_sub_delete(self, endpoint: str) -> bool:
+        cur = await self.conn.execute("DELETE FROM push_subs WHERE endpoint = ?", (endpoint,))
+        await self.conn.commit()
+        return cur.rowcount > 0
 
     # ---- preset kamera ----
     async def list_presets(self) -> list[dict]:

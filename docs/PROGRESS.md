@@ -97,6 +97,24 @@ Berkas yang **tidak ada di git** dan harus dibuat manual:
 
 ## 4. Langkah berikutnya (urutan disarankan, di Orange Pi)
 
+### 4.0k Notifikasi HP / Web Push (17-12-2026, kode + unit test jadi, **belum diuji di HP**)
+- Keputusan user: **setiap pop-up alarm harus menjadi notifikasi HP**, juga saat aplikasi ditutup. Syaratnya sama persis
+  dengan pop-up: event `severity >= 2` (`POPUP_MIN_SEVERITY` di `outputs/webpush.py` = `onEvent` di `web/app.js`; dijaga
+  `tests/test_webpush.py`). Termasuk event uji dan event aturan kustom bertingkat ≥ 2. Didengar dari bus `event`, jadi
+  tidak bergantung pada otomasi aktif/nonaktif.
+- Server: `outputs/webpush.py` (pywebpush + VAPID; kunci dibuat otomatis di `data/vapid_private.pem`; `Urgency: high`,
+  TTL 24 jam; internet putus → antre, dicoba ulang tiap 30 dtk, dibuang setelah 6 jam; 404/410 → langganan dihapus).
+  Tabel `push_subs`. API (perlu login): `GET /api/push`, `POST /api/push/subscribe|unsubscribe|test`. Config `webpush:`.
+- Web: kartu **Pengaturan → Notifikasi HP** (Aktifkan di HP ini / Kirim uji / Matikan); `sw.js` menampilkan notifikasi
+  (getar, tetap tampil sampai diketuk) dan saat diketuk membuka aplikasi langsung ke pop-up alarm event itu
+  (`/?alarm=<id>`). HP yang pernah mengaktifkan didaftarkan ulang otomatis tiap aplikasi dibuka.
+- Syarat: dibuka lewat **https://guardian.tail872fdf.ts.net** (bukan `http://guardian.local`); iPhone iOS 16.4+ dan
+  harus dipasang ke layar utama; Orange Pi perlu internet saat mengirim. HP Xiaomi/Oppo dsb.: matikan optimasi baterai Chrome.
+- **Pasang di Orange Pi**: `git pull`, `cd sbc && .venv/bin/pip install pywebpush`, `sudo systemctl restart guardian`.
+  Uji: buka situs https di HP → Pengaturan → Aktifkan → Kirim uji; lalu tutup aplikasi → Simulasikan kejadian (dari
+  perangkat lain) → notifikasi harus muncul; ketuk → pop-up alarm event itu.
+- Belum: foto snapshot di notifikasi (gambar butuh cookie login), menutup notifikasi di HP lain saat alarm di-ack.
+
 ### 4.0j Training v7 gunting+pisau (16-12-2026, laptop + vast.ai; dibawa dari branch `local-laptop`)
 - Skrip: `model/local/train_v7.py` (impor `train_v6.py`, `train_v5.py`), `model/remote_train_v7.sh`,
   `model/remote_train_v7final.sh`, `model/autolabel.py` (pra-label frame baru untuk Roboflow). Dataset, venv, `work/`

@@ -279,6 +279,16 @@
         <p id="settings-msg" class="note"></p>
       </form>
 
+      <!-- DESAIN SEMENTARA: kartu notifikasi HP -->
+      <div class="card"><h3 class="card__title">Notifikasi HP</h3>
+        <p class="note" id="push-state">Memeriksa…</p>
+        <div class="btn-row"><button class="btn btn--sm" id="push-on" type="button">Aktifkan di HP ini</button>
+          <button class="btn btn--ghost btn--sm" id="push-test" type="button">Kirim uji</button>
+          <button class="btn btn--ghost btn--sm hidden" id="push-off" type="button">Matikan di HP ini</button></div>
+        <p class="note">Setiap pop-up alarm juga dikirim sebagai notifikasi HP, walau aplikasi ditutup. Aktifkan di tiap HP yang
+          ingin menerima. Harus dibuka lewat alamat <b>https</b>; iPhone: pasang dulu ke layar utama (iOS 16.4+).</p>
+      </div>
+
       <div class="card"><h3 class="card__title">Uji perangkat</h3>
         <div class="field"><label for="test-sound">Suara</label><select id="test-sound"><option value="test.wav">test</option></select></div>
         <div class="btn-row"><button class="btn btn--ghost btn--sm" id="test-speaker" type="button">Uji speaker</button>
@@ -366,7 +376,7 @@
 </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="/app.js?v=11"></script>
+  <script src="/app.js?v=12"></script>
   <script src="/automation.js?v=9"></script>
   <script src="/talk.js?v=8"></script>
 </body>

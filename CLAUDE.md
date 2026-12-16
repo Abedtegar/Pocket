@@ -24,6 +24,7 @@ Semua perangkat jadi klien Wi-Fi modem USB 4G (bukan AP Orange Pi). Alamat lewat
 - Event baru: tambah ke `SEVERITY`/`SOUNDS` di `guardian/engine/event_engine.py`, `TITLES` di `outputs/telegram.py`,
   `TYPE_LABEL` di `web/app.js`, cooldown di `config.yaml`, dan `EVENT_LABELS` di `automation/blocks.py`
   (template default dicek setara dengan aksi default oleh `tests/test_automation.py`).
+  Notifikasi HP ikut otomatis (judul dari `TITLES`) bila severity ≥ 2, sama dengan pop-up alarm.
 
 ## Peta kode (`sbc/guardian/`)
 - `__main__.py` merakit semua komponen; `context.py` wadah komponen untuk API.
@@ -33,6 +34,8 @@ Semua perangkat jadi klien Wi-Fi modem USB 4G (bukan AP Orange Pi). Alamat lewat
 - `outputs/` telegram (+outbox), speaker (aplay prioritas), bt_audio (HW-BT), sound_library (WAV bawaan +
   kustom `data/sounds/`, konversi ffmpeg + penguatan ke `sound_target_lufs`), talk (bicara langsung: WebSocket
   `/ws/talk` PCM16 → stdin `aplay`; web `talk.js` + `talk-worklet.js`), status_led (pola 7.1b + `led_override`).
+  webpush (notifikasi HP/VAPID: tiap event pop-up alarm, ambang `POPUP_MIN_SEVERITY` = `onEvent` di `web/app.js`;
+  kunci `data/vapid_private.pem`, langganan tabel `push_subs`, handler push di `web/sw.js`).
 - `automation/` aturan kustom Blockly: `blocks.py` (katalog, template default, validasi), `runner.py` (interpreter).
   Aktif → `EventEngine.emit()` memanggil `automation.on_event` alih-alih `_default_actions`. Web: `web/automation.js`
   (definisi blok; nama tipe/field HARUS sama dengan `blocks.py`).

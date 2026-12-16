@@ -25,6 +25,7 @@ from .outputs.talk import TalkManager
 from .outputs.speaker import Speaker
 from .outputs.status_led import StatusLed
 from .outputs.telegram import Telegram
+from .outputs.webpush import WebPush
 from .recorder import DatasetRecorder
 from .sensors import modem, netcheck
 from .sensors.speedtest import SpeedTest
@@ -137,6 +138,9 @@ async def amain() -> None:
     if bt:
         tasks.append(asyncio.create_task(bt.run(), name="bt_audio"))
     ctx.telegram = Telegram(cfg, db, snapshots)
+    # notifikasi HP: setiap event yang memunculkan pop-up alarm di aplikasi (lihat outputs/webpush.py)
+    ctx.webpush = WebPush(cfg, db, cfg.path(cfg.get("webpush.key_file", "data/vapid_private.pem")))
+    bus.on("event", ctx.webpush.on_event)
 
     # ---- kamera + vision ----
     ctx.reader = StreamReader(cfg.get("glasses.stream_url"), state)
@@ -215,6 +219,7 @@ async def amain() -> None:
         asyncio.create_task(modem.run(cfg, state), name="modem"),
         asyncio.create_task(ctx.speedtest.periodic(), name="speedtest"),
         asyncio.create_task(ctx.telegram.outbox_worker(bus), name="outbox"),
+        asyncio.create_task(ctx.webpush.retry_worker(), name="webpush_retry"),
         asyncio.create_task(retention_task(ctx), name="retention"),
         asyncio.create_task(status_log_task(ctx), name="status_log"),
         asyncio.create_task(ctx.automation.tick_loop(), name="automation"),
