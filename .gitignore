@@ -10,3 +10,12 @@ sbc/models/*_ncnn_model/
 sbc/sounds/*.wav
 kamera esp32s3/include/secrets.h
 .pio/
+# training model (laptop)
+model/local/.venv/
+model/local/.env
+model/local/yolov5/
+model/local/work/
+model/local/*.log
+model/local/*_upload.zip
+dataset_raw/
+*.yolov5pytorch.zip

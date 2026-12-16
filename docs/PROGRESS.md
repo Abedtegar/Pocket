@@ -97,6 +97,25 @@ Berkas yang **tidak ada di git** dan harus dibuat manual:
 
 ## 4. Langkah berikutnya (urutan disarankan, di Orange Pi)
 
+### 4.0j Training v7 gunting+pisau (16-12-2026, laptop + vast.ai; dibawa dari branch `local-laptop`)
+- Skrip: `model/local/train_v7.py` (impor `train_v6.py`, `train_v5.py`), `model/remote_train_v7.sh`,
+  `model/remote_train_v7final.sh`, `model/autolabel.py` (pra-label frame baru untuk Roboflow). Dataset, venv, `work/`
+  dan `dataset_raw/` tidak ikut git (lihat `.gitignore`); hanya ada di laptop.
+- Data: v5 (gunting saja) + `model/sajam.v3-manual-aurel-bersih.yolov5pytorch.zip` (label manual S009/S010; ±140 frame
+  dengan pisau kedua tak berlabel dibuang, daftar `dataset_raw/cek_label_sajam_v3.txt`) + dataset sekunder Roboflow.
+  Val hanya data primer. Versi dikunci di server: `yolov5@33ae15e` + `ultralytics==8.4.220`.
+- **Oversampling v3–v6 tidak pernah berjalan** (YOLOv5 membuang path ganda di daftar train); v7 memakai salinan/hardlink.
+- **A/B data sekunder** (test S004+S008+S009 utuh, mAP50): dengan sekunder gunting 0.697 / pisau 0.242, tanpa sekunder
+  0.603 / 0.235 → **data sekunder dipakai**. Simulasi runtime (conf 0.45, 3-dari-5): gunting S004 0.65, S008 0.27,
+  S009 0.67 (v6 di S004/S008: 0.56 / 0.16); alarm palsu ≤ 0.06.
+- **Pisau belum menggeneralisasi ke sesi baru**: recall S009 0.14 (pisau primer hanya dari S010; latar S009 kain hijau,
+  S010 kardus/kayu; bukan masalah ukuran atau tertukar kelas). Perlu 2–3 sesi pisau dengan latar dan pisau beragam.
+- **Run final** (semua sesi dilatih, tanpa test): `prepare --test-sess ""` → train 5540 gambar (gunting 3145, pisau 1766),
+  val 984. Hasil di `model/local/work/hasil_v7final/sec1/` (onnx `yolov5n_gunting_pisau_v7_sec1.onnx`). Sisa: cek
+  metrik val, pasang ke `sbc/models/` + `config.yaml` + catat di `MODELS.md`, uji live.
+- vast.ai: host jauh (mis. Los Angeles) bisa membuat upload dari Indonesia ±3 KB/s → unggah zip ke Google Drive lalu
+  `gdown` di server; bila SSH langsung putus, pakai **Proxy ssh** dari tombol `>_`.
+
 ### 4.0i Dashboard GUIDEO (15-12-2026, teruji di Chromium, **belum diuji di HP**)
 - Desain baru menggantikan dashboard lama di `/`. Dashboard lama tetap di `/lama/`; **hapus `sbc/web/lama/`** (dan ujinya di
   `tests/test_web.py`) setelah yang baru teruji di HP. Acuan desain (GSM): `docs/guideo-prototype.html`.
