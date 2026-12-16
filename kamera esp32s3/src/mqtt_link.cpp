@@ -10,6 +10,7 @@
 #include "camera_tuning.h"
 #include "config.h"
 #include "heart_rate.h"
+#include "power_save.h"
 #include "secrets.h"
 
 static const char *T_HR = "glasses/hr";
@@ -123,6 +124,7 @@ static void netTask(void *) {
   uint32_t backoff = 1000;
   uint32_t last_hr = 0, last_status = 0;
   bool was_connected = false;
+  uint32_t no_wifi_since = millis();  // hitung sejak boot juga
 
   for (;;) {
     uint32_t now = millis();
@@ -132,7 +134,13 @@ static void netTask(void *) {
       if (was_connected) {
         Serial.println("[wifi] terputus");
         was_connected = false;
+        no_wifi_since = now;
       }
+#if SLEEP_ENABLED
+      if (now - no_wifi_since > SLEEP_NO_WIFI_S * 1000UL) {
+        power_save::sleepNow("WiFi tidak tersambung");  // tidak kembali
+      }
+#endif
       if (!wifi_lost_since) wifi_lost_since = now;
       if (now - wifi_lost_since > 15000) {  // auto-reconnect bawaan tidak berhasil
         Serial.println("[wifi] menyambung ulang...");

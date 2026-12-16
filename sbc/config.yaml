@@ -19,15 +19,15 @@ mqtt:
 vision:
   enabled: true
   backend: onnx            # onnx | ncnn (K2)
-  model: models/yolov5n_weapon.onnx   # untuk ncnn: folder berisi *.param + *.bin
+  model: models/yolov5n_gunting_pisau_v7.onnx   # untuk ncnn: folder berisi *.param + *.bin
   ncnn_input: in0          # nama blob input NCNN (pnnx: in0, onnx2ncnn: images)
   ncnn_output: out0        # nama blob output NCNN (pnnx: out0, onnx2ncnn: output)
   arch: yolov5             # output [1, N, 5+C], NMS dilakukan sendiri
   imgsz: 320
   iou: 0.45
   conf: 0.45
-  names: [senjata_tajam]   # nama kelas sesuai indeks model; untuk uji model COCO set [] (80 kelas otomatis)
-  classes: [senjata_tajam] # kelas yang dianggap senjata (K13: satu kelas gabungan; COCO: [knife])
+  names: [gunting, pisau]  # nama kelas sesuai indeks model (urutan v6/v7); untuk uji model COCO set [] (80 kelas otomatis)
+  classes: [gunting, pisau] # kelas yang dianggap senjata (model v6/v7; COCO: [knife])
   temporal_n: 3            # terdeteksi di 3
   temporal_m: 5            # dari 5 frame terakhir
   max_fps: 5

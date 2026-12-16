@@ -2,7 +2,7 @@
 #include <Arduino.h>
 
 // Kamera + server HTTP MJPEG di port STREAM_PORT (plan.md 4.1).
-//   GET /stream  -> multipart/x-mixed-replace MJPEG (satu klien: koneksi terbaru menggantikan yang lama)
+//   GET /stream  -> multipart/x-mixed-replace MJPEG (task sendiri; satu klien: koneksi terbaru menggantikan yang lama)
 //   GET /capture -> satu JPEG (untuk uji)
 namespace camera_server {
 
@@ -16,5 +16,6 @@ bool streamEnabled();
 bool cameraOk();                 // false bila frame gagal diambil berulang kali
 float streamFps();
 const char *sensorName();        // OV2640 / OV3660 / OV5640 / unknown
+void standby();                  // hentikan stream + sensor ke software power-down (sebelum deep sleep)
 
 }  // namespace camera_server

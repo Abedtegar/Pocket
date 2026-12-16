@@ -19,6 +19,15 @@
 #define CAMERA_MAX_FRAMESIZE FRAMESIZE_SVGA
 #define CAMERA_XCLK_HZ 20000000
 
+// ------------------------------------------------------------- hemat daya
+// Tanpa WiFi kacamata tidak berguna (semua logika di Orange Pi), mis. saat dicas di rumah
+// dengan modem mati. Bila WiFi tidak tersambung selama SLEEP_NO_WIFI_S, kamera + sensor HR
+// dimatikan dan ESP deep sleep; tiap SLEEP_WAKE_S bangun sebentar memindai SSID. SSID
+// terlihat -> boot normal; tidak -> tidur lagi.
+#define SLEEP_ENABLED 1
+#define SLEEP_NO_WIFI_S 60      // lama tanpa WiFi sebelum tidur (setelah boot / koneksi putus)
+#define SLEEP_WAKE_S 60         // interval bangun untuk memindai WiFi
+
 // ------------------------------------------------------------------ MQTT
 #define MQTT_KEEPALIVE_S 10     // LWT terkirim ~1,5x keepalive setelah daya hilang
 #define HR_PUBLISH_MS 1000      // glasses/hr

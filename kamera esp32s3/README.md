@@ -16,6 +16,8 @@ Deteksi senjata, alarm, Telegram, dan zona ada di pocket device (`../sbc`).
 | `src/heart_rate.*` | MAX30102, median 7 detak, rentang 30–220 bpm, task ~100 Hz di core 0 |
 | `src/mqtt_link.*` | netTask core 0: WiFi + MQTT reconnect (backoff 1–30 s), publish, LWT, perintah |
 | `src/battery.*` | pembagi tegangan 2×100k di GPIO4 |
+| `src/power_save.*` | tanpa WiFi `SLEEP_NO_WIFI_S` → kamera + HR standby, deep sleep; bangun tiap `SLEEP_WAKE_S` pindai SSID |
+| `src/diag/camdiag.cpp` | firmware diagnostik kamera (env `camdiag`, `pinfind`), tidak ikut firmware utama |
 | `include/config.h` | pin, interval, ambang (masuk git) |
 | `include/secrets.h` | SSID/password AP, IP broker, IP statis (tidak masuk git; template `secrets.example.h`) |
 
@@ -29,6 +31,14 @@ Deteksi senjata, alarm, Telegram, dan zona ada di pocket device (`../sbc`).
 ## Build & upload
 1. Isi `include/secrets.h`: SSID/password Wi-Fi yang sama dengan Orange Pi (mis. Wi-Fi modem), `MQTT_HOST "guardian.local"`.
 2. `pio run -t upload`, lalu `pio device monitor` (115200). Setelah WiFi tersambung, alamat stream dicetak di serial.
+
+## Hemat daya tanpa WiFi
+Baterai di BAT+/BAT− XIAO, jadi saat dicas lewat USB ESP ikut menyala walau saklar mati. Tanpa WiFi
+kacamata tidak berguna, maka: WiFi tidak tersambung 60 s (sejak boot atau sejak putus) → sensor kamera
+software power-down, MAX30102 shutdown, WiFi mati, deep sleep. Tiap 60 s bangun, pindai SSID (~1–2 s):
+terlihat → boot normal; tidak → tidur lagi. Atur di `config.h` (`SLEEP_ENABLED`, `SLEEP_NO_WIFI_S`, `SLEEP_WAKE_S`).
+Selama deep sleep port USB serial hilang dari laptop; upload tetap bisa saat ESP bangun, atau tahan tombol BOOT
+sambil colok USB. Orange Pi akan melihat `glasses/online 0` (LWT) seperti kacamata mati.
 
 ## Kontrak MQTT (plan 4.2)
 | Topik | Arah | Isi |

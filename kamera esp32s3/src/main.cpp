@@ -9,6 +9,7 @@
  *   heart_rate.cpp    - MAX30102 -> bpm, task ~100 Hz                    (core 0)
  *   mqtt_link.cpp     - WiFi + MQTT: hr 1 s, status 10 s, LWT, cmd      (core 0)
  *   battery.cpp       - tegangan baterai dari pembagi tegangan
+ *   power_save.cpp    - tanpa WiFi 60 s -> deep sleep, bangun tiap 60 s pindai SSID
  *   config.h / secrets.h - konstanta / kredensial (secrets.h tidak ikut git)
  */
 
@@ -22,6 +23,7 @@
 #include "config.h"
 #include "heart_rate.h"
 #include "mqtt_link.h"
+#include "power_save.h"
 #include "secrets.h"
 
 static void kedip(int n) {
@@ -55,6 +57,7 @@ static void mulaiWifi() {
 void setup() {
   Serial.begin(115200);
   delay(300);  // beri waktu USB CDC siap
+  power_save::checkWake();  // bangun dari deep sleep tanpa WiFi -> langsung tidur lagi
   pinMode(LED_GPIO_NUM, OUTPUT);
   digitalWrite(LED_GPIO_NUM, HIGH);
   Serial.println("\n=== Guardian glasses " FW_VERSION " ===");

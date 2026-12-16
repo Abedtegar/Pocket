@@ -22,6 +22,87 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 - Heart rate: tanpa jari `ir` ≈ 1 000, menempel `ir` ≈ 101 000–103 000 (di bawah jenuh 250 000), bpm 77–96 stabil
   setelah ±10 s. Saat jari baru ditempel `ir` sempat 50 014 (tepat di ambang 50 000) → `finger` bisa berkedip sesaat.
 
+### Hasil model v3 (02-12-2026)
+Kelas `[pisau, gunting]` (menyimpang dari K13 `senjata_tajam`; belum diterapkan ke `config.yaml`).
+Script `model/local/train_v3.py` + `model/remote_train_v3.sh` (vast.ai). Data: gunting primer Roboflow v3 (train S003+S005)
++ pisau sekunder `knife-detection-3wp7q`. 150 epoch, YOLOv5n 320. Hasil di `model/local/work/hasil_v3/`.
+- Val sesi yang dilatih (S003/S005, 15% frame terakhir): gunting mAP50 **0.62**.
+- Test sesi tak terlihat (S001, S002, S004): gunting mAP50 **0.275**, pisau **0**. S004 per frame (conf 0.25):
+  recall 0.31 @IoU0.5 tapi **0.55 @IoU0.3, presisi 0.86–0.92**. Kotak label lebih lebar dari prediksi (ikut tangan).
+- Masalah: (1) generalisasi antar-sesi lemah (baru 2 sesi latih); (2) pisau sekunder (dapur, foto produk) tidak
+  berpindah ke kamera kacamata, "pisau" S002 sebenarnya bilah panjang; (3) false positive `gunting` pada tangan
+  yang memegang benda; (4) kotak label tidak konsisten (sebagian ikut tangan).
+- **v4 disiapkan (04-12-2026, keputusan user: fokus gunting saja)**: `model/local/train_v4.py` +
+  `model/remote_train_v4.sh`, kelas `[gunting]`. Primer = primary_v3 (split sama, kotak pisau dibuang), sekunder
+  gunting d0/d4/d5/d6 (+dedup d6/d7), hard negative pisau/palu/pulpen/sendok/garpu/cutter/kunci pas (rasio 0.7).
+  Train 1983 sekunder (1167 gunting + 816 negatif) + 1114 primer x2. Smoke test 1 epoch lulus; belum dilatih penuh.
+- **v5 disiapkan (07-12-2026, menggantikan v4; keputusan user: gunting + pisau)**: dataset primer baru Roboflow
+  "senjata tajam" v1 (`model/senjata tajam.v1-gunting-pisau.yolov5pytorch.zip`, 5649 gambar, sesi S003, S004, S006,
+  S007, S008; semua frame tercocokkan ke sesi). `model/local/train_v5.py` + `model/remote_train_v5.sh`, kelas
+  `[gunting, pisau]`. Test = sesi S004+S008 (gunting 858, pisau 42); pisau primer hampir semuanya di S007 (train).
+  Train 3933 primer x1 + 4089 sekunder (gunting 1350, pisau 1861 kotak, 1166 negatif; gambar `cutter` dibuang).
+  Smoke test 1 epoch lulus; belum dilatih penuh. Sesi S001/S002 tidak ada di dataset ini.
+- **Hasil v5 (08-12-2026, vast.ai RTX 4060, 150 epoch, 1,2 jam)**: `model/local/work/hasil_v5/`,
+  `yolov5n_gunting_pisau.onnx`. Val gabungan mAP50 0.737 (didominasi sekunder). Test mAP50: **gunting S004 0.695**
+  (v3: 0.30), **gunting S008 0.289**, pisau ~0 (hanya 42 kotak). Val S007 (sesi latih) pisau hanya 0.34.
+  Simulasi runtime (conf 0.45, 3/5 frame): frame bersenjata ter-alarm S004 63%, S008 10%; alarm palsu rendah.
+  Masalah: (1) S008 redup + blur gerak + gunting tertutup tangan; (2) pisau tertukar dengan **HP di tangan** dan
+  **lengan terjulur**; (3) objek S007 sangat kecil (median luas kotak 0.2–0.3% frame ≈ 15 px di 320) dan sulit di
+  imgsz 320 (K1/K4). Langkah: data negatif HP/lengan, rekaman pisau jarak dekat, latih ulang semua sesi.
+- **Auto-label (12-12-2026)**: `model/autolabel.py` membuat pre-label YOLOv5 dari model v5 (gabungan input 320+480,
+  conf 0.30) untuk dikoreksi di Roboflow. Sesi baru **S009** (pisau + gunting, 1173 frame) sudah diproses ke
+  `dataset_raw/autolabel/S009` (upload) dan `S009_cek` (laporan/preview): 752 kotak gunting, 148 pisau; 289 frame
+  hanya punya deteksi lemah. Gunting dekat bagus; pisau sering terlewat atau tertukar jadi gunting. Model COCO
+  (yolov5m) dicoba sebagai bantuan dan tidak mendeteksi apa pun, jadi dibuang.
+- **v6 disiapkan (12-12-2026, keputusan user: pisau v5 tidak dipakai)**: `model/local/train_v6.py` (memakai fungsi
+  `train_v5.py`) + `model/remote_train_v6.sh`. Primer = v5 hanya gunting (1909 gambar berpisau dibuang utuh) +
+  `sajam.v1-v6.yolov5pytorch.zip` (S009 hasil koreksi: 935 gunting, 364 pisau). Test = S004 + S008 utuh + blok
+  S009 70–80% (gunting 878, pisau 78 kotak); val = 15% akhir tiap sesi; jeda 5 frame di sekitar blok. Train 3197
+  primer (gambar berpisau x3) + 4089 sekunder. Smoke test 1 epoch lulus.
+- **Hasil v6 (12-12-2026, 150 epoch, 1,7 jam)**: `model/local/work/hasil_v6/`. Test (S004+S008+blok S009) mAP50:
+  gunting 0.469, pisau 0.367 (78 kotak; v5 ~0). Val gabungan 0.772. ONNX `[1,6300,7]` disalin ke `sbc/models/`
+  (perlu di-scp ke Orange Pi karena `*.onnx` tidak masuk git). Analisis per sesi belum dibuat.
+- **Uji v6 di Orange Pi (12-12-2026)**: gunting cukup bagus, pisau sulit terdeteksi. CPU 76 °C, vision diperlambat
+  (1,45 fps). Penyebab utama: pisau primer hanya 245 kotak dari 1 sesi. User merekam **S010** (pisau, 3329 frame).
+- **Dataset `model/sajam.v3-manual-aurel.yolov5pytorch.zip` (16-12-2026)**: label manual S009 (1061 gambar: 876
+  gunting, 345 pisau) + S010 (1898: 500 gunting, 1784 pisau). Format bersih (tanpa duplikat/kotak aneh). Dicek
+  dengan model v6: ±140 frame kandidat label salah, terutama **pisau kedua yang tergeletak (lantai/kursi) tidak
+  dilabel di S009** (blok frame 180–226, 433–443, 783–792, 900–929, 1199–1248, 1817–1848). Daftar:
+  `dataset_raw/cek_label_sajam_v3.txt`. **Keputusan user: frame kandidat dibuang** (bukan diperbaiki) ->
+  `model/sajam.v3-manual-aurel-bersih.yolov5pytorch.zip`: 2819 gambar (S009 938: 779 gunting, 302 pisau;
+  S010 1881: 495 gunting, 1770 pisau). Langkah berikutnya: training v7 dari zip bersih ini.
+- **v7 disiapkan (16-12-2026)**: `model/local/train_v7.py` (+ train_v6/v5) dan `model/remote_train_v7.sh`. Sumber:
+  v5 (gunting saja, gambar berpisau dibuang) + sajam v3 bersih (S009, S010) + sekunder. Test = S004 + S008 + **S009
+  utuh** (gunting 1637, pisau 302; sesi pisau yang tidak dilatih). Train primer 3926 gambar (gunting 1783, pisau
+  1496; gambar berpisau x2). Val **hanya primer** (best.pt dipilih dari tampilan kamera). Mulai dari yolov5n.pt.
+  Uji pengaruh data sekunder (pertanyaan user): script menjalankan run A `SEC_FRAC=1` dan B `SEC_FRAC=0` berurutan.
+  Smoke test 1 epoch lulus. Setelah pemenang dipilih: run final `--test-sess ""`.
+- **Temuan (16-12-2026): oversampling v3–v7 tidak pernah berjalan.** YOLOv5 membuang path ganda di daftar train
+  (cache label berupa dict per path), jadi "x2/x3" hanya memakai tiap gambar sekali. Run A/B v7 yang sedang jalan
+  juga begitu (tetap adil sebagai perbandingan). Diperbaiki di `train_v7.py`: pengulangan berupa salinan/hardlink
+  bernama beda di `work/oversample_v7/` (terverifikasi: YOLOv5 memuat 9509 gambar, 1494 salinan berpisau).
+  Server: versi dikunci `yolov5@33ae15e` + `ultralytics==8.4.220` (ultralytics baru mengubah `intersect_dicts`).
+- **Hasil v7 A/B (16-12-2026)** (`model/local/work/hasil_v7/`). **A (dengan sekunder) menang** — data sekunder
+  membantu, tidak merusak. Test S004+S008+S009 mAP50: A gunting 0.697 / pisau 0.242; B 0.603 / 0.235. Val primer:
+  A 0.524, B 0.485. Simulasi runtime (conf 0.45, 3-dari-5, porsi frame ber-objek yang memicu alert):
+  A S004 gunting 0.65, S008 0.27, S009 0.67, S009 pisau 0.13; B 0.77 / 0.16 / 0.54 / 0.06; alarm palsu ≤ 0.06
+  (kecuali S004 yang hanya 12 frame kosong). Dibanding v6 di sesi yang sama-sama tidak dilatih: S004 0.56, S008 0.16.
+  **Pisau tidak menggeneralisasi ke sesi baru**: recall pisau S009 0.14 (0.30 bahkan di conf 0.05), bukan karena
+  ukuran (median 102 px vs 82 px di S010) atau tertukar dengan gunting, melainkan latar: S009 di kain hijau + pisau
+  dapur besar, S010 di kardus/kayu. Pisau primer baru dari 1 sesi → perlu lebih banyak sesi pisau dengan latar beragam.
+  S008 (redup/blur) tetap lemah di semua model.
+- **Run final v7 disiapkan**: `train_v7.py --stage prepare --test-sess ""` → `v7_upload.zip` (train 5540 gambar,
+  gunting 3145, pisau 1766; val 984; tanpa test). Server: `bash remote_train_v7final.sh 2>&1 | tee
+  train_v7final.log` (pembungkus `remote_train_v7.sh` dengan SEC_FRACS=1 RES=hasil_v7final; menolak zip yang masih
+  berisi test). Untuk mengulang A/B: prepare default.
+- **Hasil run final v7 (17-12-2026)** (`model/local/work/hasil_v7final/`, log `train_v7final.log`): 150 epoch,
+  best ep 147 (hampir plateau). Val primer (984 gambar, 15% akhir tiap sesi): mAP50 all 0.647, gunting 0.632, pisau
+  0.663 (A: 0.524). Simulasi runtime di val vs A: pisau S010 alert 0.60 (A 0.27), gunting S004 0.89 (0.30), S008 0.65
+  (0.00), S009 0.88 (0.86). Kelemahan: **alarm palsu gunting di S007** (46% frame tanpa gunting; benda gelap di tangan
+  dekat wajah, kemungkinan ponsel/gelas, frame 2669–2680, conf 0.46–0.81); pisau kecil di lantai/kursi hitam S009
+  masih terlewat. Dipasang: `sbc/models/yolov5n_gunting_pisau_v7.onnx`, `config.yaml` → v7.
+  Server vast LA (DMIT) tak terjangkau langsung dari ISP user: upload via `gdown`, unduh via SSH proxy `ssh2.vast.ai`.
+
 ### Milestone (plan.md bagian 11)
 | # | Status |
 |---|---|
@@ -34,7 +115,7 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 | M6 Event engine + Telegram + speaker + LED | Kode jadi; perlu `.env` Telegram dan uji tiap event |
 | M7 Web + PWA | Kode jadi; uji via Tailscale HTTPS |
 | M7b Rekam dataset | Kode jadi (tervalidasi di smoke test laptop) |
-| M8 Model terlatih | Belum |
+| M8 Model terlatih | **Sebagian**: v7 `yolov5n_gunting_pisau_v7.onnx` (17-12-2026) dipasang di `config.yaml` untuk uji di Orange Pi (lihat "Hasil model v3" dst.) |
 | M9 Integrasi + systemd + uji lapangan | Belum |
 
 ---
@@ -52,8 +133,8 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 ### Keputusan terbuka yang sudah dijawab user
 - K1: YOLOv5n 320.
 - K2: ONNX Runtime default, NCNN opsional (`vision.backend`). Putuskan final setelah benchmark M5.
-- K13 (27-11-2026): **satu kelas `senjata_tajam`** untuk training; labeling primer tetap rinci. `config.yaml`
-  `vision.names/classes` sudah diset `[senjata_tajam]`.
+- K13 (27-11-2026): satu kelas `senjata_tajam`. **Diganti 12-12-2026** (user melatih v5/v6 dua kelas dan meminta
+  model dipasang): kelas `[gunting, pisau]`; `config.yaml` `vision.model/names/classes` sudah diset untuk model v6.
 - K14 (sebagian, 27-11-2026): **tahap 1 data publik** (Roboflow + negatif COCO) di **Google Colab**, data primer
   kacamata menyusul untuk fine-tune tahap 2. Target jumlah/jadwal 9A.5 dan 9A.11 belum ditetapkan.
 - K10: baterai pocket device **Li-ion 1S** (`power.cells: 1`), kurva 4.20=100, 3.85=60, 3.70=30, 3.50=10, 3.30=0.
@@ -143,6 +224,23 @@ Setelah stabil: `sudo systemctl enable --now guardian`.
   tidak pernah masuk git, tapi key harus di-**rotate** di dashboard OpenRouter.
 - ESP hanya melayani **satu klien stream**: koneksi baru menggantikan yang lama. Jangan buka stream ESP di browser
   saat `guardian` berjalan; tonton lewat web SBC (`/api/stream`).
+  (11-12-2026) Sebelumnya loop stream berjalan di task httpd, jadi selama ada klien, ESP tidak menjawab request
+  lain (browser timeout, Orange Pi tidak bisa menyambung → `no_frame`). Sekarang stream dijalankan di task sendiri
+  (`httpd_req_async_handler_begin`), jadi "koneksi baru menggantikan yang lama" benar-benar jalan.
+- (11-12-2026) **Kamera rusak setelah short + ganti konektor FPC**: OV3660 terdeteksi via I2C, tapi 0 frame.
+  Firmware diagnostik `pio run -e camdiag -t upload` (src/diag/camdiag.cpp) menunjukkan semua sinyal DVP aktif
+  kecuali **D6/Y8 (GPIO11) diam LOW** → tak ada penanda JPEG 0xFF → `fb_get` selalu gagal. Perbaiki solder pin Y8
+  di konektor FPC (umumnya pin 14, bersebelahan DGND pin 15), lalu ulang camdiag sebelum upload firmware utama.
+  Dilokalisasi: tanpa kamera GPIO11 tetap LOW walau pull-up; tanpa expansion board GPIO11 normal → **short
+  GPIO11 ke GND ada di expansion board** (modul XIAO/ESP32-S3 sehat). Jembatan solder pin 14–15 FPC dibersihkan
+  → **kamera normal lagi**: camdiag 10/10 frame; firmware utama VGA 640x480, `/capture` ~20 ms, stream 26,8 fps.
+  `platformio.ini` kini punya `default_envs` supaya tombol Upload tidak ikut meng-upload camdiag/pinfind.
+- (11-12-2026) **Keputusan user: hemat daya tanpa WiFi** (tanpa pembagi tegangan VBUS tambahan): WiFi tidak
+  tersambung 60 s → kamera/HR standby + deep sleep, bangun tiap 1 menit memindai SSID (`src/power_save.cpp`,
+  `SLEEP_*` di config.h). Berlaku juga saat tidak dicas. ESP tidak bisa membedakan sedang dicas atau tidak.
+  Bug versi pertama: `gpio_deep_sleep_hold_en()` mengunci SEMUA pad (XCLK/SCCB kamera) dan bertahan melewati
+  reset/upload → kamera tak terbaca setelah bangun. Diperbaiki: hanya LED yang di-hold, `releaseHolds()` di awal
+  boot (juga di camdiag), dan bit power-down sensor dibersihkan setelah `esp_camera_init`.
 - Ganti `framesize` memutus stream ESP sebentar; `stream_reader` menyambung ulang otomatis.
 - PubSubClient (ESP) hanya publish QoS0; `online`/`camera/state` tetap retained, LWT QoS1, keepalive 10 s.
 - Kontrak MQTT ESP ↔ SBC: boolean dikirim `0/1`, `framesize` berupa nama (`"QVGA"`). Didokumentasikan di

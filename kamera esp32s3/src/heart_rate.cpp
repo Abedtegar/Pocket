@@ -101,8 +101,11 @@ static void prosesSampel(long ir) {
   if (g_n >= 3) g_bpm = median();  // median 3 titik sudah tahan satu pencilan
 }
 
+static std::atomic<bool> g_stop{false};
+static std::atomic<bool> g_stopped{false};
+
 static void hrTask(void *) {
-  for (;;) {
+  while (!g_stop) {
     // check() menarik SEMUA sampel baru dari FIFO sensor; dikuras satu per satu
     // agar tidak ada puncak denyut yang terlewat.
     g_sensor.check();
@@ -112,6 +115,16 @@ static void hrTask(void *) {
     }
     vTaskDelay(pdMS_TO_TICKS(10));  // ~100 Hz
   }
+  g_stopped = true;  // berhenti di luar transaksi I2C, jadi bus aman dipakai shutdown()
+  vTaskDelete(nullptr);
+}
+
+void heart_rate::shutdown() {
+  if (!g_available) return;
+  g_stop = true;
+  for (int i = 0; i < 20 && !g_stopped; i++) vTaskDelay(pdMS_TO_TICKS(10));
+  g_sensor.shutDown();  // mode hemat daya MAX30102 (LED mati); begin() berikutnya me-reset
+  g_available = false;
 }
 
 bool heart_rate::begin() {

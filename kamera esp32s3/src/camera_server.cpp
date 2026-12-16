@@ -39,6 +39,23 @@ void camera_server::setStreamEnabled(bool on) {
   Serial.printf("[cam] stream %s\n", on ? "diaktifkan" : "dinonaktifkan");
 }
 
+void camera_server::standby() {
+  // Di XIAO Sense pin PWDN kamera tidak tersambung ke ESP, jadi sensor tetap teraliri
+  // listrik saat deep sleep. Software power-down lewat SCCB menekan arusnya; register
+  // bertahan, dan esp_camera_init() berikutnya me-reset sensor sehingga aktif lagi.
+  setStreamEnabled(false);
+  if (!g_cam_lock || !esp_camera_sensor_get()) return;  // kamera belum diinit
+  lock();
+  sensor_t *s = esp_camera_sensor_get();
+  if (s && s->set_reg) {
+    if (s->id.PID == OV3660_PID || s->id.PID == OV5640_PID)
+      s->set_reg(s, 0x3008, 0xFF, 0x42);  // SYSTEM_CTROL0: software power down
+    else if (s->id.PID == OV2640_PID)
+      s->set_reg(s, 0x109, 0x10, 0x10);   // bank sensor, COM2 bit4: standby
+  }
+  unlock();
+}
+
 // ------------------------------------------------------------------ kamera
 bool camera_server::initCamera() {
   if (!g_cam_lock) g_cam_lock = xSemaphoreCreateMutex();
@@ -92,6 +109,9 @@ bool camera_server::initCamera() {
     case OV5640_PID: g_sensor_name = "OV5640"; break;
     default: g_sensor_name = "unknown"; break;
   }
+  // Pastikan sensor tidak tertinggal dalam software power-down dari standby() sebelum deep sleep.
+  if (s->id.PID == OV3660_PID || s->id.PID == OV5640_PID) s->set_reg(s, 0x3008, 0x40, 0x00);
+  else if (s->id.PID == OV2640_PID) s->set_reg(s, 0x109, 0x10, 0x00);
   s->set_framesize(s, FRAMESIZE_QVGA);  // default; preset NVS diterapkan camera_tuning
   g_cam_ok = true;
   Serial.printf("[cam] sensor %s OK\n", g_sensor_name);
@@ -117,17 +137,22 @@ static esp_err_t captureHandler(httpd_req_t *req) {
   return res;
 }
 
-static esp_err_t streamHandler(httpd_req_t *req) {
-  if (!g_enabled) {
-    httpd_resp_set_status(req, "503 Service Unavailable");
-    httpd_resp_sendstr(req, "stream dinonaktifkan (glasses/cmd)");
-    return ESP_OK;
-  }
-  esp_err_t res = httpd_resp_set_type(req, STREAM_CONTENT_TYPE);
-  if (res != ESP_OK) return res;
-  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+// Loop stream berjalan di task sendiri (async request), BUKAN di task httpd.
+// Kalau loop ini dijalankan langsung di handler, task httpd (hanya satu) tersandera
+// selama klien menonton: request lain (/, /capture, /stream baru) mengantre sampai
+// timeout, dan mekanisme generasi tidak pernah sempat menyingkirkan klien lama.
+struct StreamJob {
+  httpd_req_t *req;
+  uint32_t gen;
+};
 
-  const uint32_t gen = ++g_generation;  // klien lama (jika ada) akan berhenti
+static void streamTask(void *arg) {
+  StreamJob *job = (StreamJob *)arg;
+  httpd_req_t *req = job->req;
+  const uint32_t gen = job->gen;
+  delete job;
+
+  esp_err_t res = ESP_OK;
   char part[64];
   uint32_t frames = 0, gagal = 0;
   uint32_t t_fps = millis();
@@ -167,7 +192,35 @@ static esp_err_t streamHandler(httpd_req_t *req) {
   if (res == ESP_OK) httpd_resp_send_chunk(req, NULL, 0);
   if (gen == g_generation) g_fps = 0;
   Serial.println("[cam] stream berakhir");
-  return res;
+  // tutup soket supaya klien lama tahu stream selesai (lalu sambung ulang bila perlu)
+  httpd_sess_trigger_close(g_httpd, httpd_req_to_sockfd(req));
+  httpd_req_async_handler_complete(req);
+  vTaskDelete(nullptr);
+}
+
+static esp_err_t streamHandler(httpd_req_t *req) {
+  if (!g_enabled) {
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    httpd_resp_sendstr(req, "stream dinonaktifkan (glasses/cmd)");
+    return ESP_OK;
+  }
+  esp_err_t res = httpd_resp_set_type(req, STREAM_CONTENT_TYPE);
+  if (res != ESP_OK) return res;
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+
+  httpd_req_t *areq = nullptr;
+  if (httpd_req_async_handler_begin(req, &areq) != ESP_OK) {
+    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "async gagal");
+    return ESP_FAIL;
+  }
+  StreamJob *job = new StreamJob{areq, ++g_generation};  // klien lama (jika ada) akan berhenti
+  if (xTaskCreatePinnedToCore(streamTask, "mjpeg", 6144, job, 5, nullptr, 1) != pdPASS) {
+    delete job;
+    httpd_req_async_handler_complete(areq);
+    Serial.println("[cam] task stream gagal dibuat");
+    return ESP_FAIL;
+  }
+  return ESP_OK;
 }
 
 static esp_err_t rootHandler(httpd_req_t *req) {

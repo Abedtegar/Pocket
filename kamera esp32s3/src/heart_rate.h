@@ -10,5 +10,6 @@ bool available();  // sensor terdeteksi dan task berjalan
 int bpm();         // median HR_JENDELA detak terakhir; 0 bila belum terkunci / lepas
 bool finger();     // sensor menempel di kulit
 long ir();         // nilai IR mentah terakhir (untuk kalibrasi)
+void shutdown();   // hentikan task + MAX30102 ke mode shutdown (sebelum deep sleep)
 
 }  // namespace heart_rate
