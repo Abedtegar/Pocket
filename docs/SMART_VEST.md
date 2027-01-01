@@ -1,6 +1,6 @@
 # Smart vest: rencana software dan kontrak data
 
-Dibuat 01-01-2027, branch `smart-vest`. **Status: kontrak di bagian 3–6 menunggu persetujuan user.**
+Dibuat 01-01-2027, branch `smart-vest`. **Status: disetujui user 01-01-2027. Kode jadi, belum diuji di hardware.**
 Bila bertentangan dengan `plan.md`, `WIRING.md`, atau `PROGRESS.md` bagian 2, dokumen ini yang berlaku untuk smart vest.
 Desain fisik: artifact "Smart vest dan band", versi 2.
 
@@ -25,8 +25,8 @@ Tenda U11 ───USB───┘            │ UART GPS · I2C INA219 · GPIO
    └─ AP 5 GHz ⇠ HP, laptop     └─ Bluetooth internal ⇠ BLE ⇠ band (pergelangan)
 ```
 
-Kamera dan band tidak lagi memakai Wi-Fi atau MQTT. Mosquitto dilepas setelah keduanya berjalan, sehingga
-broker tanpa password juga ikut hilang. Wi-Fi internal Orange Pi dimatikan supaya antenanya dipakai BLE saja.
+Kamera dan band tidak lagi memakai Wi-Fi atau MQTT. Mosquitto sudah dilepas, jadi broker tanpa password
+juga ikut hilang. Wi-Fi internal Orange Pi dimatikan supaya antenanya dipakai BLE saja.
 
 ## 3. Kontrak kamera: USB serial (CDC)
 
@@ -73,20 +73,24 @@ Nama iklan `GUIDEO-Band`. Orange Pi sebagai central (`bleak` di atas BlueZ).
 | Heart Rate `180D` / `2A37`, notify 1 s | format standar: bpm + bit "sensor menempel". Tidak menempel → bpm 0 |
 | Battery `180F` / `2A19`, notify | persen. **Opsional**: daftar komponen band belum memuat pembagi tegangan baterai |
 | Device Information `180A` / `2A26` | versi firmware |
-| Diagnostik (UUID sendiri), notify 1 s | `ir` (u32) untuk kalibrasi |
+| Diagnostik `6e1d0002-5d1c-4f0a-9a53-47554944454f`, notify 1 s | `ir` (u32) untuk kalibrasi + RSSI (i8, 0 = tidak diketahui) |
 
+- Pairing sekali lewat `sbc/tools/pair_band.py`. Band yang sudah punya pasangan menolak perangkat lain; hapus pasangan
+  dengan menahan tombol BOOT 5 detik. Pairing tanpa PIN, jadi lakukan di tempat aman, bukan di pameran.
 - Alamat band disimpan di `band.address`. Hanya alamat itu yang disambung, supaya band lain di pameran tidak terbaca.
 - Pairing dengan enkripsi, karena datanya detak jantung anak.
 - Putus → sambung ulang otomatis. Data > `heart_rate.stale_s` tidak dipakai.
-- Hitungan "harus bertahan N detik" (`hr_high`/`hr_low`) **direset** bila ada jeda data. Sekarang belum: satu sampel
-  tinggi setelah band lama terputus bisa langsung memicu alarm.
+- Hitungan "harus bertahan N detik" (`hr_high`/`hr_low`) **direset** bila jeda data > `heart_rate.max_gap_s` (5 s).
 - MAX30102 di pergelangan lebih lemah dan mudah terganggu gerakan dibanding ujung jari. Ambang IR dan arus LED
   perlu dikalibrasi ulang di hardware.
 
 ## 5. Suara dan pin
 
-`speaker.device` diarahkan ke kartu ALSA MAX98357A (nama pasti setelah overlay aktif). Kode pemutar, prioritas, suara
-kustom, dan bicara langsung tetap. Blok `speaker.bluetooth`, keepalive, dan jeda awal 1200 ms tidak dipakai lagi.
+`speaker.device: guardian` = device ALSA dari `deploy/setup_audio.sh NAMA_KARTU`: mencampur alarm dengan bicara langsung
+(tanpa itu, yang kedua gagal "device busy") dan memberi kontrol volume yang tidak dimiliki MAX98357A. Kode pemutar, prioritas, suara kustom, dan bicara langsung tetap.
+
+**Overlay I2S belum dibuat**, karena isinya tergantung kernel yang terpasang dan menebaknya berisiko. Jalankan
+`bash deploy/check_i2s.sh` di Orange Pi (hanya membaca), lalu kirim hasilnya.
 
 | MAX98357A | Pin header (rencana, **VERIFIKASI**) |
 |---|---|
@@ -102,6 +106,9 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 
 ## 6. Jaringan
 
+- Skrip: `deploy/setup_ap.sh`; setelah terbukti jalan, `setup_ap.sh --matikan-wifi-internal`; `--hapus` membatalkan.
+- **Modem harus muncul sebagai jaringan USB** di Orange Pi. Dulu Orange Pi memakai Wi-Fi modem (`SAFE`); skrip menolak
+  mematikan Wi-Fi internal selama internet masih lewat situ.
 - AP dibuat lewat NetworkManager (`ipv4.method shared`), yang sekaligus memberi IP dan meneruskan internet modem (NAT).
   Butuh paket `dnsmasq`.
 - SSID `GUIDEO`, 5 GHz, WPA2. Password tidak disimpan di git. IP Orange Pi `192.168.60.1/24`, supaya tidak bentrok
@@ -117,7 +124,8 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 
 - Status `glasses` dipecah menjadi `camera` dan `band`.
 - Event baru `camera_offline` dan `band_offline`. Label `glasses_offline` tetap ada supaya riwayat lama terbaca,
-  dan aturan otomasi lama yang memakainya diarahkan ke `camera_offline`.
+  dan aturan otomasi lama yang memakainya otomatis menjadi dua aturan, `camera_offline` dan `band_offline`, karena dulu
+  kacamata membawa kamera dan sensor detak sekaligus.
 - Sensor otomasi baterai/sinyal kacamata diganti baterai dan sinyal band. Blok LED dihapus.
 - Teks "kacamata" di dashboard, Telegram, dan notifikasi diganti kamera, band, atau vest.
 
@@ -125,15 +133,23 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 
 | # | Pekerjaan | Status |
 |---|---|---|
-| 1 | Rencana + kontrak (dokumen ini) | Menunggu persetujuan |
-| 2 | Data detak dan deteksi basi tidak dipakai lagi | **Selesai** 01-01-2027, unit test |
-| 3 | Penerima kamera USB di `sbc/` + simulator kamera | – |
-| 4 | Penerima band BLE di `sbc/` + simulator band | – |
-| 5 | Firmware kamera (USB, tanpa Wi-Fi/MQTT/MAX30102) | – |
-| 6 | Firmware band ESP32-C3 (folder baru) | – |
-| 7 | Event, otomasi, dashboard; hapus LED, HW-BT, MQTT | – |
-| 8 | Skrip AP + penerusan internet, overlay I2S, udev | – |
+| 1 | Rencana + kontrak (dokumen ini) | **Selesai**, disetujui 01-01-2027 |
+| 2 | Data detak dan deteksi basi tidak dipakai lagi; foto panic > 10 s tidak dilampirkan | **Selesai**, unit test |
+| 3 | Penerima kamera USB (`guardian/ingest/`) + simulator | **Selesai**, diuji dengan simulator |
+| 4 | Penerima band BLE (`guardian/sensors/band.py`) + simulator | **Selesai**, diuji dengan simulator. BLE asli belum |
+| 5 | Firmware kamera (`kamera esp32s3/`, fw 3.0.0) | Build berhasil, belum di-upload; protokol diuji silang dengan Python |
+| 6 | Firmware band (`band esp32c3/`, fw 1.0.0) | Build berhasil, belum di-upload |
+| 7 | Event, otomasi, dashboard; LED, HW-BT, MQTT dihapus | **Selesai**, unit test + Chromium |
+| 8 | Skrip AP, audio, udev | Ditulis, belum pernah dijalankan di Orange Pi. Overlay I2S belum (bagian 5) |
 | 9 | Uji hardware | Menunggu hardware |
 
-Hal yang masih perlu diputuskan: foto pada event panic saat kamera offline masih memakai frame terakhir, yang bisa
-sudah lama. Usulan: foto > 10 detik tidak dilampirkan.
+## 9. Urutan uji hardware
+
+1. `bash deploy/setup_arch.sh` (juga mematikan Mosquitto lama), reboot.
+2. `bash deploy/check_i2s.sh`. Ini risiko terbesar, jadi dahulukan. Setelah kartu suara muncul: `setup_audio.sh`, `tools/check_speaker.py`.
+3. Upload firmware kamera, colok ke hub, cek `/dev/guardian-cam`, fps dan `dropped` di layar Detail Perangkat.
+4. Upload firmware band, `tools/pair_band.py`, isi `band.address`, kalibrasi IR di pergelangan.
+5. `setup_ap.sh`, uji internet dari HP di hotspot, baru `--matikan-wifi-internal`.
+6. Cabut-colok kamera, matikan band, tekan panic, lalu uji 1 jam.
+
+Kembali ke sistem lama: pakai branch `final` dan jalankan ulang `deploy/setup_arch.sh` miliknya (memasang Mosquitto lagi).

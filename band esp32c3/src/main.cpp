@@ -17,7 +17,10 @@ static const char *DIAG_SERVICE = "6e1d0001-5d1c-4f0a-9a53-47554944454f";
 static const char *DIAG_CHAR = "6e1d0002-5d1c-4f0a-9a53-47554944454f";
 
 static NimBLEServer *g_server;
-static NimBLECharacteristic *g_hr, *g_diag, *g_batt;
+static NimBLECharacteristic *g_hr, *g_diag;
+#if BATTERY_ENABLED
+static NimBLECharacteristic *g_batt;
+#endif
 static const uint16_t NO_CONN = 0xFFFF;
 static std::atomic<uint16_t> g_conn{NO_CONN};
 static std::atomic<bool> g_secure{false};

@@ -5,8 +5,9 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 
 > **Branch `smart-vest` (mulai 01-01-2027):** kacamata + pocket device diganti smart vest + band. Rencana, kontrak data,
 > dan status tiap langkah: **[SMART_VEST.md](SMART_VEST.md)**. Isi di bawah adalah keadaan sistem lama (branch `final`).
-> Sudah berubah di branch ini: detak > `heart_rate.stale_s` (30 s) tidak lagi ikut ke event/Telegram/otomasi, dan deteksi
-> terakhir dihapus 3 s setelah stream putus atau saat dijeda. 122 unit test lulus; belum diuji di Orange Pi.
+> 01-01-2027: software vest selesai ditulis (kamera USB, band BLE, dashboard, otomasi, skrip hotspot/audio, dua firmware).
+> 131 unit test lulus dan alur penuh jalan dengan `tools/fake_vest.py`; **belum diuji di hardware**. Langkah
+> berikutnya: SMART_VEST.md bagian 9, mulai dari `deploy/check_i2s.sh`.
 
 ---
 
