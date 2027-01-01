@@ -23,11 +23,10 @@ SEVERITY = {
     "custom": 1,  # dicatat oleh aturan otomasi (blok "catat event"); tingkat bisa diatur per blok
 }
 SOUNDS = {
-    "panic": "panic.wav", "weapon": "weapon.wav", "hr_high": "hr.wav", "hr_low": "hr.wav",
+    "weapon": "weapon.wav", "hr_high": "hr.wav", "hr_low": "hr.wav",
     "zone_enter": "zone.wav", "camera_offline": "offline.wav", "band_offline": "offline.wav",
     "battery_low": "battery.wav", "battery_critical": "battery.wav",
-    "help_call": "panic.wav", "distress": "panic.wav",
-}
+}  # panic, help_call, distress: vest diam; sirenenya di HP orang tua. Bunyi di vest diatur lewat Otomasi
 NO_TELEGRAM = {"gps_lost", "scream", "listen"}  # di web saja
 SNAPSHOT_TYPES = {"panic", "weapon", "scream", "help_call", "distress"}  # foto diambil dari kamera
 ALARM_TYPES = {"panic", "weapon", "hr_high", "hr_low", "help_call", "distress"}  # alarm aktif sampai ditandai ditangani
@@ -45,6 +44,7 @@ class EventEngine:
         self.speaker = speaker
         self.frame_source = frame_source
         self.automation = None  # AutomationRunner: bila aktif, menggantikan _default_actions
+        self.emergency = None   # Emergency: tombol panic menyalakan panggilan suara
         self._last: dict[str, float] = {}
         self._tasks: set[asyncio.Task] = set()
         self._to_telegram: deque[str] = deque(maxlen=50)  # id event yang dikirim ke Telegram (rekaman ikut menyusul)
@@ -54,7 +54,8 @@ class EventEngine:
         """Dipanggil langsung dari thread tombol panic."""
         loop = self.bus.loop
         if loop and not loop.is_closed():
-            loop.call_soon_threadsafe(self._spawn, self.emit("panic", {"source": "button"}))
+            data = {"source": "button"}
+            loop.call_soon_threadsafe(self._spawn, self.emergency.press(self, data) if self.emergency else self.emit("panic", data))
 
     def on_detection_threadsafe(self, det: dict, jpeg: bytes) -> None:
         """Dipanggil thread vision saat deteksi lolos filter temporal."""

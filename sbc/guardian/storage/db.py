@@ -136,6 +136,21 @@ class Database:
         await self.conn.execute("UPDATE events SET audio = ? WHERE id = ?", (rel, ev_id))
         await self.conn.commit()
 
+    async def get_event(self, ev_id: str) -> dict | None:
+        async with self.conn.execute("SELECT * FROM events WHERE id = ?", (ev_id,)) as cur:
+            row = await cur.fetchone()
+        return _event_row(row) if row else None
+
+    async def merge_event_data(self, ev_id: str, extra: dict) -> None:
+        await self.conn.execute("UPDATE events SET data = json_patch(COALESCE(data, '{}'), ?) WHERE id = ?", (json.dumps(extra), ev_id))
+        await self.conn.commit()
+
+    async def unanswered_events(self, since: str) -> list[dict]:
+        """Panggilan darurat yang rekamannya belum pernah dijawab siapa pun."""
+        async with self.conn.execute("SELECT * FROM events WHERE ts >= ? AND audio IS NOT NULL AND json_extract(data, '$.unanswered') "
+                                     "ORDER BY ts", (since,)) as cur:
+            return [_event_row(r) for r in await cur.fetchall()]
+
     async def unacked_alarms(self, hours: float = 24) -> int:
         q = ",".join("?" * len(ALARM_TYPES))
         async with self.conn.execute(

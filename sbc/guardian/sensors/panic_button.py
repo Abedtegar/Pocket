@@ -7,6 +7,7 @@ Filter noise berlapis:
 2. konfirmasi: level "ditekan" harus stabil terus-menerus selama `panic.confirm_ms` (dicek tiap 5 ms);
    satu sampel saja "dilepas" -> dianggap noise dan dihitung di status (`noise_count`).
 Satu tekanan = satu event; tombol harus dilepas (stabil) sebelum tekanan berikutnya dihitung.
+Toggle: selama panggilan darurat menyala, tekanan BARU yang ditahan `panic.off_hold_ms` mematikannya.
 
 Berjalan di thread sendiri; tekanan valid langsung memanggil callback (EventEngine.trigger_panic_threadsafe).
 """
@@ -51,7 +52,8 @@ def wait_released(is_pressed: Callable[[], bool], release_s: float, stop: thread
 
 class PanicButton(threading.Thread):
     def __init__(self, chip: str, line: int, debounce_ms: int, on_press: Callable[[], None], state=None,
-                 button_type: str = "no", confirm_ms: int = 100):
+                 button_type: str = "no", confirm_ms: int = 100,
+                 is_on: Callable[[], bool] = lambda: False, on_hold: Callable[[], None] = lambda: None, off_hold_ms: int = 2000):
         super().__init__(name="panic_button", daemon=True)
         self.chip, self.line = chip, line
         self.state = state
@@ -60,6 +62,7 @@ class PanicButton(threading.Thread):
         self.normally_closed = str(button_type).lower() == "nc"
         self.button_type = "nc" if self.normally_closed else "no"
         self.on_press = on_press
+        self.is_on, self.on_hold, self.off_hold_s = is_on, on_hold, off_hold_ms / 1000
         self._stop = threading.Event()
         self.noise_count = 0
         self.press_count = 0
@@ -113,7 +116,11 @@ class PanicButton(threading.Thread):
                     log.warning("PANIC BUTTON ditekan")
                     self._status(ok=True, pressed=True, level=int(btn.level_high()), error=None)
                     try:
-                        self.on_press()
+                        if not self.is_on():
+                            self.on_press()
+                        elif confirm_pressed(btn.is_pressed, self.off_hold_s, self._stop):
+                            log.warning("PANIC BUTTON ditahan: panggilan darurat dimatikan")
+                            self.on_hold()
                     except Exception:
                         log.exception("callback panic gagal")
                     wait_released(btn.is_pressed, 0.1, self._stop)  # satu tekanan = satu event

@@ -16,6 +16,7 @@ from .bus import Bus
 from .config import load_config
 from .child import ChildLink
 from .context import AppContext
+from .emergency import Emergency
 from .devices import Devices
 from .audio.clips import ClipRecorder
 from .audio.listen import ListenManager
@@ -179,11 +180,18 @@ async def amain() -> None:
     ctx.mic = MicHub(cfg, state, ctx.reader.send_cmd, lambda: ctx.speaker.sounding or ctx.talk.active)
     ctx.reader.on_audio = ctx.mic.push
     ctx.listen = ListenManager(cfg, state, ctx.mic, ctx.speaker)
-    clips = ClipRecorder(cfg, ctx.mic, audio, db, bus, ctx.telegram, ctx.engine.sent_to_telegram)
+    ctx.emergency = ctx.engine.emergency = Emergency(cfg, db, bus, ctx.mic, ctx.talk, audio, ctx.telegram, ctx.engine.sent_to_telegram)
+    bus.on("event", ctx.emergency.on_event)
+    bus.on("event_update", ctx.emergency.on_update)
+    clips = ClipRecorder(cfg, ctx.mic, audio, db, bus, ctx.telegram, ctx.engine.sent_to_telegram, skip=ctx.emergency.owns)
     bus.on("event", clips.on_event)
     bus.on("camera_online", lambda _msg: ctx.mic.apply())
     tasks.append(asyncio.create_task(ctx.mic.watch(), name="mic"))
-    sound = SoundMonitor(cfg, state, ctx.mic, ctx.engine.emit_threadsafe, lambda: ctx.pipeline.candidate_at)
+
+    def sound_event(type_: str, data: dict) -> None:
+        if not ctx.emergency.active:    # orang tua sudah dipanggil dan mendengar sendiri
+            ctx.engine.emit_threadsafe(type_, data)
+    sound = SoundMonitor(cfg, state, ctx.mic, sound_event, lambda: ctx.pipeline.candidate_at)
     bus.on("event", sound.on_event)
     sound.start()
     ctx.reader.start()  # setelah handler terpasang, supaya sambungan pertama tidak terlewat
@@ -198,7 +206,9 @@ async def amain() -> None:
         PanicButton(cfg.get("panic.gpio_chip", "gpiochip0"), int(cfg.get("panic.line", 0)),
                     int(cfg.get("panic.debounce_ms", 20)), ctx.engine.trigger_panic_threadsafe,
                     state=state, button_type=cfg.get("panic.button_type", "no"),
-                    confirm_ms=int(cfg.get("panic.confirm_ms", 100))).start()
+                    confirm_ms=int(cfg.get("panic.confirm_ms", 100)), is_on=lambda: ctx.emergency.on,
+                    on_hold=ctx.emergency.release_button_threadsafe,
+                    off_hold_ms=int(cfg.get("panic.off_hold_ms", 2000))).start()
     if cfg.get("power.enabled", True) or cfg.get("power.fake_voltage") is not None:
         from .sensors.power import PowerMonitor
         ctx.power = PowerMonitor(cfg, state, bus)

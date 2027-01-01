@@ -24,9 +24,9 @@ def wants_clip(ev: dict) -> bool:
     return ev["type"] in ALWAYS or (int(ev.get("severity") or 0) >= 2 and ev["type"] not in SKIP)
 
 
-async def encode_opus(pcm: bytes) -> bytes:
+async def encode_opus(pcm: bytes, fmt: str = "s16le") -> bytes:
     proc = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1", "-i", "pipe:0",
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", fmt, "-ar", str(RATE), "-ac", "1", "-i", "pipe:0",
         "-c:a", "libopus", "-b:a", "24k", "-application", "voip", "-f", "ogg", "pipe:1",
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
@@ -41,7 +41,8 @@ async def encode_opus(pcm: bytes) -> bytes:
 
 
 class ClipRecorder:
-    def __init__(self, cfg, mic, store, db, bus, telegram=None, was_notified=lambda ev_id: False):
+    def __init__(self, cfg, mic, store, db, bus, telegram=None, was_notified=lambda ev_id: False,
+                 skip=lambda ev_id: False):
         self.cfg = cfg
         self.mic = mic
         self.store = store                  # MediaStore audio
@@ -49,11 +50,12 @@ class ClipRecorder:
         self.bus = bus
         self.telegram = telegram
         self.was_notified = was_notified    # event ini dikirim ke Telegram (aksi default atau aturan)?
+        self.skip = skip                    # direkam guardian/emergency.py
         self._tasks: set[asyncio.Task] = set()
         self._open: tuple[float, list[dict]] | None = None
 
     def on_event(self, ev: dict) -> None:
-        if not wants_clip(ev) or not self.mic.live:
+        if not wants_clip(ev) or not self.mic.live or self.skip(ev["id"]):
             return
         now = time.monotonic()
         if self._open and now - self._open[0] <= min(JOIN_S, float(self.cfg.get("mic.clip_after_s", 10))):

@@ -141,6 +141,11 @@ panic:
   button_type: no          # no = normally open (ditekan = LOW) | nc = normally closed (ditekan = HIGH)
   debounce_ms: 200          # debounce kernel: glitch lebih pendek dari ini dibuang
   confirm_ms: 500          # level "ditekan" harus stabil sekian ms baru dianggap tekanan (anti-noise)
+  off_hold_ms: 2000        # panggilan darurat menyala: tekan lagi dan tahan selama ini untuk mematikan
+
+emergency:                 # panggilan suara saat tombol darurat atau teriakan minta tolong (guardian/emergency.py)
+  record_max_s: 300        # rekaman sampai dijawab, paling lama sekian detik
+  max_s: 1800              # tidak ada yang mendengarkan selama ini sejak tombol ditekan -> panggilan ditutup
 
 power:
   enabled: true

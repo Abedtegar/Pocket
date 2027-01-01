@@ -8,7 +8,6 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Res
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..config import deep_merge
 from ..automation import blocks as automation_blocks
 from ..engine.event_engine import SEVERITY
 from ..outputs.sound_library import SoundError
@@ -195,13 +194,11 @@ async def put_settings(request: Request, body: dict = Body(...)):
     clean = ctx.cfg.validate_overrides(body)
     if not clean:
         raise HTTPException(400, "tidak ada pengaturan valid")
-    ctx.cfg.merge(clean)
+    await ctx.save_overrides(clean)
     if "speaker" in clean and ctx.speaker is not None and ctx.cfg.get("speaker.volume_pct") is not None:
         await asyncio.to_thread(ctx.speaker.set_volume, int(ctx.cfg.get("speaker.volume_pct")))
     if "mic" in clean and ctx.mic is not None:
         ctx.mic.apply()
-    overrides = await ctx.db.get_setting("config_overrides", {}) or {}
-    await ctx.db.set_setting("config_overrides", deep_merge(overrides, clean))
     return ctx.cfg.editable_view()
 
 

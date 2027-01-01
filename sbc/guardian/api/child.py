@@ -16,6 +16,7 @@ router = APIRouter(prefix="/api/child")
 class PairBody(BaseModel):
     password: str = Field(max_length=200)      # password dashboard atau kode undangan HP anak
     name: str = Field("HP anak", max_length=80)
+    phone: str = Field("", max_length=30)      # nomor orang tua untuk tombol telepon di HP anak
 
 
 class PasswordBody(BaseModel):
@@ -58,7 +59,10 @@ def _view(ctx, near: bool | None = None) -> dict:
 async def pair(body: PairBody, request: Request):
     if request.app.state.auth.devices.redeem(body.password, (CHILD,)) is None:
         await _check_password(request, body.password)
-    return {"token": await request.app.state.ctx.child.pair(body.name.strip() or "HP anak")}
+    ctx = request.app.state.ctx
+    if body.phone.strip():
+        await ctx.save_overrides({"child": {"parent_phone": body.phone.strip()}})
+    return {"token": await ctx.child.pair(body.name.strip() or "HP anak"), "phone": _view(ctx)["phone"]}
 
 
 @router.get("/status")
@@ -81,8 +85,14 @@ async def panic(body: Location, request: Request, ctx=Depends(child_token)):
         loc = {"lat": round(body.lat, 6), "lon": round(body.lon, 6), "loc_src": "phone", "loc_age_s": int(body.age_s)}
         if body.acc_m is not None:
             data["acc_m"] = round(body.acc_m)
-    ev = await ctx.engine.emit("panic", data, cooldown_key="panic:phone", loc=loc)
-    return {"ok": True, "id": ev and ev["id"]}   # None = panggilan berulang dalam cooldown, alarm sudah jalan
+    return {"ok": True, "id": await ctx.emergency.press(ctx.engine, data, loc)}   # suaranya lewat /ws/child/call
+
+
+@router.post("/panic/off")
+async def panic_off(ctx=Depends(child_token)):
+    """Tombol dimatikan di HP anak. Alarm orang tua tetap sampai ditandai aman."""
+    ctx.emergency.release(origin_phone=True)
+    return {"ok": True}
 
 
 @router.post("/unpair")

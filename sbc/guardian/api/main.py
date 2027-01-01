@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import __version__
 from ..devices import Devices
 from .auth import Auth
+from .call import router as call_router
 from .child import router as child_router
 from .devices import router as devices_router
 from .routes import public, router
@@ -37,6 +38,7 @@ def create_app(ctx) -> FastAPI:
     app.include_router(devices_router)
     app.include_router(router)
     app.include_router(ws_router)
+    app.include_router(call_router)
 
     web_dir = ctx.cfg.path("web")
 

@@ -34,12 +34,17 @@ def _encode_ulaw(s: int) -> int:
     return ~(sign | exp << 4 | (s >> (exp + 3)) & 0x0F) & 0xFF
 
 
-def ulaw8k(pcm: bytes) -> bytes:
-    """PCM16 16 kHz -> G.711 µ-law 8 kHz (rata-rata tiap dua sampel)."""
+def encode_table() -> bytes:
+    """Sampel PCM16 (sebagai 0..65535) -> µ-law."""
     global _ulaw
     if _ulaw is None:
         _ulaw = bytes(_encode_ulaw(i - 65536 if i > 32767 else i) for i in range(65536))
-    a, table = array("h", pcm), _ulaw
+    return _ulaw
+
+
+def ulaw8k(pcm: bytes) -> bytes:
+    """PCM16 16 kHz -> G.711 µ-law 8 kHz (rata-rata tiap dua sampel)."""
+    a, table = array("h", pcm), encode_table()
     return bytes([table[(x + y) >> 1 & 0xFFFF] for x, y in zip(a[::2], a[1::2])])
 
 

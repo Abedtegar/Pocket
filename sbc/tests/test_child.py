@@ -14,6 +14,7 @@ from guardian.api.tls import mark_local
 from guardian.child import ChildLink
 from guardian.config import Config
 from guardian.context import AppContext
+from guardian.emergency import Emergency
 from guardian.engine.event_engine import EventEngine
 from guardian.engine.rules import RuleRunner
 from guardian.location import LocationPicker, choose
@@ -72,6 +73,8 @@ def web(tmp_path):
     ctx = AppContext(cfg=cfg, state=state, bus=bus, db=db, snapshots=None)
     ctx.child = ChildLink(cfg, state, db)
     ctx.engine = EventEngine(cfg, state, bus, db, None, None, None, lambda: None)
+    ctx.emergency = ctx.engine.emergency = Emergency(cfg, db, bus)
+    bus.on("event", ctx.emergency.on_event)
     app = create_app(ctx)
     app.router.on_startup.append(db.init) if hasattr(app.router, "on_startup") else None
     with TestClient(app) as c:
@@ -135,7 +138,7 @@ def test_panic_from_far_phone_uses_phone_location(web):
     ev = web.portal.call(web.ctx.db.get_event, r["id"])
     assert (ev["type"], ev["severity"], ev["lat"], ev["loc_src"]) == ("panic", 3, -7.28, "phone")
     assert ev["data"] == {"source": "phone", "near": False, "acc_m": 10, "loc_age_s": 3}
-    assert web.post("/api/child/panic", headers=h, json={}).json() == {"ok": True, "id": None}   # cooldown
+    assert web.post("/api/child/panic", headers=h, json={}).json()["id"] == r["id"]   # masih kejadian yang sama
     from guardian.outputs.telegram import format_message
     assert "Dari: HP anak" in format_message(ev, None) and "(HP anak, 3 dtk lalu)" in format_message(ev, None)
     assert web.post("/api/child/panic", json={}).status_code == 401

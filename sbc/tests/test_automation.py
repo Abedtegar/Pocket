@@ -135,8 +135,10 @@ def test_disabled_uses_default_even_with_custom_rules(tmp_path):
     async def main():
         eng, run, sp, tg, *_ = await make(tmp_path, False, ws(when_event("panic", snd("custom:lari", "3"))))
         await eng.emit("panic", {}, force=True)
+        await eng.emit("weapon", {}, force=True)
         await settle(eng, run)
-        assert ("play", "panic.wav", 3) in sp.calls and ("notify", "panic") in tg.calls
+        # darurat: vest diam, sirenenya di HP orang tua; bunyi di vest hanya lewat aturan Otomasi
+        assert [c[1] for c in sp.calls if c[0] == "play"] == ["weapon.wav"] and ("notify", "panic") in tg.calls
     asyncio.run(main())
 
 
@@ -283,9 +285,9 @@ def test_saved_invalid_workspace_falls_back_to_default(tmp_path):
         await db.set_setting("automation", {"enabled": True, "workspace": ws({"type": "nope"})})
         await run.load()
         assert not run.active
-        await eng.emit("panic", {}, force=True)
+        await eng.emit("weapon", {}, force=True)
         await settle(eng, run)
-        assert ("play", "panic.wav", 3) in sp.calls
+        assert ("play", "weapon.wav", 2) in sp.calls
     asyncio.run(main())
 
 
