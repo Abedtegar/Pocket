@@ -133,6 +133,10 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 
 ![Arsitektur GUIDEO](diagram/arsitektur.png)
 
+Semua komponen dan proses, dari sensor sampai HP orang tua:
+
+![Arsitektur lengkap GUIDEO](diagram/arsitektur-lengkap.png)
+
 Gambar di `docs/diagram/` (HTML, SVG, PNG). Bila kontraknya berubah, gambarnya ikut diperbarui.
 
 ## 7. Aplikasi
