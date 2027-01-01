@@ -1,7 +1,12 @@
 # Progres pengerjaan Guardian
 
-Terakhir diperbarui: 15-12-2026. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
+Terakhir diperbarui: 01-01-2027. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
 dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, aturan kerja di `../CLAUDE.md`.
+
+> **Branch `smart-vest` (mulai 01-01-2027):** kacamata + pocket device diganti smart vest + band. Rencana, kontrak data,
+> dan status tiap langkah: **[SMART_VEST.md](SMART_VEST.md)**. Isi di bawah adalah keadaan sistem lama (branch `final`).
+> Sudah berubah di branch ini: detak > `heart_rate.stale_s` (30 s) tidak lagi ikut ke event/Telegram/otomasi, dan deteksi
+> terakhir dihapus 3 s setelah stream putus atau saat dijeda. 122 unit test lulus; belum diuji di Orange Pi.
 
 ---
 

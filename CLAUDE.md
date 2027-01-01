@@ -6,6 +6,9 @@ Rencana lengkap: `plan.md`. Isi folder:
   (hr, status, LWT, camera/set/state, cmd). Build: `pio run`. Kontrak MQTT di `kamera esp32s3/README.md` harus
   tetap cocok dengan `sbc/guardian/sensors/mqtt_client.py` dan `sbc/guardian/vision/camera_presets.py`.
 
+**Branch `smart-vest`: baca `docs/SMART_VEST.md` dulu** (kacamata diganti vest + band; kontrak USB/BLE menggantikan MQTT
+secara bertahap). Bila bertentangan dengan dokumen lain, `SMART_VEST.md` yang berlaku.
+
 **Baca `docs/PROGRESS.md` dulu**: status terkini, keputusan yang menyimpang dari plan, dan langkah berikutnya.
 Pengembangan `sbc/` kini dilakukan langsung di Orange Pi (SSH). Firmware tetap di-build/upload dari laptop.
 Perbarui `docs/PROGRESS.md` setiap kali milestone maju atau keputusan baru diambil.
