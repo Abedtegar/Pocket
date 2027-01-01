@@ -20,6 +20,19 @@ const OFFLINE_LABEL = { starting: "menunggu tersambung", usb: "kabel USB kamera 
 
 let currentTab = "live";
 let lastStatus = null;
+let online = false;         // WebSocket ke vest hidup; satu-satunya arti titik hijau di atas
+let me = null;              // perangkat ini menurut vest: {id, name, role}
+const isMonitor = () => !!me && me.role === "monitor";
+
+// ---------------- Jembatan ke aplikasi Android ----------------
+// `guideoApp` dipasang APK (MainActivity.kt) untuk alamat vest saja. Kedua arah berupa JSON; balasannya selalu keadaan penuh.
+const IN_APK = /GUIDEO-APK/.test(navigator.userAgent); // alarm diterima aplikasi sendiri (/ws/alarm), tanpa Web Push
+const App = {
+  state: {},               // {mode, route, plain, reason, version, device, ...}
+  ready: !!window.guideoApp,
+  send(cmd, data = {}) { if (this.ready) window.guideoApp.postMessage(JSON.stringify({ cmd, ...data })); },
+};
+if (App.ready) window.guideoApp.onmessage = (e) => { App.state = JSON.parse(e.data); document.dispatchEvent(new Event("appstate")); };
 
 // ---------------- Bantuan UI ----------------
 const icon = (name, cls = "") => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -38,7 +51,7 @@ function errText(e) {
     if (typeof d === "string") return d;
     if (Array.isArray(d)) return d.map((x) => x.msg || JSON.stringify(x)).join(", ");
     return JSON.stringify(d);
-  } catch (_) { return e.message === "Failed to fetch" ? "tidak tersambung ke pocket device" : e.message; }
+  } catch (_) { return e.message; }
 }
 // jalankan aksi; true bila berhasil, kalau gagal tampilkan sebabnya
 async function act(fn, okMsg) {
@@ -54,8 +67,13 @@ async function api(path, opts = {}) {
     o.body = JSON.stringify(o.body);
     o.headers = { "Content-Type": "application/json", ...(o.headers || {}) };
   }
-  const r = await fetch(path, o);
-  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("login diperlukan"); }
+  // perubahan tidak diantre di HP: zona dan aturan dijalankan vest, jadi "tersimpan" hanya boleh dikatakan vest
+  const off = /^(PUT|PATCH)$/.test(o.method) || (o.method && /zones|presets|sounds|devices/.test(path)) ? "Vest offline, belum tersimpan" : "Vest offline";
+  let r;
+  try { r = await fetch(path, { signal: AbortSignal.timeout(o.body instanceof Blob ? 120000 : 20000), ...o }); }
+  catch (_) { throw new Error(off); }
+  if (r.status === 502) throw new Error(off);           // terowongan APK atau Tailscale: vest tidak terjangkau
+  if (r.status === 401 && path !== "/api/login") { recheckAuth(); throw new Error("login diperlukan"); }
   const ct = r.headers.get("content-type") || "";
   const body = ct.includes("json") ? await r.json() : await r.text();
   if (!r.ok) throw new Error(typeof body === "object" ? JSON.stringify(body.detail ?? body) : body);
@@ -64,7 +82,9 @@ async function api(path, opts = {}) {
 
 // ---------------- Landing & login ----------------
 const seenLanding = () => { try { return localStorage.getItem("guideo_seen"); } catch (_) { return "1"; } };
-function showLogin() {
+function showLogin(why = "") {
+  $("#login-err").textContent = why;
+  if (!$("#login-name").value) $("#login-name").value = App.state.device || "";
   $("#login").classList.remove("hidden");
   if (!seenLanding()) $("#landing").classList.remove("hidden");
   else if (document.activeElement !== $("#login-pass")) $("#login-pass").focus();
@@ -78,22 +98,103 @@ $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("#login-err").textContent = "";
   try {
-    await api("/api/login", { method: "POST", body: { password: $("#login-pass").value } });
-    $("#login").classList.add("hidden");
+    await api("/api/login", { method: "POST", body: { password: $("#login-pass").value, name: $("#login-name").value } });
     $("#login-pass").value = "";
     unlockAudio();
-    start();
+    if (await checkAuth()) { start(); App.send("login"); }
   } catch (err) {
-    $("#login-err").textContent = errText(err) === "password salah" ? "Password salah" : "Gagal masuk: " + errText(err);
+    $("#login-err").textContent = errText(err) === "password salah" ? "Password atau kode salah" : "Gagal masuk: " + errText(err);
   }
 });
 $("#logout").addEventListener("click", async () => {
-  if (await act(() => api("/api/logout", { method: "POST" }))) location.reload();
+  if (!confirm("Keluar? Lokasi, riwayat, dan rekaman yang tersimpan di HP ini dihapus, dan alarm tidak diterima lagi.")) return;
+  const off = !await api("/api/logout", { method: "POST" }).then(() => true, () => false);
+  if (off && !confirm("Vest offline, jadi HP ini masih tercatat di menu Perangkat sampai dicabut dari sana. Tetap keluar?")) return;
+  forget();
+  App.send("logout");       // APK: cookie, rekaman, dan layanan alarm
+  location.reload();
 });
+
+// ---------------- Siapa yang masuk ----------------
+/** true = sudah masuk. Melempar galat bila vest tidak terjangkau. */
+async function checkAuth() {
+  const a = await api("/api/auth");
+  if (a.auth_required && !a.logged_in) {
+    me = null;
+    forget();
+    if (a.revoked) App.send("revoked");
+    setOnline(false);
+    showLogin(a.revoked ? "HP ini sudah dicabut oleh pengelola." : "");
+    return false;
+  }
+  me = a.device;
+  document.body.classList.toggle("is-monitor", isMonitor());
+  $("#login").classList.add("hidden");
+  return true;
+}
+let rechecking = null;
+function recheckAuth() { return rechecking = rechecking || checkAuth().catch(() => false).finally(() => { rechecking = null; }); }
+
+// ---------------- Data terakhir (tampil saat vest offline) ----------------
+// Hanya lokasi, riwayat, dan HP anak; disimpan di HP yang sudah masuk, dihapus saat keluar atau dicabut.
+const LAST_KEY = "guideo_last", SAVE_EVERY_MS = 30000;
+let last = null, lastSaved = 0;
+try { last = JSON.parse(localStorage.getItem(LAST_KEY)); } catch (_) { /* mode privat atau rusak */ }
+function remember(part) {
+  last = { ...last, ...part, at: Date.now() };
+  lastSaved = Date.now();
+  try { localStorage.setItem(LAST_KEY, JSON.stringify(last)); } catch (_) { /* penuh atau mode privat */ }
+}
+function forget() {
+  last = null; lastStatus = null;
+  try { localStorage.removeItem(LAST_KEY); } catch (_) { /* mode privat */ }
+  renderOffline();
+  updateMapPosition();
+}
+/** Lokasi terakhir yang diketahui HP ini: {lat, lon, at, src, live}, atau null. */
+function place() {
+  const g = lastStatus ? lastStatus.gps : last && last.gps;
+  if (!g || g.lat == null) return null;
+  const base = lastStatus ? Date.parse(lastStatus.time) : last.at;
+  return { ...g, at: base - (g.fix_age_s || 0) * 1000, live: online && g.fix };
+}
+function fmtWhen(ms) {
+  const d = new Date(ms), same = d.toDateString() === new Date().toDateString();
+  const jam = d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  return `${same ? "" : d.toLocaleDateString("id-ID", { day: "numeric", month: "short" }) + " "}${jam}, ${fmtAge(Math.max(0, (Date.now() - ms) / 1000))} yang lalu`;
+}
+async function keepHistory() {
+  const evs = await api("/api/events?limit=50").catch(() => null);
+  if (evs) remember({ events: evs });
+}
+
+// ---------------- Sambungan ----------------
+function setOnline(v) {
+  const changed = online !== v;
+  online = v;
+  $("#conn").className = "conn " + (v ? "on" : "off");
+  $("#conn").setAttribute("aria-label", v ? "Vest tersambung" : "Vest offline");
+  renderOffline();
+  if (window.renderNetSheet) renderNetSheet();
+  if (changed) document.dispatchEvent(new Event("vestlink"));
+  if (changed && v) refreshTab();
+}
+function renderOffline() {
+  const p = place(), strip = $("#offline-strip");
+  strip.classList.toggle("hidden", online);
+  strip.textContent = last ? `Vest offline. Data terakhir ${fmtWhen(last.at)}.` : "Vest offline. Semua halaman bisa dibuka, datanya masih kosong.";
+  $("#last-loc").classList.toggle("hidden", online || !p);
+  if (p) {
+    $("#last-loc-pos").textContent = `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
+    $("#last-loc-when").textContent = `${fmtWhen(p.at)} · ${locSource(p)}`;
+    $("#last-loc-maps").href = mapsUrl(p.lat, p.lon);
+  }
+}
+setInterval(() => { if (!online) { renderOffline(); updateMapPosition(); } }, 30000);
 
 // ---------------- Navigasi ----------------
 const MAIN_TABS = ["live", "map", "zones"];
-const SUB_TITLE = { history: "Riwayat Aktivitas", detail: "Detail Perangkat", camera: "Tuning Kamera", automation: "Otomasi", settings: "Pengaturan" };
+const SUB_TITLE = { history: "Riwayat Aktivitas", detail: "Detail Perangkat", camera: "Tuning Kamera", automation: "Otomasi", settings: "Pengaturan", devices: "Perangkat" };
 let mainTab = "live", camView = "processed";
 function setDrawer(open) { for (const id of ["#drawer", "#scrim"]) $(id).classList.toggle("is-open", open); }
 $("#menu-open").addEventListener("click", () => { setDrawer(true); $("#menu-close").focus(); });
@@ -104,8 +205,9 @@ $$("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.da
 $$("[data-go]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.go)));
 let diagTimer = null;
 async function loadDiag() {
+  if (isMonitor()) return;
   try { $("#diag").textContent = JSON.stringify(await api("/api/debug/sensors"), null, 2); }
-  catch (e) { $("#diag").textContent = "gagal: " + e.message; }
+  catch (e) { $("#diag").textContent = e.message; }
 }
 
 function showTab(name) {
@@ -129,9 +231,18 @@ function showTab(name) {
   if (name === "map") initMap();
   if (name === "zones") initZoneMap();
   if (name === "history") loadHistory();
-  if (name === "camera") loadCamera().catch((e) => toast("Gagal memuat: " + errText(e)));
-  if (name === "settings") { loadSettings().catch((e) => toast("Gagal memuat: " + errText(e))); loadTestSounds(); pushRefresh(); }
+  if (name === "camera") loadCamera().catch(loadFailed);
+  if (name === "settings") { if (!isMonitor()) loadSettings().catch(loadFailed); loadTestSounds(); pushRefresh(); }
   if (name === "automation" && window.openAutomation) window.openAutomation();
+  if (name === "devices" && window.loadDevices) loadDevices();
+}
+const loadFailed = (e) => { if (online) toast("Gagal memuat: " + errText(e)); };    // offline sudah tertulis di atas
+/** Vest tersambung lagi: isi halaman yang sedang dibuka. */
+function refreshTab() {
+  if (currentTab === "live" || currentTab === "detail") return;       // terisi dari status
+  const y = $(`#tab-${currentTab}`).scrollTop;
+  showTab(currentTab);
+  $(`#tab-${currentTab}`).scrollTop = y;
 }
 // Video ditarik satu frame per permintaan (/api/frame): frame berikutnya baru diminta setelah frame ini
 // tampil, jadi tidak ada frame yang mengantre di jaringan dan delay tidak menumpuk saat koneksi lambat.
@@ -149,12 +260,13 @@ async function pullFrames(img, st) {
   let seq = -1, url = null, fails = 0;
   while (!st.stop) {
     if (document.hidden) { await sleep(500); continue; }
+    if (!online) { img.dispatchEvent(new Event("streamerror")); await sleep(300); continue; }
     const t0 = performance.now();
     let gap = 1000 / 15;
     try {
       const r = await fetch(`/api/frame?view=${st.view}&after=${seq}`, { credentials: "same-origin", cache: "no-store" });
       if (st.stop) break;
-      if (r.status === 401) { showLogin(); throw new Error("login diperlukan"); }
+      if (r.status === 401) { recheckAuth(); throw new Error("login diperlukan"); }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       seq = Number(r.headers.get("X-Seq") ?? seq);
       gap = 1000 / (Number(r.headers.get("X-Max-Fps")) || 15);
@@ -226,22 +338,28 @@ window.addEventListener("resize", drawBoxes);
 
 // ---------------- WebSocket ----------------
 let ws = null, lostAt = null; // lostAt: jam server terakhir sebelum koneksi putus
+let wsRefused = 0;            // WebSocket gagal padahal /api menjawab
 function connectWs() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  ws.onopen = () => { $("#conn").className = "conn on"; if (lostAt) syncAlarms(Date.parse(lostAt)); lostAt = null; };
-  ws.onclose = (e) => {
-    $("#conn").className = "conn off";
+  ws.onopen = () => { wsRefused = 0; setOnline(true); if (lostAt) syncAlarms(Date.parse(lostAt)); lostAt = null; keepHistory(); };
+  ws.onclose = async (e) => {
     lostAt = lostAt || (lastStatus && lastStatus.time);
+    if (online && lastStatus) remember({ gps: lastStatus.gps, child: lastStatus.child });
+    setOnline(false);
     renderDisconnected();
-    if (e.code === 4401) { showLogin(); return; }
+    // dicabut, sesi habis, atau perannya diganti pengelola
+    if (e.code === 4401 && !await recheckAuth()) { started = false; if ($("#login").classList.contains("hidden")) setTimeout(boot, 3000); return; }
+    // Chromium bisa menolak WebSocket dari halaman yang dimuat dari berkas HP: APK lalu memuat halaman dari vest
+    if (App.ready && e.code === 1006 && await checkAuth().catch(() => false) && ++wsRefused === 3) App.send("live_page");
     setTimeout(connectWs, 2000);
   };
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);
     if (msg.type === "status") renderStatus(msg.data);
     else if (msg.type === "dets") onDets(msg.data);
-    else if (msg.type === "event") onEvent(msg.data);
+    else if (msg.type === "event") { onEvent(msg.data); keepHistory(); }
     else if (msg.type === "event_update") {
+      if (!msg.data.notified) keepHistory();
       if (msg.data.acknowledged) dropAlarm(msg.data.id); // ditangani, mungkin dari HP lain
       if (msg.data.audio) onClip(msg.data.id, msg.data.audio);
       // jangan memuat ulang daftar saat orang tua sedang memutar rekaman di sana
@@ -271,7 +389,7 @@ function renderNet(s) {
   $("#s-signal").textContent = m.signal_dbm ?? "–";
   $("#s-bars").className = `bars ${m.bars >= 3 ? "" : m.bars === 2 ? "mid" : "low"}`;
   $$("#s-bars i").forEach((b, i) => b.classList.toggle("on", i < m.bars));
-  $("#s-signal-sub").textContent = !m.configured ? "isi MODEM_PASSWORD di .env pocket device"
+  $("#s-signal-sub").textContent = !m.configured ? "isi MODEM_PASSWORD di .env vest"
     : m.error ? m.error
     : !m.ok ? "membaca…"
     : [!m.sim_ok ? "SIM tidak terbaca" : null, m.carrier, m.lte_online ? "LTE online" : "LTE terputus",
@@ -294,12 +412,18 @@ $("#speed-btn").addEventListener("click", async () => {
 });
 const HR_STALE_S = 30; // data lebih tua dari ini tidak ditampilkan sebagai detak saat ini
 function setDot(id, on) { $(id).className = "dot " + (on ? "on" : "off"); }
-// Jangan biarkan angka lama terlihat seperti kondisi sekarang saat koneksi ke pocket device putus
+// Jangan biarkan angka lama terlihat seperti kondisi sekarang saat koneksi ke vest putus
 function renderDisconnected() {
-  $("#live-info").textContent = "Terputus dari pocket device. Mencoba menyambung lagi…";
+  $("#live-info").textContent = "Vest offline. Mencoba menyambung lagi…";
+  $("#live-overlay-text").textContent = "Kamera offline";
   $("#s-bpm").textContent = "–"; $("#s-finger").textContent = "terputus";
-  setDot("#live-dot", false); setDot("#map-dot", false);
-  $("#map-badge").textContent = "Terputus"; $("#map-badge").className = "pill pill--grey";
+  setDot("#live-dot", false);
+  updateMapPosition();
+  for (const id of ["#s-camera", "#s-band", "#s-mic", "#s-pct", "#s-signal", "#s-speed", "#s-vfps", "#s-cputemp"]) { $(id).textContent = "–"; $(id).style.color = ""; }
+  for (const id of ["#s-camera-sub", "#s-band-sub", "#s-mic-sub", "#s-power", "#s-signal-sub", "#s-speed-sub", "#s-dets", "#s-host", "#s-gps"]) $(id).textContent = "";
+  $("#s-chips").innerHTML = chip("vest offline", "bad");
+  renderChild(last && last.child);
+  if (window.renderVestParts) renderVestParts(null);
 }
 function renderLive(s) {
   const hr = s.hr, cam = s.camera, band = s.band, st = s.stream;
@@ -319,7 +443,9 @@ function renderLive(s) {
 function renderStatus(s) {
   renderNet(s);
   lastStatus = s;
+  if (Date.now() - lastSaved > SAVE_EVERY_MS) remember({ gps: s.gps, child: s.child });
   renderLive(s);
+  if (window.renderVestParts) renderVestParts(s);
   const cam = s.camera, band = s.band;
   const link = (id, d, on, sub) => {
     $(id).textContent = on ? (d.online ? "Online" : "Offline") : "Nonaktif";
@@ -327,7 +453,7 @@ function renderStatus(s) {
     $(`${id}-sub`).textContent = !on || d.online ? sub : (OFFLINE_LABEL[d.offline_reason] || d.offline_reason || "");
   };
   link("#s-camera", cam, true, `${s.stream.fps} fps` + (cam.dropped ? ` · ${cam.dropped} frame dibuang` : ""));
-  link("#s-band", band, band.enabled, !band.enabled ? "belum dipasangkan (band.address)"
+  link("#s-band", band, band.enabled, !band.enabled ? "pasangkan lewat menu Perangkat"
     : [band.batt_pct != null ? `baterai ${band.batt_pct}%` : "", band.rssi != null ? `sinyal ${band.rssi} dBm` : ""].filter(Boolean).join(" · "));
   renderMic(s.mic);
   renderChild(s.child);
@@ -387,15 +513,16 @@ function renderMic(m) {
     : "deteksi teriakan aktif" + (m.noise_db != null ? ` · sekitar ${Math.round(m.noise_db)} dB` : "");
 }
 function renderChild(c) {
-  const seen = c.seen_age_s != null && c.seen_age_s < 300;   // jauh dari vest, HP melapor tiap 2 menit
-  const where = !seen ? "tidak melapor" + (c.seen_age_s != null ? ` sejak ${fmtAge(c.seen_age_s)}` : "")
+  c = c || { paired: false, unknown: true };
+  const seen = online && c.seen_age_s != null && c.seen_age_s < 300;   // jauh dari vest, HP melapor tiap 2 menit
+  const where = !online ? "vest offline" : !seen ? "tidak melapor" + (c.seen_age_s != null ? ` sejak ${fmtAge(c.seen_age_s)}` : "")
     : c.near ? "di dekat vest" : "tidak di dekat vest";
-  $("#s-child").textContent = !c.paired ? "Belum ada" : !seen ? "Tidak melapor" : c.near ? "Dekat vest" : "Jauh";
-  $("#s-child").style.color = !c.paired ? "" : seen && c.near ? "var(--ok)" : "var(--warn)";
+  $("#s-child").textContent = c.unknown || !online ? "–" : !c.paired ? "Belum ada" : !seen ? "Tidak melapor" : c.near ? "Dekat vest" : "Jauh";
+  $("#s-child").style.color = !online || !c.paired ? "" : seen && c.near ? "var(--ok)" : "var(--warn)";
   const beacon = c.paired && c.beacon && c.beacon !== "ok" ? "pancaran Bluetooth vest gagal: " + c.beacon : "";
-  $("#s-child-sub").textContent = !c.paired ? "pasangkan dari aplikasi di HP anak"
+  $("#s-child-sub").textContent = c.unknown ? "" : !c.paired ? "pasangkan lewat menu Perangkat"
     : [c.name, seen && c.battery != null ? `baterai ${c.battery}%` : "", beacon].filter(Boolean).join(" · ");
-  $("#child-state").textContent = c.paired ? `${c.name} dipasangkan, ${where}.` : "Belum ada HP anak yang dipasangkan.";
+  $("#child-state").textContent = c.unknown ? "Belum ada data." : c.paired ? `${c.name} dipasangkan, ${where}.` : "Belum ada HP anak yang dipasangkan.";
   $("#child-remove").classList.toggle("hidden", !c.paired);
 }
 $("#child-remove").addEventListener("click", async () => {
@@ -509,9 +636,9 @@ let map, posMarker, trackLine, zoneLayer, zoneMap, zoneMapLayer, zonePick;
 let zones = [], zoneEditId = null;
 const TILE = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const TILE_OPT = { maxZoom: 19, attribution: "© OpenStreetMap" };
-function defaultCenter() { return lastStatus?.gps?.lat != null ? [lastStatus.gps.lat, lastStatus.gps.lon] : [-7.28, 112.79]; }
+function defaultCenter() { const p = place(); return p ? [p.lat, p.lon] : [-7.28, 112.79]; }
 function initMap() {
-  if (typeof L === "undefined") { toast("Peta gagal dimuat (tidak ada internet). Koordinat tetap tampil di bawah."); return; }
+  if (typeof L === "undefined") { toast("Peta gagal dimuat. Koordinat tetap tampil di bawah."); return; }
   if (!map) {
     map = L.map("map").setView(defaultCenter(), 16);
     L.tileLayer(TILE, TILE_OPT).addTo(map);
@@ -523,17 +650,15 @@ function initMap() {
   updateMapPosition(true);
 }
 function updateMapPosition(center) {
-  if (!lastStatus) return;
-  const g = lastStatus.gps, has = g.lat != null, badge = $("#map-badge");
-  setDot("#map-dot", g.fix);
-  badge.textContent = g.fix ? "Live" : has ? "Posisi terakhir" : "Tanpa lokasi";
-  const c = lastStatus.child, far = c.paired && !c.near;
-  $("#map-src").textContent = [has ? "Sumber: " + locSource(g) : "", far ? "HP anak tidak di dekat vest" : ""].filter(Boolean).join(" · ");
-  badge.className = "pill " + (g.fix ? "pill--green" : "pill--grey");
-  $("#map-info").textContent = has ? `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}` : "Posisi belum tersedia";
-  $("#map-updated").textContent = has && g.fix_age_s != null ? `Diperbarui ${fmtAge(g.fix_age_s)} yang lalu` : "Menunggu lokasi";
-  $("#map-open").classList.toggle("hidden", !has);
-  if (!has) return;
+  const g = place(), badge = $("#map-badge"), c = (lastStatus || last || {}).child;
+  setDot("#map-dot", !!g && g.live);
+  badge.textContent = !g ? "Tanpa lokasi" : g.live ? "Live" : "Posisi terakhir";
+  badge.className = "pill " + (g && g.live ? "pill--green" : "pill--grey");
+  $("#map-src").textContent = [g ? "Sumber: " + locSource(g) : "", online && c && c.paired && !c.near ? "HP anak tidak di dekat vest" : ""].filter(Boolean).join(" · ");
+  $("#map-info").textContent = g ? `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}` : "Posisi belum tersedia";
+  $("#map-updated").textContent = !g ? "Menunggu lokasi" : g.live ? `Diperbarui ${fmtAge((Date.now() - g.at) / 1000)} yang lalu` : fmtWhen(g.at);
+  $("#map-open").classList.toggle("hidden", !g);
+  if (!g) { if (posMarker) { posMarker.remove(); posMarker = null; } return; }
   $("#map-open").href = mapsUrl(g.lat, g.lon);
   if (!map) return;
   const ll = [g.lat, g.lon];
@@ -597,11 +722,11 @@ async function loadZones() {
   $("#zone-list").innerHTML = zones.length ? zones.map((z) => `
     <article class="zone-card">
       <div class="zone-card__top"><div><p class="zone-card__name">${esc(z.name)}</p><p class="zone-card__radius">Radius ${esc(z.radius_m)} m</p></div>
-        <button type="button" class="pill ${z.active ? "pill--green" : "pill--grey"}" data-zone="${z.id}" data-do="toggle" aria-pressed="${!!z.active}">${z.active ? "Aktif" : "Nonaktif"}</button></div>
+        <button type="button" class="pill ${z.active ? "pill--green" : "pill--grey"}" data-zone="${z.id}" data-do="toggle" aria-pressed="${!!z.active}"${isMonitor() ? " disabled" : ""}>${z.active ? "Aktif" : "Nonaktif"}</button></div>
       <div class="zone-card__foot"><span>${z.lat.toFixed(5)}, ${z.lon.toFixed(5)}</span>
-        <span><button type="button" class="mini-btn" data-zone="${z.id}" data-do="edit">${icon("edit", "ic-13")}Edit</button>
+        <span class="admin-only"><button type="button" class="mini-btn" data-zone="${z.id}" data-do="edit">${icon("edit", "ic-13")}Edit</button>
           <button type="button" class="mini-btn mini-btn--danger" data-zone="${z.id}" data-do="delete">${icon("trash", "ic-13")}Hapus</button></span></div>
-    </article>`).join("") : `<p class="empty">Belum ada zona tersimpan.</p>`;
+    </article>`).join("") : `<p class="empty">${online ? "Belum ada zona tersimpan." : "Zona tampil setelah vest tersambung."}</p>`;
 }
 $("#zone-list").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-zone]");
@@ -633,16 +758,22 @@ $("#zone-form").addEventListener("submit", async (e) => {
 // ---------------- Riwayat ----------------
 async function loadHistory() {
   const type = $("#hist-type").value;
-  let evs;
+  let evs, saved = false;
   try { evs = await api(`/api/events?limit=100${type ? "&type=" + type : ""}`); }
-  catch (e) { $("#hist-list").innerHTML = `<p class="empty">Riwayat gagal dimuat: ${esc(errText(e))}</p>`; return; }
+  catch (e) {
+    if (online) { $("#hist-list").innerHTML = `<p class="empty">Riwayat gagal dimuat: ${esc(errText(e))}</p>`; return; }
+    evs = ((last && last.events) || []).filter((ev) => !type || ev.type === type);
+    saved = true;
+  }
+  $("#hist-saved").classList.toggle("hidden", !saved || !evs.length);
+  if (saved && last) $("#hist-saved").textContent = `${evs.length} kejadian terakhir yang tersimpan di HP ini. Foto tampil setelah vest tersambung.`;
   $("#hist-list").innerHTML = evs.length ? evs.map((ev) => {
     const hasLoc = ev.lat != null;
     return `<article class="event sev${Number(ev.severity)}">
       <div class="event__strip"></div>
       <div class="event__body">
         <div class="event__main">
-          ${ev.snapshot ? `<a class="event__thumb" href="/${esc(ev.snapshot)}" target="_blank" rel="noopener"><img loading="lazy" src="/${esc(ev.snapshot)}" alt="Foto kejadian"></a>` : ""}
+          ${ev.snapshot && !saved ? `<a class="event__thumb" href="/${esc(ev.snapshot)}" target="_blank" rel="noopener"><img loading="lazy" src="/${esc(ev.snapshot)}" alt="Foto kejadian"></a>` : ""}
           <div>
             <div class="event__head"><p class="event__title">${esc(evLabel(ev))}</p>
               <span class="pill ${ev.acknowledged ? "pill--green" : "pill--grey"}">${ev.acknowledged ? "Ditangani" : "Belum ditangani"}</span></div>
@@ -659,9 +790,13 @@ async function loadHistory() {
         </div>
       </div>
     </article>`;
-  }).join("") : `<p class="empty">Tidak ada aktivitas untuk filter ini.</p>`;
+  }).join("") : `<p class="empty">${saved && !last ? "Riwayat tampil setelah vest tersambung." : "Tidak ada aktivitas untuk filter ini."}</p>`;
 }
 $("#hist-type").addEventListener("change", loadHistory);
+// rekaman yang tidak tersimpan di HP ini hanya bisa diputar saat vest tersambung
+$("#hist-list").addEventListener("error", (e) => {
+  if (e.target.tagName === "AUDIO") e.target.replaceWith(Object.assign(document.createElement("p"), { className: "note", textContent: online ? "Rekaman sudah dihapus dari vest." : "Rekaman ada di vest." }));
+}, true);
 $("#hist-refresh").addEventListener("click", async () => { await loadHistory(); toast("Riwayat dimuat ulang"); });
 $("#hist-ackall").addEventListener("click", async () => {
   if (await act(() => api("/api/events/ack_all", { method: "POST" }), "Semua kejadian ditandai ditangani")) dropAlarm("*");
@@ -720,7 +855,7 @@ function buildControls(container, defs, values, onChange) {
       input = Object.assign(document.createElement("input"), { type: "text", placeholder: "x,y,w,h (0-1)", value: Array.isArray(v) ? v.join(",") : "" });
     }
     const out = document.createElement("output");
-    out.textContent = kind === "range" ? v : "";
+    out.textContent = kind === "range" ? v ?? "–" : "";
     const label = Object.assign(document.createElement("span"), { className: "ctrl__label", textContent: CTRL_LABEL[key] || key, title: key });
     input.setAttribute("aria-label", CTRL_LABEL[key] || key);
     if (kind === "range") row.append(label, out, input); else row.append(label, input);
@@ -755,6 +890,11 @@ const sendPre = debounced(async (p) => {
   catch (e) { $("#pre-msg").textContent = "Gagal: " + errText(e); }
 });
 async function loadCamera() {
+  if (!online && !$("#sensor-controls").children.length) {      // tampil lengkap, nilainya masih kosong
+    buildControls($("#sensor-controls"), SENSOR_CTRL, {}, sendSensor);
+    buildControls($("#pre-controls"), PRE_CTRL, {}, sendPre);
+    $("#sensor-msg").textContent = $("#pre-msg").textContent = "";
+  }
   const [sensor, pre, presets] = await Promise.all([api("/api/camera/sensor"), api("/api/camera/preprocess"), api("/api/camera/presets")]);
   buildControls($("#sensor-controls"), SENSOR_CTRL, sensor.sensor, sendSensor);
   buildControls($("#pre-controls"), PRE_CTRL, pre, sendPre);
@@ -800,17 +940,26 @@ $("#rec-stop").addEventListener("click", async () => {
 });
 
 // ---------------- Pengaturan ----------------
+let settingsLoaded = false;
+const cooldownFields = (c) => Object.entries(c).map(([k, v]) =>
+  `<div class="field"><label>${esc(TYPE_LABEL[k] || k)}</label><input type="number" min="0" max="86400" data-cooldown="${esc(k)}" value="${esc(v)}"></div>`).join("");
 async function loadSettings() {
+  if (!settingsLoaded && !$("#cooldowns").children.length) $("#cooldowns").innerHTML = cooldownFields({ panic: "", weapon: "", hr_high: "", hr_low: "", zone_enter: "" });
   const s = await api("/api/settings");
+  // kolom yang sedang diisi pengguna (mis. saat vest offline) tidak ditimpa
   $$("#settings-form [name]").forEach((el) => {
+    if (el._touched) return;
     const [sec, key] = el.name.split(".");
     const v = s[sec]?.[key];
     if (el.type === "checkbox") el.checked = !!v;
     else el.value = Array.isArray(v) ? v.join(",") : (v ?? "");
   });
-  $("#cooldowns").innerHTML = Object.entries(s.alerts.cooldown_s || {}).map(([k, v]) =>
-    `<div class="field"><label>${esc(TYPE_LABEL[k] || k)}</label><input type="number" min="0" max="86400" data-cooldown="${esc(k)}" value="${esc(v)}"></div>`).join("");
+  const typed = Object.fromEntries($$("[data-cooldown]").filter((el) => el._touched).map((el) => [el.dataset.cooldown, el.value]));
+  $("#cooldowns").innerHTML = cooldownFields({ ...s.alerts.cooldown_s, ...typed });
+  $$("[data-cooldown]").forEach((el) => { el._touched = el.dataset.cooldown in typed; });
+  settingsLoaded = true;
 }
+$("#settings-form").addEventListener("input", (e) => { e.target._touched = true; });
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const body = {};
@@ -821,8 +970,12 @@ $("#settings-form").addEventListener("submit", async (e) => {
   });
   body.alerts = { cooldown_s: {} };
   $$("[data-cooldown]").forEach((el) => body.alerts.cooldown_s[el.dataset.cooldown] = Number(el.value));
-  try { await api("/api/settings", { method: "PUT", body }); $("#settings-msg").textContent = "Tersimpan ✓"; toast("Pengaturan disimpan ke pocket device"); }
-  catch (err) { $("#settings-msg").textContent = "Gagal: " + errText(err); toast("Pengaturan gagal disimpan"); }
+  try {
+    if (!settingsLoaded) throw new Error("Vest offline, belum tersimpan");    // kolom lain masih kosong
+    await api("/api/settings", { method: "PUT", body });
+    $$("#settings-form input, #settings-form select").forEach((el) => { el._touched = false; });
+    $("#settings-msg").textContent = "Tersimpan ✓"; toast("Pengaturan disimpan ke vest");
+  } catch (err) { $("#settings-msg").textContent = "Gagal: " + errText(err); toast("Gagal: " + errText(err)); }
 });
 async function test(path, body) {
   try { const r = await api(path, { method: "POST", body: body || {} }); $("#test-msg").textContent = "OK" + (r && r.type ? ": " + (TYPE_LABEL[r.type] || r.type) : ""); }
@@ -856,9 +1009,8 @@ function b64uBytes(s) {
   const b = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(b, (c) => c.charCodeAt(0));
 }
-const IN_APK = /GUIDEO-APK/.test(navigator.userAgent); // aplikasi Android menerima alarm sendiri (/ws/alarm), tanpa Web Push
 function pushSupport() {
-  if (IN_APK) return "Alarm diterima langsung oleh aplikasi GUIDEO. Atur lewat tombol jalur di atas → Pengaturan. Bila dulu memakai GUIDEO di browser HP ini, matikan notifikasinya di sana supaya alarm tidak muncul dua kali.";
+  if (IN_APK) return "Alarm diterima langsung oleh aplikasi GUIDEO. Atur di menu Perangkat → Pengaturan aplikasi. Bila dulu memakai GUIDEO di browser HP ini, matikan notifikasinya di sana supaya alarm tidak muncul dua kali.";
   if (!window.isSecureContext) return "Buka aplikasi lewat alamat https (Tailscale Funnel) agar notifikasi bisa diaktifkan.";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
     return /iPhone|iPad/.test(navigator.userAgent)
@@ -896,7 +1048,7 @@ async function pushRefresh() {
     on.classList.toggle("hidden", active);
     off.classList.toggle("hidden", !active);
     on.disabled = !info.enabled;
-    st.textContent = !info.enabled ? "Notifikasi HP nonaktif di pocket device."
+    st.textContent = !info.enabled ? "Notifikasi HP nonaktif di vest."
       : Notification.permission === "denied" ? "Izin notifikasi diblokir. Buka pengaturan situs/aplikasi di HP, izinkan notifikasi, lalu tekan Aktifkan."
       : `${active ? "Aktif di HP ini" : "Belum aktif di HP ini"} · ${info.devices} HP terdaftar`
         + (info.pending ? ` · ${info.pending} notifikasi menunggu internet` : "");
@@ -907,7 +1059,7 @@ async function pushEnable() {
   if (why) throw new Error(why);
   if (await Notification.requestPermission() !== "granted") throw new Error("izin notifikasi tidak diberikan");
   const info = await api("/api/push");
-  if (!info.enabled) throw new Error("notifikasi HP nonaktif di pocket device");
+  if (!info.enabled) throw new Error("notifikasi HP nonaktif di vest");
   await pushRegister(info, true);
   store("guideo_push", "1");
 }
@@ -961,30 +1113,34 @@ if ("serviceWorker" in navigator) {
 }
 
 // ---------------- Mulai ----------------
+// Beranda langsung tampil walau vest mati; masuk baru diminta setelah vest terjangkau.
 let started = false;
 function start() {
-  if (started) { showTab(currentTab); return; } // login ulang setelah sesi habis
+  if (started) { refreshTab(); return; } // login ulang setelah sesi habis
   started = true;
   connectWs();
-  showTab(currentTab);
   if (pendingAlarm) { openAlarm(pendingAlarm); pendingAlarm = null; }
   pushResync();
 }
-(async () => {
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-  // Server mati / belum jalan: jangan tampilkan form login (menyesatkan), tampilkan status dan coba lagi.
+async function boot() {
   for (;;) {
     try {
-      const a = await api("/api/auth");
-      $("#login").classList.add("hidden");
-      $("#login-err").textContent = "";
-      if (a.auth_required && !a.logged_in) showLogin(); else start();
+      if (await checkAuth()) start();
       return;
     } catch (e) {
-      if (String(e.message).includes("login diperlukan")) return;
-      $("#login").classList.remove("hidden");
-      $("#login-err").textContent = "Server pocket device tidak bisa dihubungi (guardian belum jalan?). Mencoba lagi...";
-      await new Promise((r) => setTimeout(r, 3000));
+      setOnline(false);
+      await sleep(3000);
     }
   }
-})();
+}
+document.addEventListener("DOMContentLoaded", () => {
+  if ("serviceWorker" in navigator) {
+    // APK menyimpan berkas dashboard sendiri
+    if (IN_APK) navigator.serviceWorker.getRegistrations().then((all) => all.forEach((x) => x.unregister())).catch(() => {});
+    else navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  setOnline(false);
+  showTab(currentTab);
+  renderDisconnected();
+  boot();
+});

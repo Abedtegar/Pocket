@@ -35,12 +35,13 @@ CREATE TABLE IF NOT EXISTS camera_presets (
 );
 CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, created TEXT, payload TEXT, tries INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS push_subs (
-  endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT, created TEXT
+  endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT, created TEXT, device TEXT
 );
 """
 
 # kolom yang ditambahkan setelah database di lapangan dibuat: (tabel, kolom, tipe)
-NEW_COLUMNS = (("events", "audio", "TEXT"), ("gps_track", "src", "TEXT"), ("gps_track", "acc_m", "REAL"))
+NEW_COLUMNS = (("events", "audio", "TEXT"), ("gps_track", "src", "TEXT"), ("gps_track", "acc_m", "REAL"),
+               ("push_subs", "device", "TEXT"))
 
 ALARM_TYPES = ("panic", "weapon", "hr_high", "hr_low", "help_call", "distress")
 
@@ -218,11 +219,11 @@ class Database:
         await self.conn.commit()
 
     # ---- langganan Web Push (notifikasi HP) ----
-    async def push_sub_upsert(self, endpoint: str, p256dh: str, auth: str, ua: str, created: str) -> None:
+    async def push_sub_upsert(self, endpoint: str, p256dh: str, auth: str, ua: str, created: str, device: str | None = None) -> None:
         await self.conn.execute(
-            "INSERT INTO push_subs (endpoint, p256dh, auth, ua, created) VALUES (?,?,?,?,?) "
-            "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, ua = excluded.ua",
-            (endpoint, p256dh, auth, ua, created))
+            "INSERT INTO push_subs (endpoint, p256dh, auth, ua, created, device) VALUES (?,?,?,?,?,?) "
+            "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, ua = excluded.ua, "
+            "device = excluded.device", (endpoint, p256dh, auth, ua, created, device))
         await self.conn.commit()
 
     async def push_sub_list(self) -> list[dict]:
@@ -232,6 +233,14 @@ class Database:
         cur = await self.conn.execute("DELETE FROM push_subs WHERE endpoint = ?", (endpoint,))
         await self.conn.commit()
         return cur.rowcount > 0
+
+    async def push_sub_delete_device(self, device: str | None) -> None:
+        """Langganan milik satu perangkat; None = langganan lama yang belum terikat perangkat mana pun."""
+        await self.conn.execute("DELETE FROM push_subs WHERE device IS ?", (device,))
+        await self.conn.commit()
+
+    async def push_sub_count_old(self) -> int:
+        return (await self._all("SELECT COUNT(*) AS n FROM push_subs WHERE device IS NULL"))[0]["n"]
 
     # ---- preset kamera ----
     async def list_presets(self) -> list[dict]:

@@ -6,8 +6,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
+from ..devices import Devices
 from .auth import Auth
 from .child import router as child_router
+from .devices import router as devices_router
 from .routes import public, router
 from .ws import router as ws_router
 
@@ -28,9 +30,11 @@ def create_app(ctx) -> FastAPI:
                   openapi_url="/api/openapi.json", redoc_url=None)
     app.state.ctx = ctx
     app.state.auth = Auth(ctx.cfg.env["WEB_PASSWORD_HASH"], ctx.cfg.env["SESSION_SECRET"],
-                          ctx.cfg.path(ctx.cfg.get("storage.db", "data/guardian.db")).parent)
+                          ctx.cfg.path(ctx.cfg.get("storage.db", "data/guardian.db")).parent,
+                          ctx.devices or Devices(ctx.db))
     app.include_router(public)
     app.include_router(child_router)
+    app.include_router(devices_router)
     app.include_router(router)
     app.include_router(ws_router)
 

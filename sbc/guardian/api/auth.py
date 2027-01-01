@@ -1,7 +1,12 @@
-"""Login sederhana: satu password (hash bcrypt di .env), sesi berupa cookie bertanda tangan."""
+"""Login dashboard: password (pengelola) atau kode undangan (pemantau) -> cookie bertanda tangan berisi id perangkat.
+
+Hak diperiksa di sini dari daftar perangkat (`guardian/devices.py`), bukan dari isi cookie: mencabut perangkat atau
+mengganti perannya langsung berlaku.
+"""
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from pathlib import Path
 
@@ -9,15 +14,20 @@ import bcrypt
 from fastapi import HTTPException, Request, WebSocket
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
+from ..devices import ADMIN, NO_LOGIN, Devices
+
 log = logging.getLogger(__name__)
 
 COOKIE = "guardian_session"
-MAX_AGE = 30 * 24 * 3600
+MAX_AGE = 365 * 24 * 3600     # HP penerima alarm jangan keluar sendiri; HP yang hilang dicabut dari menu Perangkat
+# selain membaca, pemantau hanya boleh menandai kejadian dan mengatur notifikasi HP-nya sendiri
+MONITOR_WRITE = re.compile(r"/api/(events/[^/]+/ack|events/ack_all|push/(subscribe|unsubscribe))")
 
 
 class Auth:
-    def __init__(self, password_hash: str, secret: str, data_dir: Path):
+    def __init__(self, password_hash: str, secret: str, data_dir: Path, devices: Devices):
         self.password_hash = password_hash.strip()
+        self.devices = devices
         if not secret:
             f = data_dir / "session_secret"
             data_dir.mkdir(parents=True, exist_ok=True)
@@ -38,27 +48,34 @@ class Auth:
             log.error("WEB_PASSWORD_HASH bukan hash bcrypt yang valid")
             return False
 
-    def make_token(self) -> str:
-        return self.serializer.dumps({"u": "user"})
+    def make_token(self, device_id: str) -> str:
+        return self.serializer.dumps({"d": device_id})
 
-    def valid_token(self, token: str | None) -> bool:
-        if not self.enabled:
-            return True
-        if not token:
-            return False
+    def _id(self, token: str | None) -> str | None:
         try:
-            self.serializer.loads(token, max_age=MAX_AGE)
-            return True
+            data = self.serializer.loads(token or "", max_age=MAX_AGE)
         except BadSignature:
-            return False
+            return None
+        return data.get("d") if isinstance(data, dict) else None    # cookie lama tanpa id: masuk ulang sekali
+
+    def device(self, token: str | None) -> dict | None:
+        """Perangkat pemilik cookie; None = belum masuk, kedaluwarsa, atau sudah dicabut."""
+        return self.devices.get(self._id(token)) if self.enabled else NO_LOGIN
+
+    def revoked(self, token: str | None) -> bool:
+        """Cookie asli, tetapi perangkatnya sudah dicabut: HP menghapus data anak yang disimpannya."""
+        id_ = self._id(token) if self.enabled else None
+        return id_ is not None and self.devices.get(id_) is None
 
 
 def require_auth(request: Request) -> None:
-    auth: Auth = request.app.state.auth
-    if not auth.valid_token(request.cookies.get(COOKIE)):
+    dev = request.app.state.auth.device(request.cookies.get(COOKIE))
+    if dev is None:
         raise HTTPException(status_code=401, detail="login diperlukan")
+    if dev["role"] != ADMIN and request.method not in ("GET", "HEAD") and not MONITOR_WRITE.fullmatch(request.url.path):
+        raise HTTPException(status_code=403, detail="hanya pengelola yang bisa mengubah ini")
+    request.state.device = dev
 
 
-def ws_authorized(ws: WebSocket) -> bool:
-    auth: Auth = ws.app.state.auth
-    return auth.valid_token(ws.cookies.get(COOKIE))
+def ws_device(ws: WebSocket) -> dict | None:
+    return ws.app.state.auth.device(ws.cookies.get(COOKIE))

@@ -32,7 +32,7 @@ class FakeDb:
     async def push_sub_delete(self, endpoint):
         return self.subs.pop(endpoint, None) is not None
 
-    async def push_sub_upsert(self, endpoint, p256dh, auth, ua, created):
+    async def push_sub_upsert(self, endpoint, p256dh, auth, ua, created, device=None):
         self.subs[endpoint] = {"endpoint": endpoint, "p256dh": p256dh, "auth": auth, "ua": ua, "created": created}
 
 

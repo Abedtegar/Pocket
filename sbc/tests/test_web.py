@@ -11,7 +11,7 @@ from guardian.engine.event_engine import SEVERITY
 from guardian.state import State
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-SCRIPTS = ["app.js", "automation.js", "talk.js", "listen.js"]
+SCRIPTS = ["app.js", "automation.js", "talk.js", "listen.js", "devices.js"]
 
 
 def read(name):
@@ -57,6 +57,20 @@ def test_blockly_blocks_known_by_server():
 def test_service_worker_versions_match_index():
     html, sw = read("index.html"), read("sw.js")
     assert set(re.findall(r'"(/[\w.-]+\?v=\d+)"', html)) == set(re.findall(r'"(/[\w.-]+\?v=\d+)"', sw))
+
+
+def test_web_version_matches_cache():
+    """APK memilih berkas yang lebih baru antara bawaannya dan milik vest dari angka ini."""
+    assert re.search(r'name="guideo-web" content="(\d+)"', read("index.html"))[1] == re.search(r'"guideo-v(\d+)"', read("sw.js"))[1]
+
+
+def test_offline_automation_matches_server():
+    """Gagal di sini: jalankan tools/make_automation_default.py."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mad", WEB.parent / "tools" / "make_automation_default.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert read("automation-default.json") == mod.build()
 
 
 def test_dashboard_needs_no_internet():

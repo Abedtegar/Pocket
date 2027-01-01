@@ -16,6 +16,7 @@ from .bus import Bus
 from .config import load_config
 from .child import ChildLink
 from .context import AppContext
+from .devices import Devices
 from .audio.clips import ClipRecorder
 from .audio.listen import ListenManager
 from .audio.mic import MicHub
@@ -112,6 +113,8 @@ async def amain() -> None:
     snapshots = SnapshotStore(cfg.path(cfg.get("storage.snapshot_dir", "data/snapshots")))
     audio = AudioStore(cfg.path(cfg.get("storage.audio_dir", "data/audio")))
     ctx = AppContext(cfg=cfg, state=state, bus=bus, db=db, snapshots=snapshots, audio=audio)
+    ctx.devices = Devices(db)
+    await ctx.devices.load()
     tasks: list[asyncio.Task] = []
 
     # ---- output ----

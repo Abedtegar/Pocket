@@ -36,6 +36,7 @@
       say("Bicara langsung butuh HTTPS: buka lewat https://guardian.tail872fdf.ts.net"); return;
     }
     if (T.session) return;
+    if (!online) { say("Vest offline. Bicara langsung bisa dipakai setelah vest tersambung."); return; }
     T.pressed = true;
     btn.classList.add("wait");
     label.textContent = "menyambung…";
@@ -104,10 +105,10 @@
         }
       };
       s.ws.onclose = (e) => {
-        const reasons = { 4401: "Login diperlukan, muat ulang aplikasi.", 4409: "Sedang dipakai orang lain, coba lagi nanti.",
+        const reasons = { 4401: "Login diperlukan, muat ulang aplikasi.", 4403: "Hanya untuk pengelola.", 4409: "Sedang dipakai orang lain, coba lagi nanti.",
                           4503: "Speaker tidak siap: " + (e.reason || "cek kartu suara") };
         if (reasons[e.code]) say(reasons[e.code]);
-        else if (!s.ready) say("Tidak bisa menyambung ke perangkat.");
+        else if (!s.ready) say("Tidak bisa menyambung ke vest.");
         cleanup(s);
       };
       s.ws.onerror = () => {};
@@ -160,5 +161,6 @@
   btn.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); start(); } });
   btn.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") stop(); });
   document.addEventListener("visibilitychange", () => { if (document.hidden && T.session) stop(); });
+  document.addEventListener("vestlink", () => { if (!T.session) say(idleText); });
   say(idleText);
 })();

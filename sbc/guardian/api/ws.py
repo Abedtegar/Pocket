@@ -14,7 +14,8 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from ..audio.listen import RATE, ListenBusy, ListenUnavailable, is_local, ulaw8k
 from ..outputs.talk import TalkBusy, TalkUnavailable
 from ..outputs.webpush import build_payload, shows_popup
-from .auth import ws_authorized
+from ..devices import ADMIN
+from .auth import ws_device
 from .status import build_status
 
 log = logging.getLogger(__name__)
@@ -23,11 +24,16 @@ router = APIRouter()
 
 @router.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
-    if not ws_authorized(ws):
+    dev = ws_device(ws)
+    if dev is None:
         await ws.close(code=4401)
         return
     await ws.accept()
-    ctx = ws.app.state.ctx
+    with ws.app.state.auth.devices.connected(dev, ws, "dashboard", is_local(ws.scope)):
+        await _dashboard(ws, ws.app.state.ctx)
+
+
+async def _dashboard(ws: WebSocket, ctx) -> None:
     q = ctx.bus.subscribe_tagged(["event", "event_update", "dets"])
     try:
         await ws.send_json({"type": "status", "data": build_status(ctx)})
@@ -58,11 +64,16 @@ async def alarm_endpoint(ws: WebSocket, since: str = ""):
     Pesan: {"type": "hello"}, {"type": "alarm", "missed", ...payload}, {"type": "ack", "id"} (id "*" = semua).
     Sambungan putus diketahui dari ping WebSocket, jadi tidak ada pesan berkala.
     """
-    if not ws_authorized(ws):
+    dev = ws_device(ws)
+    if dev is None:
         await ws.close(code=4401)
         return
     await ws.accept()
-    ctx = ws.app.state.ctx
+    with ws.app.state.auth.devices.connected(dev, ws, "alarm", is_local(ws.scope)):
+        await _alarms(ws, ws.app.state.ctx, since)
+
+
+async def _alarms(ws: WebSocket, ctx, since: str) -> None:
     q = ctx.bus.subscribe_tagged(["event", "event_update"])  # sebelum membaca DB supaya tidak ada celah
     recv = asyncio.ensure_future(ws.receive())  # hanya untuk tahu klien pergi
     get = None
@@ -97,11 +108,20 @@ async def alarm_endpoint(ws: WebSocket, since: str = ""):
         ctx.bus.unsubscribe_tagged(q)
 
 
+async def _admin(ws: WebSocket) -> bool:
+    """Bicara dan dengar langsung hanya untuk pengelola; pemantau berbicara lewat panggilan darurat."""
+    dev = ws_device(ws)
+    if dev is None:
+        await ws.close(code=4401)
+    elif dev["role"] != ADMIN:
+        await ws.close(code=4403, reason="hanya untuk pengelola")
+    return dev is not None and dev["role"] == ADMIN
+
+
 @router.websocket("/ws/talk")
 async def talk_endpoint(ws: WebSocket):
     """Bicara langsung: pesan teks pertama {"rate": 16000}, lalu pesan biner PCM S16LE mono."""
-    if not ws_authorized(ws):
-        await ws.close(code=4401)
+    if not await _admin(ws):
         return
     await ws.accept()
     talk = ws.app.state.ctx.talk
@@ -148,8 +168,7 @@ async def talk_endpoint(ws: WebSocket):
 @router.websocket("/ws/listen")
 async def listen_endpoint(ws: WebSocket):
     """Server: {"type":"ready","rate","codec"} lalu potongan biner; {"type":"done","seconds"}. Klien: "stop"."""
-    if not ws_authorized(ws):
-        await ws.close(code=4401)
+    if not await _admin(ws):
         return
     await ws.accept()
     ctx = ws.app.state.ctx

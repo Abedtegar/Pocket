@@ -55,9 +55,9 @@
       } else if (d.type === "done") stop(s, `Selesai, ${d.seconds} s.`);
     };
     s.ws.onclose = (e) => {
-      const why = { 4401: "Login diperlukan, muat ulang aplikasi.", 4409: "Sedang didengarkan HP lain, coba lagi nanti.",
+      const why = { 4401: "Login diperlukan, muat ulang aplikasi.", 4403: "Hanya untuk pengelola.", 4409: "Sedang didengarkan HP lain, coba lagi nanti.",
                     4503: "Tidak bisa: " + (e.reason || "mikrofon tidak siap") };
-      stop(s, why[e.code] || (s.ready ? "Sambungan terputus." : "Tidak bisa menyambung ke perangkat."));
+      stop(s, why[e.code] || (s.ready ? "Sambungan terputus." : "Tidak bisa menyambung ke vest."));
     };
   }
 
@@ -74,8 +74,9 @@
     msg.textContent = text || IDLE;
   }
 
-  btn.addEventListener("click", () => { if (S) stop(S); else start(); });
+  btn.addEventListener("click", () => { if (S) stop(S); else if (online) start(); else msg.textContent = "Vest offline. Dengar langsung bisa dipakai setelah vest tersambung."; });
   // layar mati atau pindah aplikasi: jangan terus memakai kuota dan jangan mendengar tanpa sadar
   document.addEventListener("visibilitychange", () => { if (document.hidden && S) stop(S, "Berhenti karena aplikasi ditutup."); });
+  document.addEventListener("vestlink", () => { if (!S) msg.textContent = IDLE; });
   msg.textContent = IDLE;
 })();

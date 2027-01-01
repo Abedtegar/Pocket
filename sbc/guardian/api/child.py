@@ -2,22 +2,24 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from ..devices import CHILD
 from .auth import require_auth
 
 router = APIRouter(prefix="/api/child")
 
 
 class PairBody(BaseModel):
-    password: str
+    password: str = Field(max_length=200)      # password dashboard atau kode undangan HP anak
     name: str = Field("HP anak", max_length=80)
 
 
 class PasswordBody(BaseModel):
-    password: str
+    password: str = Field(max_length=200)
 
 
 class Location(BaseModel):
@@ -39,7 +41,7 @@ def child_token(request: Request):
 
 
 async def _check_password(request: Request, password: str) -> None:
-    if not request.app.state.auth.check_password(password):
+    if not await asyncio.to_thread(request.app.state.auth.check_password, password):
         await asyncio.sleep(1.0)
         raise HTTPException(403, "password salah")
 
@@ -48,12 +50,14 @@ def _view(ctx, near: bool | None = None) -> dict:
     child = ctx.state.get("child")
     return {"near": child["near"] if near is None else near, "near_via": child["near_via"], "beacon": child["beacon"] == "ok",
             "src": ctx.state.value("gps", "src"), "move_s": float(ctx.cfg.get("child.move_s", 10)),
-            "idle_s": float(ctx.cfg.get("child.idle_s", 20))}
+            "idle_s": float(ctx.cfg.get("child.idle_s", 20)),
+            "phone": re.sub(r"[^\d+]", "", str(ctx.cfg.get("child.parent_phone") or ""))[:20]}
 
 
 @router.post("/pair")
 async def pair(body: PairBody, request: Request):
-    await _check_password(request, body.password)
+    if request.app.state.auth.devices.redeem(body.password, (CHILD,)) is None:
+        await _check_password(request, body.password)
     return {"token": await request.app.state.ctx.child.pair(body.name.strip() or "HP anak")}
 
 

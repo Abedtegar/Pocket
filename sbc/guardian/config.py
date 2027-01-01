@@ -29,6 +29,7 @@ EDITABLE: dict[str, list[str] | None] = {
     "gps": ["stale_s"],
     "speaker": ["volume_pct"],
     "mic": ["enabled", "sensitivity"],
+    "child": ["parent_phone"],
 }
 CHOICES = {"mic.sensitivity": ("normal", "ramai", "mati")}
 

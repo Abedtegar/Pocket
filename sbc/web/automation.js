@@ -190,7 +190,14 @@
   function setMsg(t) { $("#au-msg").textContent = t; }
 
   async function loadFromServer() {
-    const d = await api("/api/automation");
+    let d;
+    try { d = await api("/api/automation"); AU.saved = true; }
+    catch (e) {
+      if (online || AU.ws) throw e;
+      // vest offline: editor tetap bisa dicoba dengan template bawaan
+      d = await (await fetch("/automation-default.json")).json();
+      AU.saved = false;
+    }
     AU.catalog = d.catalog;
     AU.sounds = d.catalog.sounds;
     AU.enabled = d.enabled;
@@ -225,12 +232,18 @@
     AU.loadingWs = false;
     AU.dirty = false;
     showWarnings(d.warnings, d.errors);
-    setMsg(d.is_default ? "template default (belum pernah diubah)" : "tersimpan");
+    setMsg(!AU.saved ? "vest offline: ini template bawaan, bukan aturan yang tersimpan di vest" : d.is_default ? "template default (belum pernah diubah)" : "tersimpan");
     if (!d.active && d.enabled && d.errors && d.errors.length) setMsg("aturan tersimpan rusak → sistem default dipakai");
   }
 
   async function save(enabledOverride) {
     const enabled = enabledOverride ?? $("#au-enabled").checked;
+    // susunan dari template bawaan tidak boleh menimpa aturan di vest yang belum pernah dilihat
+    if (!online || !AU.saved) {
+      $("#au-enabled").checked = AU.enabled;
+      setMsg(online ? "Belum tersimpan. Tekan Batalkan dulu untuk memuat aturan yang ada di vest." : "Vest offline, belum tersimpan. Susunan blok tetap ada selama aplikasi tidak ditutup.");
+      return;
+    }
     setMsg("menyimpan…");
     try {
       const body = { enabled, workspace: Blockly.serialization.workspaces.save(AU.ws) };
@@ -270,7 +283,7 @@
         <div class="sound__actions">${btn("preview", s, "Dengar di HP ini", "play")}${btn("device", s, "Putar di speaker perangkat", "speaker")}${
           s.builtin ? "" : btn("loud", s, "Keraskan", "loud") + btn("del", s, "Hapus", "trash")}</div>
       </div>`).join("") || `<p class="empty">Belum ada suara.</p>`;
-    } catch (e) { $("#snd-list").textContent = "gagal: " + e.message; }
+    } catch (e) { $("#snd-list").innerHTML = `<p class="empty">${online ? "Gagal dimuat: " + esc(e.message) : "Daftar suara tampil setelah vest tersambung."}</p>`; }
   }
 
   $("#snd-list").addEventListener("click", async (e) => {
@@ -400,11 +413,11 @@
     if (!AU.logTimer) { loadLog(); AU.logTimer = setInterval(loadLog, 3000); }
     try {
       await ensureBlockly();
-      if (!AU.ws) await loadFromServer();
+      if (!AU.ws || (online && !AU.saved && !AU.dirty)) await loadFromServer();
       else Blockly.svgResize(AU.ws);
     } catch (e) {
       const l = $("#blockly-loading");
-      if (l) l.textContent = "Editor blok gagal dimuat: " + e.message + " (butuh internet untuk mengambil Blockly)";
+      if (l) l.textContent = "Editor blok gagal dimuat: " + e.message + "";
     }
   };
 })();

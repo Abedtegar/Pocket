@@ -30,5 +30,6 @@ class AppContext:
     mic: Any = None
     listen: Any = None
     child: Any = None
+    devices: Any = None    # HP yang memantau (login)
     speedtest: Any = None
     extra: dict = field(default_factory=dict)

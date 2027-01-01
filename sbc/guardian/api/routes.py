@@ -12,6 +12,7 @@ from ..config import deep_merge
 from ..automation import blocks as automation_blocks
 from ..engine.event_engine import SEVERITY
 from ..outputs.sound_library import SoundError
+from ..devices import ADMIN, guess_name
 from .auth import COOKIE, MAX_AGE, require_auth
 from .status import build_status
 
@@ -25,22 +26,36 @@ def ctx_of(request: Request):
 
 # ---------------- auth ----------------
 class LoginBody(BaseModel):
-    password: str
+    password: str = Field(max_length=200)      # password dashboard atau kode undangan
+    name: str = Field("", max_length=60)
 
 
 @public.post("/api/login")
 async def login(body: LoginBody, request: Request, response: Response):
     auth = request.app.state.auth
-    if not auth.check_password(body.password):
+    role = auth.devices.redeem(body.password)
+    if role is None and await asyncio.to_thread(auth.check_password, body.password):
+        role = ADMIN
+    if role is None:
         await asyncio.sleep(1.0)  # perlambat tebak password
         raise HTTPException(401, "password salah")
+    if not auth.enabled:
+        return {"ok": True}
+    old = auth.device(request.cookies.get(COOKIE))  # masuk lagi di HP yang sama: jangan tercatat dua kali
+    if old:
+        await auth.devices.remove(old["id"])
+    ua = request.headers.get("user-agent", "")
+    dev = await auth.devices.add(body.name or guess_name(ua), role, "aplikasi" if "GUIDEO-APK" in ua else "browser")
     secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    response.set_cookie(COOKIE, auth.make_token(), max_age=MAX_AGE, httponly=True, samesite="lax", secure=secure)
+    response.set_cookie(COOKIE, auth.make_token(dev["id"]), max_age=MAX_AGE, httponly=True, samesite="lax", secure=secure)
     return {"ok": True}
 
 
 @public.post("/api/logout")
-async def logout(response: Response):
+async def logout(request: Request, response: Response):
+    dev = request.app.state.auth.device(request.cookies.get(COOKIE))
+    if dev and dev["id"]:
+        await request.app.state.auth.devices.remove(dev["id"])
     response.delete_cookie(COOKIE)
     return {"ok": True}
 
@@ -48,7 +63,10 @@ async def logout(response: Response):
 @public.get("/api/auth")
 async def auth_info(request: Request):
     auth = request.app.state.auth
-    return {"auth_required": auth.enabled, "logged_in": auth.valid_token(request.cookies.get(COOKIE))}
+    token = request.cookies.get(COOKIE)
+    dev = auth.device(token)
+    return {"auth_required": auth.enabled, "logged_in": dev is not None, "revoked": auth.revoked(token),
+            "device": dev and {k: dev[k] for k in ("id", "name", "role")}}
 
 
 # ---------------- status & riwayat ----------------
@@ -445,7 +463,8 @@ async def push_subscribe(body: PushSubBody, request: Request):
         raise HTTPException(400, "endpoint push tidak valid")
     ctx = ctx_of(request)
     await ctx.db.push_sub_upsert(body.endpoint, body.keys.p256dh, body.keys.auth,
-                                 request.headers.get("user-agent", "")[:200], ctx.cfg.now_iso())
+                                 request.headers.get("user-agent", "")[:200], ctx.cfg.now_iso(),
+                                 request.state.device["id"] or "")
     return {"ok": True, "devices": len(await ctx.db.push_sub_list())}
 
 

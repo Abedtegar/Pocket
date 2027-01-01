@@ -131,6 +131,7 @@ child:                     # HP anak: lokasinya didahulukan selama dekat vest (R
   max_acc_m: 100           # HP lebih buruk dari ini -> GPS vest bila ada; juga tidak memicu zona
   move_s: 10               # jarak laporan HP saat bergerak
   idle_s: 20               # dan saat diam
+  parent_phone: ""         # tombol "Telepon orang tua" di HP anak; diisi dari menu Perangkat, jangan di berkas ini (repo publik)
   stale_s: 45              # lokasi HP lebih tua dari ini tidak dipakai (harus > 2 x idle_s)
 
 panic:
