@@ -1,6 +1,6 @@
 # Rancangan: lokasi dari HP anak dan deteksi suara
 
-Status: **rancangan, belum ada kode** (01-01-2027). Angka bertanda (awal) adalah nilai mulai yang bisa diatur di
+Status: **kode S1–S4 jadi, belum diuji di perangkat** (01-01-2027). Model "tolong" menunggu rekaman. Angka bertanda (awal) adalah nilai mulai yang bisa diatur di
 `config.yaml` dan harus disesuaikan setelah uji di perangkat. Keputusan lanjutan ada di bagian 6.
 
 ## 1. Keputusan user (01-01-2027)
@@ -49,9 +49,10 @@ Vest tetap pusat keputusan. Tanpa HP anak, tanpa mikrofon, atau tanpa model suar
 - Pemasangan lama tanpa pilihan dianggap HP orang tua.
 
 ### 3.2 Penanda dekat: kode BLE
-- Vest memancarkan paket BLE yang tidak bisa disambung: UUID layanan GUIDEO + 8 byte kode.
-- Kode = `HMAC-SHA256(rahasia vest, menit ke-N)` dipotong 8 byte, berganti tiap 60 s (awal). HP **tidak** tahu rahasianya;
-  ia hanya mengirim balik kode yang didengar, lalu vest mencocokkannya dengan kode sekarang dan 2 sebelumnya.
+- Vest memancarkan paket BLE yang tidak bisa disambung: data pabrikan `0xFFFF` + `GUIDEO` + 8 byte kode. Bukan data layanan
+  ber-UUID 128-bit, karena saringan pemindai di sebagian HP Android tidak mengenalinya.
+- Kode **acak**, berganti tiap 60 s (`child.code_s`), jadi tidak bergantung pada jam dan tidak ada rahasia yang disimpan. HP
+  hanya mengirim balik kode yang didengar, lalu vest mencocokkannya dengan kode sekarang dan 2 sebelumnya.
 - Karena kode berganti, orang lain hanya bisa tahu "ada vest GUIDEO", bukan vest yang mana. Ini hanya benar bila alamat
   Bluetooth-nya juga berganti, jadi **harus dicek** dengan aplikasi pemindai BLE.
 - Hotspot: dianggap dekat bila permintaan masuk lewat HTTPS lokal (`api/tls.py`, hanya di `192.168.60.1`). Jangan memakai
@@ -67,8 +68,9 @@ Vest tetap pusat keputusan. Tanpa HP anak, tanpa mikrofon, atau tanpa model suar
 - `age_s` = umur lokasi menurut HP, supaya jam HP yang salah tidak berpengaruh.
 - Jalurnya selalu otomatis: hotspot bila ada, selain itu **data seluler HP anak** lewat Tailscale. Tanpa keduanya, vest
   memakai GPS sendiri.
-- Setiap 10 s saat bergerak, 30 s saat diam (awal). Perkiraan kuota di bawah 1 MB per jam.
-- Saat jauh dari vest, HP **tidak mengirim lokasi**, hanya berhenti melapor.
+- Setiap 10 s saat bergerak, 20 s saat diam (awal). Perkiraan kuota di bawah 1 MB per jam.
+- Saat jauh dari vest, HP **tidak mengirim lokasi**, hanya tanda hidup tiap 120 s supaya dashboard bisa membedakan "HP tidak di
+  dekat vest" dari "HP mati".
 - Android: layanan latar depan jenis lokasi dengan notifikasi tetap, izin lokasi "Sepanjang waktu" (agar jalan setelah
   HP di-restart), izin Perangkat di sekitar (Bluetooth), dan pengecualian baterai. Pemindaian BLE yang lama dibatasi
   Android, jadi dimulai ulang berkala.
@@ -78,9 +80,9 @@ Dievaluasi setiap detik, urut dari atas:
 
 | Syarat | Lokasi | `loc_src` |
 |---|---|---|
-| HP dekat, umur ≤ 30 s, akurasi ≤ 100 m | HP | `phone` |
+| HP dekat, umur ≤ 45 s, akurasi ≤ 100 m | HP | `phone` |
 | GPS vest punya fix ≤ 30 s | GPS vest | `gps` |
-| HP dekat, umur ≤ 30 s, akurasi > 100 m | HP, dengan lingkaran akurasi | `phone` |
+| HP dekat, umur ≤ 45 s, akurasi > 100 m | HP, dengan lingkaran akurasi | `phone` |
 | Tidak ada | Lokasi terakhir dari sumber mana pun | `last_known` |
 
 - "Dekat" hilang setelah 60 s tanpa kode sah atau hotspot (awal). Untuk kembali ke HP perlu 2 laporan berturut-turut,
@@ -126,7 +128,7 @@ Dievaluasi setiap detik, urut dari atas:
 
 ### 4.4 Deteksi
 ```
-1. Saringan : ≥ 15 dB di atas suara sekitar (±30 s terakhir) selama ≥ 200 ms           (awal)
+1. Saringan : ≥ 10 dB ("ramai": 15 dB) di atas suara sekitar selama ≥ 200 ms
 2. Model AI : potongan ±1 s, tiap ±0,5 s, hanya setelah lolos saringan
 3. Pastikan : ≥ 2 dari 3 potongan                                                       (awal)
 4. Putuskan : tabel di bawah
@@ -151,7 +153,18 @@ Dievaluasi setiap detik, urut dari atas:
 Crying/sobbing, Wail. Perkiraan ±15% beban satu kali YOLO (dihitung dari ukuran model, **belum diukur**). Perlu diubah ke
 ONNX supaya memakai `onnxruntime` yang sudah ada.
 
-**Model "tolong" (tahap terakhir):** model kecil pengenal kata, dilatih sendiri.
+**Hasil ukur teriakan di komputer** (sampel kecil: 4 teriakan, 1 tangisan, dan ±210 suara lain; bukan anak, bukan lewat mikrofon
+vest):
+
+| Keadaan | Teriakan terdeteksi | Tangisan | Salah deteksi |
+|---|---|---|---|
+| Ruang hening, Normal | 83–92% | 100% | 0–4,5% (terbanyak dari benturan keras) |
+| Ruang hening, Ramai | 58–67% | 100% | 0% |
+| Derau pesta | **0–25%** | 0–100% | 0% |
+
+Jadi **di tempat ramai teriakan sering terlewat**. Yang membedakan adalah jarak mulut ke mikrofon, dan itu baru bisa diukur di vest.
+
+**Model "tolong" (tahap terakhir):** cara merekam dan melatih ada di `model/suara/README.md`; model kecil pengenal kata, dilatih sendiri.
 - ±30 orang termasuk anak-anak, masing-masing ±20 kali "tolong" (biasa, keras, panik), direkam **lewat mikrofon vest** di
   posisi pemakaian sebenarnya.
 - Pembanding: kata mirip ("kolong", "bolong", "gotong", "tolak"), percakapan biasa, suara sekolah, jalan, dan pameran.
@@ -194,11 +207,13 @@ Deteksi suara **tidak menggantikan tombol panic**.
 
 ## 7. Langkah kerja
 
+✔ = kode jadi dan lulus uji di komputer. Kolom kanan untuk S2 dan S4 tetap harus dibuktikan di perangkat.
+
 | Langkah | Isi | Selesai bila |
 |---|---|---|
-| S1 | Mikrofon: paket `05`, firmware, penyangga, dengar langsung, rekaman. `fake_vest.py` bisa memutar file WAV | Test lulus; suara WAV terdengar di dashboard dan di rekaman |
-| S2 | Deteksi teriakan: proses suara, YAMNet, event, sensitivitas | Diuji dengan kumpulan rekaman teriakan dan suara ramai |
-| S3 | HP anak: peran, token, pengiriman lokasi, pemilih lokasi, kode BLE | Test lulus; perpindahan sumber teruji di simulasi |
-| S4 | "Tolong": alat perekam, pengumpulan data, training, `help_call` | Target bagian 5 tercapai pada orang yang tidak ikut data latih |
+| S1 ✔ | Mikrofon: paket `05`, firmware, penyangga, dengar langsung, rekaman. `fake_vest.py` bisa memutar file WAV | Test lulus; suara WAV terdengar di dashboard dan di rekaman |
+| S2 ✔ | Deteksi teriakan: proses suara, YAMNet, event, sensitivitas | Diuji dengan kumpulan rekaman teriakan dan suara ramai |
+| S3 ✔ | HP anak: peran, token, pengiriman lokasi, pemilih lokasi, kode BLE | Test lulus; perpindahan sumber teruji di simulasi |
+| S4 (alat jadi) | "Tolong": alat perekam, pengumpulan data, training, `help_call` | Target bagian 5 tercapai pada orang yang tidak ikut data latih |
 
 Event baru (`scream`, `help_call`, `distress`) mengikuti daftar tempat di `CLAUDE.md` bagian Aturan.

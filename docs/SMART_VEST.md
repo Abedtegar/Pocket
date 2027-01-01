@@ -52,11 +52,12 @@ Satu paket, angka little-endian:
 | Jenis | Arah | Isi |
 |---|---|---|
 | `01` frame | XIAO → Pi | satu JPEG |
-| `02` status | XIAO → Pi, 2 s | `{"uptime","heap","cam_ok","fps","dropped","fw"}` |
+| `02` status | XIAO → Pi, 2 s | `{"uptime","heap","cam_ok","fps","dropped","mic_ok","mic_dropped","fw"}` |
 | `03` camera state | XIAO → Pi | sama dengan `glasses/camera/state` lama, termasuk `errors` |
 | `04` log | XIAO → Pi | teks |
 | `10` camera set | Pi → XIAO | sama dengan `glasses/camera/set` lama |
-| `11` cmd | Pi → XIAO | `{"hello":true}`, `{"stream":bool}`, `{"reboot":true}` |
+| `05` audio | XIAO → Pi | u32 nomor sampel pertama + 512 sampel PCM16 mono 16 kHz. Diam sampai diminta |
+| `11` cmd | Pi → XIAO | `{"hello":true}`, `{"stream":bool}`, `{"mic":bool}`, `{"reboot":true}` |
 
 Aturan:
 - CRC salah atau panjang tidak masuk akal: buang, lalu cari penanda berikutnya.
@@ -149,7 +150,8 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 | 6 | Firmware band (`band esp32c3/`, fw 1.0.0) | Build berhasil, belum di-upload |
 | 7 | Event, otomasi, dashboard; LED, HW-BT, MQTT dihapus | **Selesai**, unit test + Chromium |
 | 8 | Skrip AP, audio, udev | Ditulis, belum pernah dijalankan di Orange Pi. Overlay I2S belum (bagian 5) |
-| 9 | Uji hardware | Menunggu hardware |
+| 9 | Mikrofon, deteksi teriakan, lokasi HP anak ([rancangan](RANCANGAN_HP_ANAK_DAN_SUARA.md), fw kamera 3.1.0) | Kode jadi, diuji dengan simulator |
+| 10 | Uji hardware | Menunggu hardware |
 
 ## 9. Urutan uji hardware
 
@@ -158,6 +160,7 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 3. Upload firmware kamera, colok ke hub, cek `/dev/guardian-cam`, fps dan `dropped` di layar Detail Perangkat.
 4. Upload firmware band, `tools/pair_band.py`, isi `band.address`, kalibrasi IR di pergelangan.
 5. `setup_ap.sh`, uji internet dari HP di hotspot, baru `--matikan-wifi-internal`. Lalu `setup_https.sh`, dan uji bicara langsung dengan 4G dimatikan.
-6. Cabut-colok kamera, matikan band, tekan panic, lalu uji 1 jam.
+6. Mikrofon dan HP anak: daftar uji di [TODO.md](TODO.md) bagian E.
+7. Cabut-colok kamera, matikan band, tekan panic, lalu uji 1 jam.
 
 Kembali ke sistem lama: pakai branch `final` dan jalankan ulang `deploy/setup_arch.sh` miliknya (memasang Mosquitto lagi).

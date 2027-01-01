@@ -95,11 +95,13 @@ class AlarmService : Service(), AlarmListener {
 
         fun sync(context: Context) {
             val intent = Intent(context, AlarmService::class.java)
-            if (Prefs(context).background) context.startForegroundService(intent) else context.stopService(intent)
+            val prefs = Prefs(context)
+            if (prefs.background && !prefs.isChild) context.startForegroundService(intent) else context.stopService(intent)
         }
     }
 }
 
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = AlarmService.sync(context)
+    override fun onReceive(context: Context, intent: Intent) =
+        if (Prefs(context).isChild) ChildService.sync(context) else AlarmService.sync(context)
 }

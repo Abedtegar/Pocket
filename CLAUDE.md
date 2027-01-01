@@ -10,7 +10,9 @@ Isi folder:
 dokumen lain, `SMART_VEST.md` yang berlaku. Kontrak ada di dua sisi dan harus diubah bersama:
 `kamera esp32s3/include/packet.h` ↔ `sbc/guardian/ingest/usb_protocol.py`, dan
 `band esp32c3/src/main.cpp` ↔ `sbc/guardian/sensors/band.py`, dan
-`/ws/alarm` di `sbc/guardian/api/ws.py` ↔ `android/core/.../AlarmClient.kt`.
+`/ws/alarm` di `sbc/guardian/api/ws.py` ↔ `android/core/.../AlarmClient.kt`, dan
+`/api/child/*` di `api/child.py` + `COMPANY`/`MAGIC` di `sensors/beacon.py` ↔ `android/core/.../ChildClient.kt`.
+`audio/mel.py` adalah masukan model di `model/suara/`: mengubahnya berarti model dibuat ulang.
 
 Sistem lama (kacamata, MQTT, LED, speaker Bluetooth) ada di branch `final`. **Jangan mengubah `final`.**
 
@@ -37,13 +39,17 @@ Kamera memakai USB dan band memakai BLE, jadi keduanya tidak butuh jaringan.
   Notifikasi HP ikut otomatis (judul dari `TITLES`) bila severity ≥ 2, sama dengan pop-up alarm.
 
 - Aplikasi Android bergantung pada `#talk-btn` (kelas `live`/`wait`), `#topbar.is-sub #nav-back`, cookie `guardian_session`,
-  dan `/api/auth`. Mengubahnya berarti mengubah `android/` juga. Repo publik: kunci tanda tangan hanya di GitHub Secrets.
+  `#listen-btn`, dan `/api/auth`. Mengubahnya berarti mengubah `android/` juga. Repo publik: kunci tanda tangan hanya di GitHub Secrets.
 
 ## Peta kode (`sbc/guardian/`)
 - `__main__.py` merakit semua komponen; `context.py` wadah komponen untuk API.
 - `ingest/` kamera USB: `usb_protocol.py` (paket), `usb_camera.py` (frame terbaru, parameter sensor). `vision/` preprocess (lapis 2), detector (ONNX/NCNN),
   processor (satu frame), worker (proses terpisah), temporal, pipeline (tempo: fps adaptif + rem termal), camera_presets (lapis 1 + preset).
 - `sensors/` band BLE, GPS, panic button, INA219 power, netcheck. `hw_gpio.py` abstraksi libgpiod v1/v2.
+- `audio/` mikrofon XIAO: `mic.py` (penyangga RAM), `listen.py` (`/ws/listen`), `clips.py` (rekaman alarm `data/audio/`), `detector.py`
+  + `worker.py` (proses terpisah; jangan diimpor di proses utama), `monitor.py` (event `scream`/`help_call`/`distress`).
+- `location.py` memilih lokasi: HP anak (`gps_phone`) selama dekat vest, selain itu GPS vest (`gps_vest`) → state `gps`.
+  `child.py` token dan bukti dekat HP anak; `sensors/beacon.py` memancarkan kode BLE acak.
 - `engine/` rules (HR sustain, baterai, offline, GPS), zones, event_engine (cooldown, simpan, dispatch).
 - `outputs/` telegram (+outbox), speaker (aplay prioritas), sound_library (WAV bawaan +
   kustom `data/sounds/`, konversi ffmpeg + penguatan ke `sound_target_lufs`), talk (bicara langsung: WebSocket
@@ -68,4 +74,5 @@ cd sbc && .venv/bin/pytest -q              # unit test (tanpa hardware)
 .venv/bin/python tools/fake_gps.py         # simulator GPS (/tmp/fake_gps)
 .venv/bin/python tools/bench_detector.py --model models/yolov5n.onnx
 .venv/bin/python tools/check_speaker.py      # uji speaker + volume tanpa guardian
+.venv/bin/python tools/record_voice.py --orang NAMA   # contoh suara "tolong" (rekaman jangan masuk git)
 ```

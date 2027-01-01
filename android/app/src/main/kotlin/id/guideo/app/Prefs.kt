@@ -29,6 +29,12 @@ class Prefs(context: Context) : AlarmStore {
         get() = p.getBoolean("background", true)
         set(v) = p.edit().putBoolean("background", v).apply()
 
+    /** Token HP anak dari vest; kosong = HP orang tua. */
+    var childToken: String
+        get() = p.getString("child_token", "")!!
+        set(v) = p.edit().putString("child_token", v).apply()
+    val isChild get() = childToken.isNotEmpty()
+
     var askedBattery: Boolean
         get() = p.getBoolean("asked_battery", false)
         set(v) = p.edit().putBoolean("asked_battery", v).apply()

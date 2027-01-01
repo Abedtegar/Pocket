@@ -101,7 +101,7 @@ mic:                       # mikrofon XIAO lewat USB kamera (docs/RANCANGAN_HP_A
   telegram: true           # rekaman ikut dikirim ke Telegram (salinan di sana TIDAK terhapus setelah retention_days)
   sensitivity: normal      # deteksi teriakan: normal | ramai | mati (bisa dari web)
   model: ../model/suara/yamnet.onnx       # teriakan dan tangisan (dibuat model/suara/build_yamnet.py)
-  word_model: ../model/suara/tolong.onnx  # kata "tolong"; belum ada -> bagian itu dilewati (tools/train_tolong.py)
+  word_model: ../model/suara/tolong.onnx  # kata "tolong"; belum ada -> bagian itu dilewati (model/suara/train_tolong.py)
   min_db: -40              # di bawah kekerasan ini (dBFS) tidak diperiksa walau sekitarnya hening. VERIFIKASI
   distress_window_s: 30    # teriakan + detak tinggi / benda tajam dalam sekian detik = alarm
   help_count: 2            # "tolong" sebanyak ini ...

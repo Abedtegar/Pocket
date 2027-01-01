@@ -53,6 +53,8 @@ Hotspot lokal: `bash deploy/setup_ap.sh`. Web: `http://192.168.60.1:8000` (hotsp
 | `weapon` | model COCO + `classes: [knife]`, tunjukkan pisau / video berisi pisau |
 | `hr_high` / `hr_low` | ketik `h` / `l` di fake_vest (tunggu `sustain_s`) |
 | `camera_offline` / `band_offline` | ketik `c` / `b` di fake_vest |
+| `scream` / `distress` | `fake_vest.py --audio teriakan.wav`, ketik `m`; `distress`: ketik `h` juga |
+| `help_call` | butuh `model/suara/tolong.onnx` ([cara membuatnya](../model/suara/README.md)) |
 | `zone_enter` | buat zona di tab Zona yang memotong lintasan fake_gps |
 | `gps_lost` | ketik `x` di fake_gps |
 | `battery_low/critical` + shutdown | `PUT /api/settings {"power":{"fake_voltage":3.45}}` (shutdown jadi dry-run selama fake_voltage aktif) |

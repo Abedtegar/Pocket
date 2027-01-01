@@ -1,6 +1,6 @@
 """Log-mel 64 pita 125-7500 Hz persis seperti YAMNet (numpy saja). Dipakai model teriakan dan model "tolong".
 
-HARUS tetap sama dengan yang dipakai saat melatih: tools/train_tolong.py mengimpor berkas ini.
+HARUS tetap sama dengan yang dipakai saat melatih: model/suara/train_tolong.py mengimpor berkas ini.
 """
 from __future__ import annotations
 

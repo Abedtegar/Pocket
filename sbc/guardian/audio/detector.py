@@ -19,7 +19,7 @@ CHUNK = RATE // 2                       # 0,5 s
 FRAME = RATE // 50                      # 20 ms
 CLASSES = {6: "teriakan", 7: "teriakan", 9: "teriakan", 10: "teriakan", 11: "teriakan", 33: "erangan",
            19: "tangisan", 20: "tangisan", 21: "tangisan", 22: "tangisan"}      # indeks YAMNet
-WORD_CLASSES = ("lain", "teriak", "tolong")     # keluaran model/suara/tolong.onnx (tools/train_tolong.py)
+WORD_CLASSES = ("lain", "teriak", "tolong")     # keluaran model/suara/tolong.onnx (model/suara/train_tolong.py)
 SENSITIVITY = {                          # lonjakan dB, skor model, skor kata
     "normal": (10.0, 0.10, 0.80),
     "ramai": (15.0, 0.20, 0.90),
@@ -79,7 +79,9 @@ class SoundDetector:
         lv = _db(np.sqrt(np.mean(x[:len(x) // FRAME * FRAME].reshape(-1, FRAME) ** 2, axis=1)))
         noise = float(np.median(np.concatenate(self._levels))) if self._levels else float(np.median(lv))
         floor = max(noise + jump, float(self.cfg.get("min_db", -40)))
-        loud = int((lv >= floor).sum()) >= 10                   # 200 ms
+        # 200 ms; seperempat detik terakhir potongan sebelumnya ikut, supaya suara di batas potongan tidak terlewat
+        near = np.concatenate([self._levels[-1][-12:], lv]) if self._levels else lv
+        loud = int((near >= floor).sum()) >= 10
         self._levels.append(lv)
         # potongan sesudah lonjakan ikut diperiksa: teriakan pendek jatuh di dua jendela model
         self._open = 2 if loud else max(0, self._open - 1)
@@ -108,10 +110,12 @@ class SoundDetector:
         return out
 
     def _count_words(self, hits) -> bool:
-        """Satu kata biasanya lolos di beberapa jendela berturut-turut: dihitung sekali sampai skornya turun."""
+        """Satu kata lolos di beberapa jendela berturut-turut: dihitung sekali sampai skornya turun, atau bertahan >= 1,25 s
+        (satu kata tidak mungkin selama itu berada di jendela 0,975 s, jadi itu kata berikutnya)."""
         for k, h in enumerate(hits):
             t = self._t - 0.25 * (1 - k)
-            if h and not self._word_hi and (not self._words or t - self._words[-1] >= 0.5):
+            since = t - self._words[-1] if self._words else 99
+            if h and since >= (1.25 if self._word_hi else 0.5):
                 self._words.append(t)
             self._word_hi = bool(h)
         self._words = [t for t in self._words if self._t - t <= float(self.cfg.get("help_window_s", 5))]

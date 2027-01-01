@@ -13,9 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -31,12 +29,14 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
@@ -83,6 +83,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        if (prefs.isChild) {
+            startActivity(Intent(this, ChildActivity::class.java))
+            return finish()
+        }
         buildViews()
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             showPanel("Android System WebView di HP ini terlalu lama. Perbarui lewat Play Store, lalu buka lagi GUIDEO.")
@@ -123,8 +127,10 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         synchronized(this) { worker.shutdown() }
         if (::tunnel.isInitialized) tunnel.close()
-        (web.parent as? ViewGroup)?.removeView(web)
-        web.destroy()
+        if (::web.isInitialized) {
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.destroy()
+        }
         super.onDestroy()
     }
 
@@ -191,12 +197,12 @@ class MainActivity : Activity() {
         ProxyController.getInstance().setProxyOverride(config.build(), { ui.post(it) }, then)
     }
 
-    /** Dipanggil dari [worker]. Tombol bicara di dashboard (talk.js) memakai kelas live/wait. */
+    /** Dipanggil dari [worker]. Tombol bicara dan dengar di dashboard (talk.js, listen.js) memakai kelas live/wait. */
     private fun isTalking(): Boolean {
         val done = CountDownLatch(1)
         var talking = false
         ui.post {
-            web.evaluateJavascript("!!document.querySelector('#talk-btn.live,#talk-btn.wait')") {
+            web.evaluateJavascript("!!document.querySelector('#talk-btn.live,#talk-btn.wait,#listen-btn.live,#listen-btn.wait')") {
                 talking = it == "true"
                 done.countDown()
             }
@@ -224,8 +230,6 @@ class MainActivity : Activity() {
     }
 
     // ---------------- tampilan ----------------
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildViews() {
         val blue = getColor(R.color.biru)
@@ -382,23 +386,12 @@ class MainActivity : Activity() {
         } else askBattery()
     }
 
-    private fun batteryFree() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-
     private fun askBattery() {
         if (prefs.askedBattery || batteryFree() || !prefs.background) return
         prefs.askedBattery = true
         AlertDialog.Builder(this).setTitle("Alarm saat HP diam")
             .setMessage("Android menghentikan aplikasi yang lama tidak dibuka. Izinkan GUIDEO berjalan di latar belakang supaya alarm tetap sampai. Pemakaian baterai HP bertambah.")
             .setPositiveButton("Lanjut") { _, _ -> openBattery() }.setNegativeButton("Nanti", null).show()
-    }
-
-    @SuppressLint("BatteryLife") // alarm keselamatan; aplikasi tidak lewat Play Store
-    private fun openBattery() {
-        try {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-        } catch (_: ActivityNotFoundException) {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        }
     }
 
     private fun settings() {
@@ -413,10 +406,14 @@ class MainActivity : Activity() {
             isChecked = prefs.allowHttp
         }
         val bg = CheckBox(this).apply { text = "Terima alarm saat aplikasi ditutup"; isChecked = prefs.background }
+        val role = Spinner(this).apply {
+            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+                listOf("HP orang tua: dashboard dan alarm", "HP anak: kirim lokasi dan tombol darurat"))
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), 0)
-            listOf(title("Nama vest"), host, title("IP vest di jaringan lokal"), ip, http, bg,
+            listOf(title("Peran HP ini"), role, title("Nama vest"), host, title("IP vest di jaringan lokal"), ip, http, bg,
                 Button(context).apply {
                     text = if (batteryFree()) "Izin baterai: sudah" else "Izinkan latar belakang (baterai)"
                     isEnabled = !batteryFree()
@@ -439,10 +436,42 @@ class MainActivity : Activity() {
                 else -> {
                     prefs.host = h; prefs.manualIp = a; prefs.allowHttp = http.isChecked; prefs.background = bg.isChecked
                     dialog.dismiss()
+                    if (role.selectedItemPosition == 1) return@setOnClickListener becomeChild()
                     stopService(Intent(this, AlarmService::class.java)) // dinyalakan lagi dengan pengaturan baru di onStart
                     recreate()
                 }
             }
+        }
+    }
+
+    /** HP anak dipasangkan dengan password dashboard; sesudahnya dashboard tidak bisa dibuka di HP ini. */
+    private fun becomeChild() {
+        val name = EditText(this).apply { hint = "Nama HP, mis. HP Budi"; setText(Build.MODEL); isSingleLine = true }
+        val pass = EditText(this).apply { hint = "Password dashboard"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(name); addView(pass)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Jadikan HP anak")
+            .setMessage("HP ini hanya akan mengirim lokasinya saat dekat vest dan punya tombol darurat. Dashboard dan alarm tidak tersedia. " +
+                "Bila sudah ada HP anak lain, HP itu otomatis dilepas.")
+            .setView(box).setPositiveButton("Pasangkan", null)
+            .setNegativeButton("Batal") { _, _ -> stopService(Intent(this, AlarmService::class.java)); recreate() }
+            .setCancelable(false).show()
+        val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        button.setOnClickListener {
+            button.isEnabled = false
+            val (n, p) = name.text.toString().trim() to pass.text.toString()
+            ChildActivity.withVest(this) { api, path -> prefs.childToken = api.pair(path, p, n) }
+                .then({ error -> button.isEnabled = true; pass.error = error }) {
+                    dialog.dismiss()
+                    // sesi orang tua tidak boleh tertinggal di HP anak
+                    CookieManager.getInstance().removeAllCookies(null)
+                    CookieManager.getInstance().flush()
+                    AlarmService.sync(this)
+                    recreate()
+                }
         }
     }
 

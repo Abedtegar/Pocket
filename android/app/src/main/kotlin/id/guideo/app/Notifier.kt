@@ -9,6 +9,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import id.guideo.core.Alarm
+import id.guideo.core.PanicState
 
 class Notifier(private val context: Context) {
     private val nm = context.getSystemService(NotificationManager::class.java)
@@ -19,14 +20,14 @@ class Notifier(private val context: Context) {
         fun channel(id: String, name: String, importance: Int, setup: NotificationChannel.() -> Unit = {}) =
             nm.createNotificationChannel(NotificationChannel(id, name, importance).apply(setup))
         channel(ALARM, "Alarm", NotificationManager.IMPORTANCE_HIGH) {
-            description = "Panic, senjata, detak jantung, dan perangkat terputus. Memakai volume alarm."
+            description = "Panic, senjata, teriakan, detak jantung, dan perangkat terputus. Memakai volume alarm."
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), sound)
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 600, 300, 600)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         channel(QUIET, "Alarm saat aplikasi terbuka", NotificationManager.IMPORTANCE_LOW)
-        channel(LINK, "Alarm tidak bisa diterima", NotificationManager.IMPORTANCE_DEFAULT)
+        channel(LINK, "Sambungan dan panggilan darurat", NotificationManager.IMPORTANCE_DEFAULT)
         channel(SERVICE, "GUIDEO aktif", NotificationManager.IMPORTANCE_MIN)
     }
 
@@ -56,6 +57,14 @@ class Notifier(private val context: Context) {
     fun service(text: String): Notification = builder(SERVICE, "GUIDEO aktif", text).setOngoing(true).build()
     fun updateService(text: String) = nm.notify(ID_SERVICE, service(text))
 
+    /** HP anak: hasil panggilan darurat, supaya terlihat walau aplikasi lain sedang dibuka. */
+    fun panic(s: PanicState) = when (s) {
+        PanicState.Sending -> {}
+        PanicState.Delivered -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat diterima vest", "Orang tua sedang diberi tahu.").setAutoCancel(true).build())
+        is PanicState.Retrying -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat BELUM terkirim", "${s.reason}. Mencoba lagi…").setOnlyAlertOnce(true).build())
+        is PanicState.Failed -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat GAGAL", "${s.reason}. Telepon orang tua atau cari orang dewasa.").build())
+    }
+
     fun linkLost(text: String) = nm.notify(ID_LINK, builder(LINK, "Alarm tidak bisa diterima", text).build())
     fun linkOk() = nm.cancel(ID_LINK)
 
@@ -63,6 +72,7 @@ class Notifier(private val context: Context) {
         const val ID_SERVICE = 1
         private const val ID_ALARM = 2
         private const val ID_LINK = 3
+        private const val ID_PANIC = 4
         private const val ALARM = "alarm"
         private const val QUIET = "alarm_senyap"
         private const val LINK = "sambungan"

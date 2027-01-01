@@ -1,6 +1,6 @@
 # TODO smart vest
 
-Diperbarui 01-01-2027. B, C1–C4, dan D1 sudah ditulis dan lulus test di komputer; **belum ada yang diuji di Orange Pi**.
+Diperbarui 01-01-2027. B, C1–C4, D1, D2, dan E1–E3 sudah ditulis dan lulus test di komputer; **belum ada yang diuji di Orange Pi**.
 
 ## A. Ukur di Orange Pi
 - [ ] Jalankan ulang `bash deploy/setup_arch.sh` (unit systemd berubah), lalu `journalctl -u guardian | grep -E "batas kecepatan|proses vision"`.
@@ -31,8 +31,15 @@ Diperbarui 01-01-2027. B, C1–C4, dan D1 sudah ditulis dan lulus test di komput
 - [ ] D3. Deteksi dibantu HP selama aplikasi terbuka di jaringan lokal. Vest tetap mendeteksi sendiri.
 
 ## E. Lokasi HP anak dan deteksi suara
-Rancangan: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md). Belum ada kode.
-- [ ] E1. Mikrofon XIAO: dengar langsung dan rekaman alarm.
-- [ ] E2. Deteksi teriakan dan tangisan.
-- [ ] E3. Peran HP anak, lokasi dari HP, kode BLE.
-- [ ] E4. Deteksi "tolong".
+Rancangan: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md). **Belum diuji di perangkat.**
+- [x] E1. Mikrofon XIAO: dengar langsung dan rekaman alarm (firmware 3.1.0).
+- [x] E2. Deteksi teriakan dan tangisan. Di tempat ramai masih sering terlewat (hasil ukur di rancangan 4.4).
+- [x] E3. Peran HP anak, lokasi dari HP, kode BLE, tombol darurat.
+- [ ] E4. Deteksi "tolong": alat rekam dan skrip latih jadi, **menunggu rekaman ±30 orang** (`model/suara/README.md`).
+
+Urutan uji di perangkat:
+1. `.venv/bin/python tools/make_sounds.py listen.wav` (bunyi pembuka dengar langsung), upload firmware kamera 3.1.0.
+2. Detail Perangkat → kartu Mikrofon: naik saat bertepuk tangan, `mic_dropped` tidak terus bertambah, fps video tidak turun.
+3. Dengar langsung, lalu teriak dari pemakai vest di kelas dan di tempat ramai. Catat yang terdeteksi dan alarm palsu per jam.
+4. Pasangkan HP anak. Lihat "Di dekat vest" dengan Bluetooth saja (di luar hotspot), dan band tidak ikut terputus.
+5. Kunci HP anak 2 jam, periksa jeda laporan di dashboard. Coba tombol darurat dari dekat dan dari jauh.

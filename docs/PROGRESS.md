@@ -12,8 +12,9 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > di hotspot (satu alamat). 146 unit test lulus; **belum diuji di Orange Pi**. Nilai termal di bawah (75/68 °C) sudah lama.
 > 01-01-2027: aplikasi Android (`android/`, tahap A dan B) selesai ditulis, 148 unit test vest + 9 test inti APK lulus.
 > **Belum diuji di HP sungguhan.** Build otomatis di GitHub Actions belum bisa jalan: akun GitHub terkunci karena tagihan.
-> 01-01-2027: rancangan lokasi dari HP anak dan deteksi suara lewat mikrofon XIAO ditulis, **belum ada kode**:
-> [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md).
+> 01-01-2027: mikrofon XIAO (dengar langsung, rekaman alarm, deteksi teriakan) dan lokasi dari HP anak selesai ditulis di vest,
+> firmware kamera 3.1.0, dan APK. **Belum diuji di perangkat.** Deteksi "tolong" menunggu rekaman ±30 orang.
+> Rancangan dan hasil ukur: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md).
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
 ---

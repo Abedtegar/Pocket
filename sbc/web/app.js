@@ -387,7 +387,7 @@ function renderMic(m) {
     : "deteksi teriakan aktif" + (m.noise_db != null ? ` · sekitar ${Math.round(m.noise_db)} dB` : "");
 }
 function renderChild(c) {
-  const seen = c.seen_age_s != null && c.seen_age_s < 120;
+  const seen = c.seen_age_s != null && c.seen_age_s < 300;   // jauh dari vest, HP melapor tiap 2 menit
   const where = !seen ? "tidak melapor" + (c.seen_age_s != null ? ` sejak ${fmtAge(c.seen_age_s)}` : "")
     : c.near ? "di dekat vest" : "tidak di dekat vest";
   $("#s-child").textContent = !c.paired ? "Belum ada" : !seen ? "Tidak melapor" : c.near ? "Dekat vest" : "Jauh";

@@ -39,6 +39,7 @@ class VestIntegrationTest {
     private val ports = List(2) { ServerSocket(0) }.map { s -> s.localPort.also { s.close() } }
     private val vest = Vest("vest.test", ports[0], ports[1])
     private lateinit var server: Process
+    private lateinit var answers: java.io.BufferedReader
     private lateinit var trusting: OkHttpClient
 
     private fun path(route: Route = Route.LOCAL, key: String = "a", plain: Boolean = false) =
@@ -47,10 +48,13 @@ class VestIntegrationTest {
     private fun startServer() {
         server = ProcessBuilder(System.getenv("GUARDIAN_PY"), File("src/test/python/vest.py").absolutePath,
             dir.root.path, "${vest.tlsPort}", "${vest.plainPort}").redirectError(ProcessBuilder.Redirect.INHERIT).start()
-        assertEquals("siap", server.inputStream.bufferedReader().readLine())
+        answers = server.inputStream.bufferedReader()
+        assertEquals("siap", answers.readLine())
     }
     private fun stopServer() { server.destroyForcibly().waitFor() }
     private fun command(s: String) { server.outputStream.write("$s\n".toByteArray()); server.outputStream.flush() }
+
+    private fun ask(s: String): String { command("$s x"); return answers.readLine() }
 
     @Before fun setUp() {
         assumeTrue("GUARDIAN_PY tidak diisi", !System.getenv("GUARDIAN_PY").isNullOrEmpty())
@@ -163,6 +167,81 @@ class VestIntegrationTest {
         assertTrue(seen[1].startsWith("alarm a2"))                                                     // a1 tidak terulang
         client.stop(); t.join(5000)
         assertTrue(!t.isAlive)
+    }
+
+    @Test fun `hp anak dipasangkan, lokasinya diterima hanya saat dekat, dan darurat sampai`() {
+        // lewat HTTP: tidak dihitung sebagai hotspot, jadi kedekatan hanya dari kode BLE
+        val p = path(Route.INTERNET, plain = true)
+        val http = VestHttp(vest)
+        val api = ChildApi(vest, http)
+        try { api.pair(p, "salah", "HP"); fail("password salah diterima") } catch (_: WrongPasswordException) { }
+        val token = api.pair(p, "rahasia", "HP Budi")
+        val child = Request.Builder().url(p.baseUrl(vest) + "/api/status").header("Authorization", "Bearer $token").build()
+        assertEquals(401, http.client(p).newCall(child).execute().use { it.code })                     // bukan kunci dashboard
+
+        val log = LinkedBlockingQueue<Any>()
+        var online = true
+        val keeper = RouteKeeper(object : Networks {
+            override fun local() = emptyList<VestPath>()
+            override fun internet() = if (online) p else throw NoPathException("HP tidak punya internet, nyalakan data seluler")
+        }, http::probe)
+        val client = ChildClient(api, keeper, token, object : ChildSource {
+            override fun fix() = Fix(-7.25, 112.75, 12.0, 1.0)
+            override fun battery() = 77
+        }, object : ChildListener {
+            override fun onNearHint(near: Boolean) { log += near }
+            override fun onState(state: ChildState) { log += state }
+            override fun onPanic(state: PanicState) { log += state }
+        }, farEveryS = 30.0, settleS = 0.2, panicWaitS = listOf(1))
+        fun <T> until(what: String, pick: (Any) -> T?): T {
+            val end = System.nanoTime() + 10_000_000_000
+            while (System.nanoTime() < end) pick(log.poll(10, TimeUnit.SECONDS) ?: break)?.let { return it }
+            throw AssertionError("tidak terjadi: $what")
+        }
+        fun state(what: String, f: (ChildState) -> Boolean) = until(what) { (it as? ChildState)?.takeIf(f) }
+        fun hp() = org.json.JSONObject(ask("hp"))
+        val t = thread { client.run() }
+        state("laporan dari jauh") { !it.hint && it.okAt != null }
+        assertTrue(hp().run { isNull("lat") && !getBoolean("near") && getInt("battery") == 77 })       // jauh: tanpa lokasi
+
+        client.heard(ask("kode"))
+        state("dekat") { it.near }
+        val end = System.nanoTime() + 5_000_000_000
+        while (!hp().getBoolean("near") && System.nanoTime() < end) Thread.sleep(50)
+        hp().run { assertEquals(-7.25, getDouble("lat"), 0.0); assertEquals("ble", getString("near_via")) }
+
+        online = false; client.kick(); keeper.check(Mode.AUTO); keeper.check(Mode.AUTO)
+        client.panic(); client.panic()                                                                 // ketukan ganda
+        until("gagal dilaporkan") { (it as? PanicState.Retrying)?.also { r -> assertTrue(r.reason.contains("seluler")) } }
+        assertTrue(hp().isNull("panic"))
+        online = true
+        until("terkirim") { it as? PanicState.Delivered }
+        hp().getJSONObject("panic").run {
+            assertEquals("phone", getString("loc_src")); assertEquals(112.75, getDouble("lon"), 0.0)
+        }
+
+        assertEquals("lepas", ask("lepas")); client.kick()
+        state("dilepas") { it.revoked }
+        t.join(5000); assertTrue(!t.isAlive)
+        client.panic()
+        until("darurat ditolak") { it as? PanicState.Failed }
+        api.unpair(p, token, "apa saja")                                                               // sudah lepas: boleh keluar
+    }
+
+    @Test fun `di hotspot hp anak dianggap dekat tanpa bluetooth, dan keluar butuh password`() {
+        val api = ChildApi(vest, VestHttp(vest, trusting))
+        val token = api.pair(path(), "rahasia", "HP")
+        assertTrue(api.location(path(), token, null, null, null).near)
+        try { api.unpair(path(), token, "salah"); fail("password salah diterima") } catch (_: WrongPasswordException) { }
+        assertTrue(api.location(path(), token, null, null, null).near)
+        api.unpair(path(), token, "rahasia")
+        try { api.location(path(), token, null, null, null); fail("token lama masih berlaku") } catch (_: RevokedException) { }
+    }
+
+    @Test fun `kode ble hanya dari vest`() {
+        val code = ByteArray(8) { (it * 30).toByte() }
+        assertEquals("001e3c5a7896b4d2", Beacon.code("GUIDEO".toByteArray() + code))
+        for (bad in listOf(null, code, "GUIDEX".toByteArray() + code, "GUIDEO".toByteArray() + code + 1)) assertEquals(null, Beacon.code(bad))
     }
 
     private fun assertThrowsIo(f: () -> Unit) { try { f() } catch (_: IOException) { return }; fail("harus gagal") }

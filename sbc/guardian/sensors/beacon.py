@@ -1,8 +1,9 @@
 """Pemancar kode BLE "vest ada di dekat sini" untuk HP anak, lewat BlueZ (LEAdvertisingManager1).
 
-Paket tidak bisa disambung: data layanan UUID GUIDEO + 8 byte kode acak. Tiap `child.code_s` iklan lama dilepas dan
-yang baru didaftarkan, supaya kode DAN alamat acaknya berganti. UUID HARUS sama dengan `BEACON_UUID` di
-android/core/.../ChildClient.kt. Hanya memancar selama ada HP anak yang dipasangkan.
+Paket tidak bisa disambung: data pabrikan COMPANY + MAGIC + 8 byte kode acak. Tiap `child.code_s` iklan lama dilepas dan
+yang baru didaftarkan, supaya kode DAN alamat acaknya berganti. COMPANY dan MAGIC HARUS sama dengan `Beacon` di
+android/core/.../ChildClient.kt (dicek tests/test_child.py). Bukan data layanan: saringan pemindai di sebagian HP
+Android tidak mengenali UUID 128-bit di sana, sehingga kode tidak terdengar saat layar mati. Hanya memancar selama ada HP anak yang dipasangkan.
 """
 from __future__ import annotations
 
@@ -11,7 +12,8 @@ import logging
 
 log = logging.getLogger(__name__)
 
-UUID = "6e1d0010-5d1c-4f0a-9a53-47554944454f"
+COMPANY = 0xFFFF        # nomor untuk pemakaian sendiri, tidak dimiliki perusahaan mana pun
+MAGIC = b"GUIDEO"
 PATH = "/id/guideo/beacon"
 MANAGER = "org.bluez.LEAdvertisingManager1"
 
@@ -30,8 +32,8 @@ def _interface(code: bytes):
             return "broadcast"
 
         @dbus_property(access=PropertyAccess.READ)
-        def ServiceData(self) -> "a{sv}":  # noqa: F722
-            return {UUID: Variant("ay", code)}
+        def ManufacturerData(self) -> "a{qv}":  # noqa: F722
+            return {COMPANY: Variant("ay", MAGIC + code)}
 
         @method()
         def Release(self):

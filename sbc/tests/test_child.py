@@ -3,6 +3,7 @@ import asyncio
 import shutil
 import sqlite3
 import subprocess
+from pathlib import Path
 import time
 
 import bcrypt
@@ -200,7 +201,7 @@ def test_old_database_gets_new_columns(tmp_path):
 def test_beacon_registers_rotating_code_with_bluez(tmp_path):
     pytest.importorskip("dbus_fast")
     import beacon_bluez
-    from guardian.sensors.beacon import UUID, Beacon
+    from guardian.sensors.beacon import COMPANY, MAGIC, Beacon
     daemon = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address=1"],
                               stdout=subprocess.PIPE, text=True)
     addr = daemon.stdout.readline().strip()
@@ -219,9 +220,10 @@ def test_beacon_registers_rotating_code_with_bluez(tmp_path):
         assert st.value("child", "beacon") == "ok" and len(fake.seen) >= 3 and len(fake.active) <= 1
         props = fake.seen[-1]
         assert props["Type"].value == "broadcast"
-        code = props["ServiceData"].value[UUID].value
-        assert len(code) == 8 and len({bytes(p["ServiceData"].value[UUID].value) for p in fake.seen}) == len(fake.seen)
-        assert child.report(code=bytes(code).hex(), local=False, lat=None, lon=None, acc_m=None, age_s=0, battery=None)
+        sent = [bytes(p["ManufacturerData"].value[COMPANY].value) for p in fake.seen]
+        assert all(s.startswith(MAGIC) and len(s) == len(MAGIC) + 8 for s in sent) and len(set(sent)) == len(sent)
+        code = sent[-1][len(MAGIC):]
+        assert child.report(code=code.hex(), local=False, lat=None, lon=None, acc_m=None, age_s=0, battery=None)
         await child.unpair()
         await asyncio.sleep(0.3)
         assert not fake.active and st.value("child", "beacon") is None
@@ -236,3 +238,14 @@ def test_beacon_registers_rotating_code_with_bluez(tmp_path):
     finally:
         daemon.kill()
         daemon.wait()
+
+
+def test_beacon_and_api_constants_match_android():
+    import re
+    from guardian.sensors.beacon import COMPANY, MAGIC
+    kt = (Path(__file__).resolve().parents[2] / "android/core/src/main/kotlin/id/guideo/core/ChildClient.kt").read_text()
+    assert int(re.search(r"COMPANY = (0x\w+)", kt)[1], 16) == COMPANY
+    assert re.search(r'MAGIC = "(\w+)"', kt)[1].encode() == MAGIC
+    from guardian.api.child import router
+    ours = {r.path for r in router.routes}
+    assert {"/api/child/" + p for p in re.findall(r'"/api/child/(\w+)"', kt)} <= ours

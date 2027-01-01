@@ -95,6 +95,22 @@ def test_word_counted_once_per_utterance():
     assert not say([0, 0]) and not say([0.95, 0])
 
 
+def test_two_words_without_pause_count_as_two():
+    d = SoundDetector({"help_count": 2, "help_window_s": 5}, (f := Fake()).s, f.w)
+    quiet(d)
+    f.tolong = [0.95, 0.95]                                 # skor tidak sempat turun di antara dua kata
+    assert [d.process(noise(-15), False, "normal")["help"] for _ in range(3)] == [False, False, True]
+
+
+def test_sound_on_chunk_edge_is_loud():
+    d = SoundDetector({}, (f := Fake()).s, f.w)
+    quiet(d)
+    loud, soft = np.frombuffer(noise(-15), np.int16), np.frombuffer(noise(-60), np.int16)
+    half = 1920                                             # 120 ms di tiap sisi batas: 240 ms seluruhnya
+    d.process(np.concatenate([soft[:-half], loud[:half]]).tobytes(), False, "normal")
+    assert d.process(np.concatenate([loud[:half], soft[:-half]]).tobytes(), False, "normal")["loud"]
+
+
 def test_fusion():
     now = 1000.0
     scream = {"scream": True, "label": "teriakan", "score": 0.7}
