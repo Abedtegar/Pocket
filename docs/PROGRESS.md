@@ -8,6 +8,7 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > 01-01-2027: software vest selesai ditulis (kamera USB, band BLE, dashboard, otomasi, skrip hotspot/audio, dua firmware).
 > 131 unit test lulus dan alur penuh jalan dengan `tools/fake_vest.py`; **belum diuji di hardware**. Langkah
 > berikutnya: SMART_VEST.md bagian 9, mulai dari `deploy/check_i2s.sh`.
+> Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
 ---
 
