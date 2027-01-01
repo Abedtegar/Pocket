@@ -29,3 +29,10 @@ Diperbarui 01-01-2027. B, C1–C4, dan D1 sudah ditulis dan lulus test di komput
 - [x] D1. HTTPS lokal dengan alamat Tailscale yang sama (`deploy/setup_https.sh`). Butuh hotspot Tenda.
 - [x] D2. APK Android (`android/`, tahap A dan B): dashboard, tombol jalur, mikrofon, alarm latar belakang. **Belum diuji di HP.**
 - [ ] D3. Deteksi dibantu HP selama aplikasi terbuka di jaringan lokal. Vest tetap mendeteksi sendiri.
+
+## E. Lokasi HP anak dan deteksi suara
+Rancangan: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md). Belum ada kode.
+- [ ] E1. Mikrofon XIAO: dengar langsung dan rekaman alarm.
+- [ ] E2. Deteksi teriakan dan tangisan.
+- [ ] E3. Peran HP anak, lokasi dari HP, kode BLE.
+- [ ] E4. Deteksi "tolong".
