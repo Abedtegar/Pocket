@@ -142,7 +142,7 @@ class VestIntegrationTest {
 
     @Test fun `alarm datang langsung, yang terlewat dikirim ulang sekali, dan sesi habis diberitahukan`() {
         val log = LinkedBlockingQueue<String>()
-        val store = object : AlarmStore { override var lastTs = ""; override var seenIds = emptyList<String>() }
+        val store = object : AlarmStore { override var lastSeq = -1L; override var seenIds = emptyList<String>() }
         var cookie: String? = null
         val http = VestHttp(vest, trusting)
         val keeper = RouteKeeper(object : Networks {
@@ -152,7 +152,7 @@ class VestIntegrationTest {
         val client = AlarmClient(vest, http, keeper, { cookie }, store, object : AlarmListener {
             override fun onAlarm(alarm: Alarm) { log += "alarm ${alarm.id} ${alarm.severity} ${alarm.missed}" }
             override fun onHandled(id: String) { log += "ditangani $id" }
-            override fun onCall(id: String, ringing: Boolean, on: Boolean) { if (id.isNotEmpty()) log += "panggilan $id $ringing" }
+            override fun onCall(id: String, ringing: Boolean, ring: Int) { if (id.isNotEmpty()) log += "panggilan $id $ringing" }
             override fun onRecording(r: Recording, http: OkHttpClient, baseUrl: String, cookie: String) {
                 val req = Request.Builder().url(baseUrl + r.url).header("Cookie", cookie).build()
                 log += "rekaman ${r.id} " + http.newCall(req).execute().use { it.body!!.string().take(4) }
@@ -186,6 +186,19 @@ class VestIntegrationTest {
         assertEquals("rekaman a2 OggS", next())
         client.stop(); t.join(5000)
         assertTrue(!t.isAlive)
+        // database vest dibuat baru, nomornya mulai lagi dari awal: alarm di sana tetap datang
+        store.lastSeq = 1000
+        command("simpan a3")
+        val again = AlarmClient(vest, http, keeper, { cookie }, store, object : AlarmListener {
+            override fun onAlarm(alarm: Alarm) { log += "alarm ${alarm.id}" }
+            override fun onHandled(id: String) {}
+            override fun onConnected(route: Route) {}
+            override fun onDisconnected(reason: String, needLogin: Boolean) {}
+        })
+        val t2 = thread { again.run() }
+        assertEquals("alarm a3", generateSequence { next() }.first { it == "alarm a3" || it == "(tidak ada)" })
+        again.stop(); t2.join(5000)
+        assertTrue("${store.lastSeq}", store.lastSeq in 1..10)
     }
 
     @Test fun `hp anak dipasangkan, lokasinya diterima hanya saat dekat, dan darurat sampai`() {
@@ -204,6 +217,7 @@ class VestIntegrationTest {
             override fun local() = emptyList<VestPath>()
             override fun internet() = if (online) p else throw NoPathException("HP tidak punya internet, nyalakan data seluler")
         }, http::probe)
+        var saved: String? = null
         val heard = LinkedBlockingQueue<ByteArray>()
         val mic = java.util.concurrent.atomic.AtomicReference<((ByteArray) -> Unit)?>()
         val audio = object : CallAudio {
@@ -218,6 +232,7 @@ class VestIntegrationTest {
             override fun onNearHint(near: Boolean) { log += near }
             override fun onState(state: ChildState) { log += state }
             override fun onPanic(state: PanicState) { log += state }
+            override fun onPanicId(id: String?) { saved = id }
         }, audio, farEveryS = 30.0, settleS = 0.2, panicWaitS = listOf(1))
         fun <T> until(what: String, pick: (Any) -> T?): T {
             val end = System.nanoTime() + 10_000_000_000
@@ -253,33 +268,54 @@ class VestIntegrationTest {
         assertEquals(0x33.toByte(), heard.poll(5, TimeUnit.SECONDS)!![0])
         mic.get()!!(ByteArray(320) { 0x22 })
         assertEquals("34", ask("suara"))
-        // dimatikan lalu dinyalakan lagi: kejadian yang sama, berdering lagi
+        // dimatikan lalu dinyalakan lagi: darurat baru, dan orang tua yang masih mendengar tidak terputus
         fun call() = org.json.JSONObject(ask("panggilan"))
         fun waitCall(what: String, f: (org.json.JSONObject) -> Boolean) {
             repeat(100) { if (f(call())) return; Thread.sleep(50) }
             fail("tidak terjadi: $what, ${call()}")
         }
-        val id = call().getString("id")
+        val first = call().getString("id")
         client.panic.off()
         until("dimatikan") { it as? PanicState.Off }
         waitCall("mati di vest") { !it.getBoolean("on") }
         assertEquals(null, mic.get())
         client.panic.on()
-        live(null)
-        assertEquals(id, call().getString("id"))
+        live("HP Ibu")
+        val id = call().getString("id")
+        assertTrue(id != first)
         // vest mati di tengah panggilan, lalu hidup lagi: dilanjutkan
         stopServer()
         until("terputus") { (it as? PanicState.Live)?.takeIf { l -> !l.connected } }
         startServer()
         live(null)
         assertEquals(id, call().getString("id"))
+        // aplikasi HP anak dimatikan sistem, lalu dijalankan lagi: panggilan yang sama dilanjutkan
+        assertEquals(id, saved)
+        client.panic.stop()
+        fun line(report: (PanicState) -> Unit) = PanicLine(api, keeper, token, { api.panic(it, token, null, null, 77) }, audio, report, listOf(1), 60) { saved = it }
+        for (i in 0 until 100) if (mic.get() != null) Thread.sleep(20)
+        assertEquals(null, mic.get())
+        assertEquals(id, saved)
+        val second = line { log += it }
+        second.resume(id)
+        live(null)
+        assertEquals(id, call().getString("id"))
         command("ack $id")
-        until("ditandai aman") { it as? PanicState.Ended }
+        assertTrue(until("ditandai aman") { it as? PanicState.Ended }.safe)
+        repeat(50) { if (saved != null) Thread.sleep(20) }
+        assertEquals(null, saved)
+        // panggilan yang dilanjutkan ternyata sudah selesai, dan tombolnya ditekan lagi: darurat baru
+        second.resume(id); second.on()
+        live(null)
+        assertTrue(id != call().getString("id") && saved == call().getString("id"))
+        command("tak_dijawab x")
+        assertTrue(!until("tidak ada yang menjawab") { it as? PanicState.Ended }.safe)
+        second.stop()
 
         assertEquals("lepas", ask("lepas")); client.kick()
         state("dilepas") { it.revoked }
         t.join(5000); assertTrue(!t.isAlive)
-        client.panic.on()
+        line { log += it }.on()
         until("darurat ditolak") { it as? PanicState.Failed }
         client.stop()
         api.unpair(p, token, "apa saja")                                                               // sudah lepas: boleh keluar

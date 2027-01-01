@@ -21,7 +21,8 @@ data class Recording(val id: String, val ts: String, val title: String, val url:
 
 /** Ingatan antar-restart: alarm terakhir yang diterima, supaya yang terlewat diminta ulang dan tidak ada yang ganda. */
 interface AlarmStore {
-    var lastTs: String
+    /** Nomor urut kejadian terakhir di vest (`seq`), -1 = belum pernah tersambung. Bukan jam, karena jam vest bisa mundur. */
+    var lastSeq: Long
     var seenIds: List<String>
 }
 
@@ -29,8 +30,8 @@ interface AlarmListener {
     fun onAlarm(alarm: Alarm)
     /** Alarm ditangani (di HP ini atau HP lain); "*" = semua. */
     fun onHandled(id: String)
-    /** Panggilan darurat [id] sedang berdering, atau sudah tidak (dijawab, selesai; id kosong = tidak ada). [on]: tombolnya masih menyala. */
-    fun onCall(id: String, ringing: Boolean, on: Boolean) {}
+    /** Panggilan darurat [id] sedang berdering, atau sudah tidak (dijawab, selesai; id kosong = tidak ada). [ring] naik setiap berdering lagi. */
+    fun onCall(id: String, ringing: Boolean, ring: Int) {}
     /** Dikirim ulang setiap tersambung; yang sudah tersimpan dilewati. [http] sudah memakai jalur yang sedang hidup. */
     fun onRecording(r: Recording, http: OkHttpClient, baseUrl: String, cookie: String) {}
     /** Pengaturan bantuan YOLO untuk HP ini (JSON, [AssistSettings]). */
@@ -92,7 +93,7 @@ class AlarmClient(
         val path = st.path ?: return End(true).also { listener.onDisconnected(st.reason, false) }
         val base = path.baseUrl(vest)
         val auth = cookie(base) ?: return End(true).also { listener.onDisconnected("Belum masuk", true) }
-        val url = "$base/ws/alarm".toHttpUrl().newBuilder().addQueryParameter("since", store.lastTs).build()
+        val url = "$base/ws/alarm".toHttpUrl().newBuilder().addQueryParameter("after", store.lastSeq.toString()).build()
         val id = ++lastSession
         val ws = http.client(path).newBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
@@ -106,7 +107,7 @@ class AlarmClient(
                 when (val e = events.take()) {
                     Ev.Stop -> return End(false, stop = true)
                     Ev.Kick -> if (keeper.check(Mode.AUTO).path?.key != path.key) {
-                        // pindah ke hotspot atau sebaliknya; yang terlewat di sela-selanya diminta ulang lewat `since`
+                        // pindah ke hotspot atau sebaliknya; yang terlewat di sela-selanya diminta ulang lewat `after`
                         return End(false, wasConnected = connected)
                     }
                     is Ev.Opened -> if (e.id == id) { connected = true; listener.onConnected(path.route) }
@@ -129,11 +130,13 @@ class AlarmClient(
 
     private fun handle(m: JSONObject) {
         when (m.optString("type")) {
-            // pertama kali: mulai dari sekarang, bukan dari seluruh riwayat
-            "hello" -> if (store.lastTs.isEmpty()) store.lastTs = m.getString("now")
+            "hello" -> m.getLong("seq").let {
+                if (store.lastSeq < 0) store.lastSeq = it           // pertama kali: mulai dari sekarang, bukan dari seluruh riwayat
+                else if (it < store.lastSeq) store.lastSeq = 0      // database vest dibuat baru: vest mengirim semua yang ada di sana
+            }
             "yolo" -> listener.onYolo(m.apply { remove("type") }.toString())
             "ack" -> listener.onHandled(m.optString("id"))
-            "call" -> listener.onCall(m.optString("id"), m.optString("phase") == "ringing", m.optBoolean("on"))
+            "call" -> listener.onCall(m.optString("id"), m.optString("phase") == "ringing", m.optInt("ring"))
             "alarm" -> {
                 val a = Alarm(m.getString("id"), m.getString("ts"), m.optInt("severity"), m.getString("title"),
                     m.optString("body"), m.optBoolean("missed"), m.optString("event"))
@@ -141,7 +144,7 @@ class AlarmClient(
                     listener.onAlarm(a) // tampilkan dulu, baru dicatat: lebih baik ganda daripada hilang
                     store.seenIds = (store.seenIds + a.id).takeLast(50)
                 }
-                if (a.ts > store.lastTs) store.lastTs = a.ts
+                store.lastSeq = maxOf(store.lastSeq, m.getLong("seq"))
             }
         }
     }

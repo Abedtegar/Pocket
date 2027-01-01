@@ -39,7 +39,7 @@ class AlarmService : Service(), AlarmListener {
     private var call: Alarm? = null             // panggilan darurat yang sedang diketahui (thread utama)
     private var silenced = false
     private var sounding = false
-    private var wasOn = true
+    private var rings = 0                       // dering ke berapa; naik = berdering lagi walau tadi didiamkan
     private val warn = Runnable { notifier.linkLost("$reason. Alarm dari vest tidak akan muncul di HP ini sampai tersambung lagi.") }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -71,6 +71,7 @@ class AlarmService : Service(), AlarmListener {
 
     override fun onDestroy() {
         running = null
+        ready = false
         siren.stop()
         saver.shutdown()
         client.stop()
@@ -93,17 +94,17 @@ class AlarmService : Service(), AlarmListener {
     }
 
     // ---------------- sirene panggilan darurat ----------------
-    override fun onCall(id: String, ringing: Boolean, on: Boolean) {
+    override fun onCall(id: String, ringing: Boolean, ring: Int) {
         main.post {
-            if (id == call?.id && on && !wasOn) silenced = false        // tombolnya ditekan lagi
-            wasOn = on
+            if (id == call?.id && ring != rings) silenced = false       // yang menjawab terputus: berdering lagi
+            rings = ring
             if (ringing) ring(call?.takeIf { it.id == id } ?: Alarm(id, "", 3, "Panggilan darurat", "Buka GUIDEO untuk menjawab.", false, "panic"))
             else { quiet(); if (id.isEmpty()) call = null }
         }
     }
 
     private fun ring(a: Alarm) {
-        if (a.id != call?.id) { silenced = false; wasOn = true }
+        if (a.id != call?.id) silenced = false
         call = a
         if (silenced) return
         sounding = true
@@ -132,6 +133,7 @@ class AlarmService : Service(), AlarmListener {
     override fun onYolo(settings: String) = PhoneYolo.settings(this, settings)
 
     override fun onConnected(route: Route) {
+        ready = true
         val path = keeper.state.path
         PhoneYolo.use(this, PhoneYolo.From.SERVICE, path, path?.let { sessionCookie(it.baseUrl(Prefs(this).vest)) }?.let(Login::cookie))
         if (route == Route.LOCAL) networks.releaseCellular()
@@ -144,6 +146,7 @@ class AlarmService : Service(), AlarmListener {
     }
 
     override fun onDisconnected(reason: String, needLogin: Boolean) {
+        ready = false
         PhoneYolo.use(this, PhoneYolo.From.SERVICE, null, null)
         main.post {
             this.reason = if (needLogin) "Anda belum masuk. Buka GUIDEO dan masukkan password" else reason
@@ -159,6 +162,10 @@ class AlarmService : Service(), AlarmListener {
     companion object {
         const val SILENCE = "id.guideo.SILENCE"
         private var running: AlarmService? = null
+
+        /** Tersambung ke vest, jadi sirenenya berbunyi dari sini. Bila tidak, dashboard yang membunyikannya. */
+        @Volatile var ready = false
+            private set
 
         /** Dari dashboard: dijawab atau didiamkan di HP ini, tanpa menunggu kabar dari vest. Panggil di thread utama. */
         fun silence() { running?.silence() }

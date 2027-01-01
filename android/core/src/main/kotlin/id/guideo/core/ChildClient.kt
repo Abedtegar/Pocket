@@ -102,6 +102,8 @@ interface ChildListener {
     fun onNearHint(near: Boolean)
     fun onState(state: ChildState)
     fun onPanic(state: PanicState)
+    /** Simpan untuk [PanicLine.resume]; lihat `remember` di sana. */
+    fun onPanicId(id: String?) {}
     /** Nomor orang tua dari vest; dipakai saat vest tidak terjangkau. */
     fun onPhone(number: String) {}
     /** Jalur ke vest setelah setiap laporan (null = putus), dan pengaturan bantuan YOLO untuk HP ini. */
@@ -124,7 +126,7 @@ class ChildClient(
 ) {
     private val events = LinkedBlockingQueue<Boolean>()     // true = jaringan berubah, periksa jalur lagi
     val panic = PanicLine(api, keeper, token, { path -> api.panic(path, token, source.fix(), freshCode(), source.battery()) },
-        audio, listener::onPanic, panicWaitS, panicGiveUpS)
+        audio, listener::onPanic, panicWaitS, panicGiveUpS, listener::onPanicId)
     @Volatile private var stopped = false
     @Volatile private var code: Pair<String, Long>? = null
     private var hint: Boolean? = null

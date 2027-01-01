@@ -138,9 +138,10 @@ class ChildActivity : Activity() {
             } + "\nTahan tombol 2 detik untuk mematikan."
             is PanicState.Failed -> "GAGAL TERKIRIM. Telepon orang tua atau cari orang dewasa di dekatmu."
             PanicState.Off -> "Darurat dimatikan. Orang tua tetap diberi tahu."
-            PanicState.Ended -> "Orang tua sudah menandai kejadian ini aman."
+            is PanicState.Ended -> if (p.safe) "Orang tua sudah menandai kejadian ini aman."
+                else "TIDAK ADA YANG MENJAWAB dan panggilannya sudah berhenti. Telepon orang tua, cari orang dewasa, atau tahan tombol lagi."
         }
-        val trouble = p is PanicState.Retrying || p is PanicState.Failed
+        val trouble = p is PanicState.Retrying || p is PanicState.Failed || (p is PanicState.Ended && !p.safe)
         panicText.setTextColor(if (trouble) RED else getColor(R.color.biru))
         phoneButton.visibility = if (paired && prefs.parentPhone.isNotEmpty() && (trouble || !connected)) View.VISIBLE else View.GONE
         if (p is PanicState.Live && (!wasOn || p.answeredBy != answered)) buzz(600)     // diterima vest, lalu dijawab

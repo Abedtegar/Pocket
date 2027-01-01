@@ -1,5 +1,6 @@
 package id.guideo.app
 
+import android.annotation.SuppressLint
 import android.content.Context
 import id.guideo.core.AlarmStore
 import id.guideo.core.AssistStore
@@ -54,9 +55,19 @@ class Prefs(context: Context) : AlarmStore, AssistStore {
         get() = p.getString("yolo", "")!!
         set(v) = p.edit().putString("yolo", v).apply()
 
-    override var lastTs: String
-        get() = p.getString("last_ts", "")!!
-        set(v) = p.edit().putString("last_ts", v).apply()
+    /** Panggilan darurat HP anak yang sedang berjalan: null = tidak ada, "" = belum diterima vest. Ditulis saat itu juga. */
+    var panicId: String?
+        get() = p.getString("panic_id", null)
+        @SuppressLint("ApplySharedPref") set(v) { p.edit().putString("panic_id", v).putLong("panic_at", System.currentTimeMillis()).commit() }
+    val panicAgeMs get() = System.currentTimeMillis() - p.getLong("panic_at", 0)
+
+    /** Ikut di notifikasi GUIDEO, supaya aplikasi lain tidak bisa menjawab atau mendiamkan panggilan darurat. */
+    val notifyKey: String
+        get() = p.getString("notify_key", null) ?: java.util.UUID.randomUUID().toString().also { p.edit().putString("notify_key", it).apply() }
+
+    override var lastSeq: Long
+        get() = p.getLong("last_seq", -1)
+        set(v) = p.edit().putLong("last_seq", v).apply()
     override var seenIds: List<String>
         get() = p.getString("seen", "")!!.split(",").filter { it.isNotEmpty() }
         set(v) = p.edit().putString("seen", v.joinToString(",")).apply()

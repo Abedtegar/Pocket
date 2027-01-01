@@ -1,6 +1,6 @@
 /* Service worker: cache aset statis + notifikasi HP (Web Push). Data (/api, /ws, /snapshots, /audio) selalu live. */
-const CACHE = "guideo-v25";
-const ASSETS = ["/", "/index.html", "/app.js?v=21", "/style.css?v=16", "/manifest.webmanifest", "/automation.js?v=12", "/voice.js?v=1", "/talk.js?v=11", "/listen.js?v=3", "/call.js?v=1", "/devices.js?v=3", "/automation-default.json", "/talk-worklet.js",
+const CACHE = "guideo-v26";
+const ASSETS = ["/", "/index.html", "/app.js?v=22", "/style.css?v=16", "/manifest.webmanifest", "/automation.js?v=12", "/voice.js?v=1", "/talk.js?v=11", "/listen.js?v=3", "/call.js?v=2", "/devices.js?v=3", "/automation-default.json", "/talk-worklet.js",
   "/vendor/leaflet-1.9.4/leaflet.js", "/vendor/leaflet-1.9.4/leaflet.css", "/fonts/inter-latin.woff2",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -27,13 +27,15 @@ self.addEventListener("fetch", (e) => {
     })));
     return;
   }
-  // network-first agar pembaruan langsung terlihat; cache dipakai saat SBC tidak terjangkau
+  // network-first agar pembaruan langsung terlihat; cache dipakai saat SBC tidak terjangkau.
+  // 5xx = terowongan menjawab tetapi vest mati. "/?alarm=..." dari notifikasi memakai halaman yang sama dengan "/".
+  const key = e.request.mode === "navigate" && url.pathname === "/" ? "/" : e.request;
   e.respondWith(
-    fetch(e.request).then((r) => {
-      const copy = r.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
+    fetch(e.request).then(async (r) => {
+      if (r.status >= 500) return (await caches.match(key)) || r;
+      if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(key, copy)); }
       return r;
-    }).catch(() => caches.match(e.request))
+    }).catch(() => caches.match(key))
   );
 });
 

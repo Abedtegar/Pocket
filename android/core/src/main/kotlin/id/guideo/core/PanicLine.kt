@@ -46,8 +46,8 @@ sealed class PanicState {
     data class Failed(val reason: String) : PanicState()
     /** Dimatikan anak; alarm di HP orang tua tetap sampai ditandai aman. */
     data object Off : PanicState()
-    /** Ditandai aman oleh orang tua. */
-    data object Ended : PanicState()
+    /** Selesai di vest. [safe]: ditandai aman oleh orang tua; selain itu tidak ada yang menjawab sampai batas waktunya. */
+    data class Ended(val safe: Boolean) : PanicState()
 
     /** Tombol dalam keadaan menyala. */
     val isOn get() = this is Sending || this is Retrying || this is Live
@@ -63,9 +63,12 @@ class PanicLine(
     private val report: (PanicState) -> Unit,
     private val waitS: List<Long>,
     private val giveUpS: Long,
+    /** Panggilan yang sedang berjalan, untuk [resume] setelah aplikasi dimatikan sistem: "" = belum diterima vest, null = tidak ada. */
+    private val remember: (String?) -> Unit,
 ) {
     private sealed class Ev {
         data object On : Ev()
+        data class Resume(val id: String) : Ev()
         data object Off : Ev()
         data object Stop : Ev()
         data class Opened(val n: Int) : Ev()
@@ -78,13 +81,15 @@ class PanicLine(
     @Volatile private var session = 0
 
     fun on() = put(Ev.On)
+    /** Lanjutkan panggilan [id] yang sudah diterima vest. */
+    fun resume(id: String) = put(Ev.Resume(id))
     fun off() = put(Ev.Off)
     fun stop() = put(Ev.Stop)
 
     @Synchronized
     private fun put(e: Ev) {
         events.offer(e)
-        if (worker == null && e == Ev.On) worker = thread(name = "darurat") { run() }
+        if (worker == null && (e == Ev.On || e is Ev.Resume)) worker = thread(name = "darurat") { run() }
     }
 
     private fun run() {
@@ -92,7 +97,10 @@ class PanicLine(
         while (true) {
             val e = next ?: events.take()
             next = null
-            if (e == Ev.On) next = try { call() } finally { audio.stop() }
+            if (e == Ev.On || e is Ev.Resume) {
+                next = try { if (e is Ev.Resume) talk(e.id) else call() } finally { audio.stop() }
+                if (next != Ev.Stop) remember(null)
+            }
             if (e == Ev.Stop || next == Ev.Stop) return
         }
     }
@@ -100,6 +108,7 @@ class PanicLine(
     /** Satu kali tombol menyala. Hasilnya perintah berikutnya bila datang di tengah jalan. */
     private fun call(): Ev? {
         report(PanicState.Sending)
+        remember("")
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(giveUpS)
         var tries = 0
         var id: String
@@ -119,12 +128,15 @@ class PanicLine(
                 else -> {}
             }
         }
+        remember(id)
         return talk(id)
     }
 
     private fun talk(id: String): Ev? {
         var answered: String? = null
         var tries = 0
+        var known = false           // vest sudah memastikan panggilan ini masih ada
+        var pressed = false         // tombol ditekan sebelum itu
         while (true) {
             report(PanicState.Live(false, answered))
             val n = ++session
@@ -137,7 +149,12 @@ class PanicLine(
                         is Ev.Opened -> if (e.n == n) tries = 0
                         is Ev.Text -> if (e.n == n) {
                             val m = JSONObject(e.text)
-                            if (m.optBoolean("ended")) { report(PanicState.Ended); return null }
+                            if (m.optBoolean("ended")) {
+                                if (pressed && !known) return Ev.On         // yang dilanjutkan sudah selesai: ini darurat baru
+                                report(PanicState.Ended(safe = m.optString("why") != "timeout"))
+                                return null
+                            }
+                            known = true
                             if (!m.getBoolean("on")) { report(PanicState.Off); return null }
                             answered = if (m.isNull("answered_by")) null else m.getString("answered_by")
                             audio.mic(if (m.getBoolean("send")) { data ->
@@ -150,7 +167,8 @@ class PanicLine(
                             if (e.code == 403 || e.code == 401) { report(PanicState.Failed(RevokedException().message!!)); return null }
                             break
                         }
-                        Ev.On -> {}
+                        Ev.On -> pressed = true
+                        is Ev.Resume -> {}
                     }
                 }
             } finally {
@@ -162,6 +180,7 @@ class PanicLine(
             when (command(waitS[minOf(tries++, waitS.size - 1)])) {
                 Ev.Off -> { report(PanicState.Off); return release() }
                 Ev.Stop -> return Ev.Stop
+                Ev.On -> pressed = true
                 else -> {}
             }
         }
@@ -169,6 +188,7 @@ class PanicLine(
 
     /** Beri tahu vest tombolnya dimatikan. Mikrofon sudah mati di sini, jadi kegagalannya tidak ditampilkan. */
     private fun release(): Ev? {
+        remember(null)
         report(PanicState.Off)
         for (i in 0 until 20) {
             try { api.panicOff(path(fresh = i > 0), token); return null } catch (_: RevokedException) { return null } catch (_: IOException) { }

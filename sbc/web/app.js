@@ -44,12 +44,18 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove("is-on"), 3000);
 }
+// "vision.classes" atau "alerts.cooldown_s.panic" -> tulisan di formulir Pengaturan
+function fieldLabel(name) {
+  const el = $(`#settings-form [name="${CSS.escape(name)}"]`);
+  return el ? el.closest(".field, label").textContent.trim().split("\n")[0] : TYPE_LABEL[name.split(".").pop()] || name;
+}
 // pesan error API (detail JSON) -> teks yang bisa dibaca
 function errText(e) {
   try {
     const d = JSON.parse(e.message);
     if (typeof d === "string") return d;
     if (Array.isArray(d)) return d.map((x) => x.msg || JSON.stringify(x)).join(", ");
+    if (d.fields) return "tidak ada yang disimpan. Periksa: " + d.fields.map(fieldLabel).join(", ");
     return JSON.stringify(d);
   } catch (_) { return e.message; }
 }
@@ -70,7 +76,9 @@ async function api(path, opts = {}) {
   // perubahan tidak diantre di HP: zona dan aturan dijalankan vest, jadi "tersimpan" hanya boleh dikatakan vest
   const off = /^(PUT|PATCH)$/.test(o.method) || (o.method && /zones|presets|sounds|devices/.test(path)) ? "Vest offline, belum tersimpan" : "Vest offline";
   let r;
-  try { r = await fetch(path, { signal: AbortSignal.timeout(o.body instanceof Blob ? 120000 : 20000), ...o }); }
+  // suara uji ditunggu sampai selesai, pairing band sampai detak pertama
+  const limit = o.body instanceof Blob ? 120000 : /test\/speaker|speedtest|\/play$|band/.test(path) ? 90000 : 20000;
+  try { r = await fetch(path, { signal: AbortSignal.timeout(limit), ...o }); }
   catch (_) { throw new Error(off); }
   if (r.status === 502) throw new Error(off);           // terowongan APK atau Tailscale: vest tidak terjangkau
   if (r.status === 401 && path !== "/api/login") { recheckAuth(); throw new Error("login diperlukan"); }
@@ -117,8 +125,8 @@ $("#logout").addEventListener("click", async () => {
 
 // ---------------- Siapa yang masuk ----------------
 /** true = sudah masuk. Melempar galat bila vest tidak terjangkau. */
-async function checkAuth() {
-  const a = await api("/api/auth");
+async function checkAuth(ms = 20000) {
+  const a = await api("/api/auth", { signal: AbortSignal.timeout(ms) });
   if (a.auth_required && !a.logged_in) {
     me = null;
     forget();
@@ -264,7 +272,7 @@ async function pullFrames(img, st) {
     const t0 = performance.now();
     let gap = 1000 / 15;
     try {
-      const r = await fetch(`/api/frame?view=${st.view}&after=${seq}`, { credentials: "same-origin", cache: "no-store" });
+      const r = await fetch(`/api/frame?view=${st.view}&after=${seq}`, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(8000) });
       if (st.stop) break;
       if (r.status === 401) { recheckAuth(); throw new Error("login diperlukan"); }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -337,23 +345,26 @@ setInterval(() => lastDets && performance.now() - lastDets.at > BOX_STALE_MS && 
 window.addEventListener("resize", drawBoxes);
 
 // ---------------- WebSocket ----------------
-let ws = null, lostAt = null; // lostAt: jam server terakhir sebelum koneksi putus
+let ws = null, wsHeard = 0;   // wsHeard: pesan terakhir dari vest; status datang tiap detik
 let wsRefused = 0;            // WebSocket gagal padahal /api menjawab
+const WS_SILENT_MS = 8000, WS_OPEN_MS = 12000;
 function connectWs() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  ws.onopen = () => { wsRefused = 0; setOnline(true); if (lostAt) syncAlarms(Date.parse(lostAt)); lostAt = null; keepHistory(); };
+  wsHeard = Date.now();
+  ws.onopen = () => { wsRefused = 0; wsHeard = Date.now(); setOnline(true); syncAlarms(); };
   ws.onclose = async (e) => {
-    lostAt = lostAt || (lastStatus && lastStatus.time);
     if (online && lastStatus) remember({ gps: lastStatus.gps, child: lastStatus.child });
     setOnline(false);
     renderDisconnected();
-    // dicabut, sesi habis, atau perannya diganti pengelola
-    if (e.code === 4401 && !await recheckAuth()) { started = false; if ($("#login").classList.contains("hidden")) setTimeout(boot, 3000); return; }
+    // 4401: dicabut, sesi habis, atau perannya diganti. 1006: juga bila vest menolak sebelum tersambung, misalnya dicabut saat HP ini offline
+    const ok = e.code === 4401 || e.code === 1006 ? await checkAuth(5000).catch(() => null) : null;       // null = vest tidak terjangkau
+    if (ok === false) { started = false; return; }
     // Chromium bisa menolak WebSocket dari halaman yang dimuat dari berkas HP: APK lalu memuat halaman dari vest
-    if (App.ready && e.code === 1006 && await checkAuth().catch(() => false) && ++wsRefused === 3) App.send("live_page");
+    if (App.ready && e.code === 1006 && ok && ++wsRefused === 3) App.send("live_page");
     setTimeout(connectWs, 2000);
   };
   ws.onmessage = (m) => {
+    wsHeard = Date.now();
     const msg = JSON.parse(m.data);
     if (msg.type === "status") renderStatus(msg.data);
     else if (msg.type === "dets") onDets(msg.data);
@@ -368,6 +379,16 @@ function connectWs() {
     }
   };
 }
+
+// Vest macet atau jaringan hilang tanpa kabar: sambungannya tetap "terbuka", jadi diamnya yang dihitung
+setInterval(() => {
+  if (!ws || ws.readyState > 1 || Date.now() - wsHeard < (ws.readyState ? WS_SILENT_MS : WS_OPEN_MS)) return;
+  const old = ws, closed = ws.onclose;
+  old.onopen = old.onmessage = old.onclose = null;
+  old.close();
+  wsHeard = Date.now();
+  closed({ code: 1006 });
+}, 1000);
 
 // ---------------- Status (Live + Detail) ----------------
 function chip(text, cls) { return `<span class="chip ${cls}">${esc(text)}</span>`; }
@@ -553,7 +574,9 @@ function beep(severity) {
   }
 }
 const isCall = (ev) => ["panic", "help_call", "distress"].includes(ev.type);   // sirenenya di call.js
+let seenSeq = null;           // nomor urut kejadian terakhir yang sudah diketahui halaman ini (jam vest bisa mundur, nomor ini tidak)
 function onEvent(ev) {
+  if (ev.seq) seenSeq = Math.max(seenSeq || 0, ev.seq);
   if (!isCall(ev)) beep(ev.severity);
   if (ev.severity >= 2) { pushAlarm(ev); if (navigator.vibrate) navigator.vibrate([300, 100, 300]); }
   else toast(evLabel(ev) + (ev.data && ev.data.zone ? ": " + ev.data.zone : ""));
@@ -568,7 +591,8 @@ function evInfo(ev) {
   if (d.bpm) out.push(`${d.bpm} bpm`);
   if (d.zone) out.push(`Zona ${d.zone}`);
   if (d.pct != null) out.push(`Baterai ${d.pct}%`);
-  if (d.reason) out.push({ lwt: "koneksi terputus", timeout: "tidak ada data" }[d.reason] || String(d.reason));
+  if (d.reason) out.push(OFFLINE_LABEL[d.reason] || { lwt: "koneksi terputus", timeout: "tidak ada data" }[d.reason] || String(d.reason));
+  if (d.what) out.push(d.what);
   if (d.unanswered) out.push("tidak dijawab, ada rekamannya");
   if (d.test || d.source === "web_test") out.push("uji");
   return out;
@@ -629,14 +653,18 @@ $("#alarm-ack").addEventListener("click", async () => {
   if (currentTab === "history") loadHistory();
 });
 $("#alarm-close").addEventListener("click", () => { if (alarmTapOk()) dropAlarm(alarms[0].id); });
-// Setelah koneksi pulih: munculkan alarm yang terlewat, tutup yang sudah ditangani
-async function syncAlarms(since) {
+// Setelah tersambung: munculkan alarm yang terlewat, tutup yang sudah ditangani
+async function syncAlarms() {
   const evs = await api("/api/events?limit=50").catch(() => null);
   if (!evs) return;
+  remember({ events: evs });
+  const newest = Math.max(0, ...evs.map((ev) => ev.seq));
+  const since = seenSeq === null ? newest : seenSeq > newest ? 0 : seenSeq;      // halaman baru dibuka; database vest dibuat baru
   for (const ev of evs) {
     if (ev.acknowledged) dropAlarm(ev.id);
-    else if (ev.severity >= 2 && Date.parse(ev.ts) >= since) pushAlarm(ev);
+    else if (ev.severity >= 2 && ev.seq > since) pushAlarm(ev);
   }
+  seenSeq = newest;
 }
 
 // ---------------- Peta ----------------
@@ -644,11 +672,12 @@ let map, posMarker, trackLine, zoneLayer, zoneMap, zoneMapLayer, zonePick;
 let zones = [], zoneEditId = null;
 const TILE = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const TILE_OPT = { maxZoom: 19, attribution: "© OpenStreetMap" };
-function defaultCenter() { const p = place(); return p ? [p.lat, p.lon] : [-7.28, 112.79]; }
+/** [pusat, zoom]; tanpa lokasi = seluruh Indonesia. */
+function mapStart(zoom) { const p = place(); return p ? [[p.lat, p.lon], zoom] : [[-2.5, 118], 4]; }
 function initMap() {
   if (typeof L === "undefined") { toast("Peta gagal dimuat. Koordinat tetap tampil di bawah."); return; }
   if (!map) {
-    map = L.map("map").setView(defaultCenter(), 16);
+    map = L.map("map").setView(...mapStart(16));
     L.tileLayer(TILE, TILE_OPT).addTo(map);
     trackLine = L.polyline([], { color: "#08366a", weight: 4, opacity: .7 }).addTo(map);
     zoneLayer = L.layerGroup().addTo(map);
@@ -693,7 +722,7 @@ async function drawZones(layer) {
 // ---------------- Zona ----------------
 function initZoneMap() {
   if (typeof L !== "undefined" && !zoneMap) {
-    zoneMap = L.map("zone-map").setView(defaultCenter(), 15);
+    zoneMap = L.map("zone-map").setView(...mapStart(15));
     L.tileLayer(TILE, TILE_OPT).addTo(zoneMap);
     zoneMapLayer = L.layerGroup().addTo(zoneMap);
     zoneMap.on("click", (e) => {

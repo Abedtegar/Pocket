@@ -62,6 +62,11 @@ class ChildService : Service(), ChildListener, ChildSource {
         client = ChildClient(ChildApi(prefs.vest, http), RouteKeeper(networks, http::probe), prefs.childToken, this, this, PhoneAudio(this))
         networks.start()
         thread(name = "anak") { client.run() }
+        // sistem mematikan aplikasi di tengah panggilan darurat: lanjutkan. Yang belum sempat terkirim hanya selama masih baru
+        val call = prefs.panicId
+        if (call != null) {
+            if (call.isNotEmpty()) client.panic.resume(call) else if (prefs.panicAgeMs in 0..10 * 60_000) client.panic.on() else prefs.panicId = null
+        }
         main.post(upkeep)
     }
 
@@ -217,6 +222,8 @@ class ChildService : Service(), ChildListener, ChildSource {
             if (wasOn && !state.isOn) foreground(lastText)      // lepaskan jenis mikrofon
         }
     }
+
+    override fun onPanicId(id: String?) { Prefs(this).panicId = id }
 
     override fun onYolo(path: VestPath?, settings: String) {
         if (settings.isNotEmpty()) PhoneYolo.settings(this, settings)

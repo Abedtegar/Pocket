@@ -120,6 +120,7 @@ class MainActivity : Activity() {
     /** Dibuka dari notifikasi panggilan darurat, mungkin di atas layar kunci. */
     private fun fromNotification(intent: Intent) {
         val id = intent.getStringExtra(CALL) ?: return
+        if (intent.getStringExtra(KEY) != prefs.notifyKey) return       // layar ini bisa dibuka aplikasi lain
         overLock(true)
         if (intent.getBooleanExtra(ANSWER, false)) { answer = id; AlarmService.silence() }
     }
@@ -268,6 +269,7 @@ class MainActivity : Activity() {
         val s = keeper.state
         val state = JSONObject().put("mode", prefs.mode.name).put("route", s.route?.name ?: JSONObject.NULL).put("plain", s.path?.plain != null)
             .put("reason", keeperReason ?: s.reason).put("version", BuildConfig.VERSION_NAME).put("device", Build.MODEL).put("answer", answer ?: JSONObject.NULL)
+            .put("siren", AlarmService.ready)
         keeperReason = null
         page?.postMessage(state.toString())
     }
@@ -488,6 +490,7 @@ class MainActivity : Activity() {
             private set
         const val CALL = "call"
         const val ANSWER = "answer"
+        const val KEY = "key"
         private const val REQ_MIC = 1
         private const val REQ_FILE = 2
         private const val REQ_NOTIFY = 3

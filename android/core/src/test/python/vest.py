@@ -1,6 +1,7 @@
 """Vest sungguhan (API + login + HTTPS guardian) tanpa sensor, untuk menguji modul core APK.
 
 argumen: FOLDER PORT_HTTPS PORT_HTTP. Perintah lewat stdin: "alarm ID" | "ack ID" | "simpan ID" (hanya ke riwayat) | "rekam ID",
+"tak_dijawab x" (panggilan darurat berhenti karena batas waktu),
 "yolo x" (siapa yang mendeteksi + hasil HP terakhir), "kode x" (kode BLE baru), "lepas x" (HP anak), "hp x" (state HP anak + panic terakhir), "jawab x", "suara x", "panggilan x"
 (panggilan darurat); semua ini menjawab satu baris.
 """
@@ -92,7 +93,11 @@ async def main():
     while line := await asyncio.to_thread(sys.stdin.readline):
         cmd, id_ = line.split()
         if cmd == "ack":
+            await ctx.db.ack_event(id_)
             ctx.bus.publish("event_update", {"id": id_, "acknowledged": True})
+            continue
+        if cmd == "tak_dijawab":                 # panggilan berhenti karena batas waktu
+            ctx.emergency._end("timeout")
             continue
         if cmd == "rekam":
             rel = ctx.audio.save(b"OggS", id_, cfg.now())

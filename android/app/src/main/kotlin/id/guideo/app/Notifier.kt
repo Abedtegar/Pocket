@@ -60,7 +60,8 @@ class Notifier(private val context: Context) {
     /** Sedang berdering: layar penuh, tombol Jawab, tidak bisa digeser. */
     fun ringing(a: Alarm) {
         fun open(code: Int, answer: Boolean) = PendingIntent.getActivity(context, code, Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.CALL, a.id).putExtra(MainActivity.ANSWER, answer),
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.CALL, a.id).putExtra(MainActivity.ANSWER, answer)
+            .putExtra(MainActivity.KEY, Prefs(context).notifyKey),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val silence = PendingIntent.getService(context, 12, Intent(context, AlarmService::class.java).setAction(AlarmService.SILENCE),
             PendingIntent.FLAG_IMMUTABLE)
@@ -89,7 +90,8 @@ class Notifier(private val context: Context) {
             is PanicState.Live -> "Darurat menyala" to (s.answeredBy?.let { "$it sedang mendengarkan." } ?: "Orang tua sedang dipanggil, suaramu direkam.")
             is PanicState.Failed -> "Panggilan darurat GAGAL" to "Telepon orang tua atau cari orang dewasa."
             PanicState.Off -> return nm.cancel(ID_PANIC)
-            PanicState.Ended -> "Ditandai aman" to "Orang tua sudah menandai kejadian ini aman."
+            is PanicState.Ended -> if (s.safe) "Ditandai aman" to "Orang tua sudah menandai kejadian ini aman."
+                else "Tidak ada yang menjawab" to "Panggilan darurat berhenti. Telepon orang tua atau cari orang dewasa."
         }
         nm.notify(ID_PANIC, builder(LINK, title, text).setOnlyAlertOnce(s.isOn).setOngoing(s is PanicState.Live).setAutoCancel(true).build())
     }
