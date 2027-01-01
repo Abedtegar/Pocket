@@ -224,7 +224,7 @@ def test_ws_assist_contract(tmp_path):
                 assert e.value.code == 4409 and a.mode == TRIAL                # HP kedua tidak mengganggu yang pertama
             ws.send_text(json.dumps({"seq": int.from_bytes(f[:4], "little"), "w": 320, "h": 240, "ms": 9, "dets": [KNIFE]}))
             assert int.from_bytes(ws.receive_bytes()[:4], "little") == 2
-            me = next(x for x in c.get("/api/devices").json()["devices"] if x["me"])
+            me = next(x for x in c.get("/api/devices").json()["phones"] if x["me"])
             assert me["online"]
             ws.send_json({"bye": "HP panas"})
             with pytest.raises(WebSocketDisconnect):
