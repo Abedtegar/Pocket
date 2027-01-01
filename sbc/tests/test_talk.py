@@ -21,7 +21,7 @@ def test_talk_session_passes_audio(tmp_path):
     async def main():
         tm, out = manager(tmp_path)
         await tm.start(16000)
-        assert tm.state.value("talk", "active") and tm.state.get("led_override")["color"] == "cyan"
+        assert tm.state.value("talk", "active")
         with pytest.raises(TalkBusy):
             await tm.start(16000)
         for i in range(10):
@@ -29,7 +29,6 @@ def test_talk_session_passes_audio(tmp_path):
         info = await tm.stop()
         assert out.read_bytes() == b"".join(bytes([i]) * 640 for i in range(10))
         assert info["audio_s"] == 0.2 and not tm.state.value("talk", "active")
-        assert tm.state.get("led_override")["until"] == 0
         await tm.start(16000)                         # bisa dipakai lagi setelah selesai
         await tm.stop()
     asyncio.run(main())

@@ -47,6 +47,13 @@ def test_history_filter_lists_all_event_types():
     assert set(re.findall(r'value="(\w+)"', sel)) == set(SEVERITY)
 
 
+def test_blockly_blocks_known_by_server():
+    from guardian.automation.blocks import KNOWN
+    js = read("automation.js")
+    assert set(re.findall(r"B\.(guardian_\w+) = ", js)) == {t for t in KNOWN if t.startswith("guardian_")}
+    assert set(re.findall(r'blk\("(guardian_\w+)"', js)) <= KNOWN
+
+
 def test_service_worker_versions_match_index():
     html, sw = read("index.html"), read("sw.js")
     assert set(re.findall(r'"(/[\w.-]+\?v=\d+)"', html)) == set(re.findall(r'"(/[\w.-]+\?v=\d+)"', sw))

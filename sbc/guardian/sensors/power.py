@@ -1,4 +1,4 @@
-"""Monitor baterai pocket device dengan INA219 (I2C) + estimasi persen (plan.md 7.1a)."""
+"""Monitor baterai vest dengan INA219 (I2C) + estimasi persen (plan.md 7.1a)."""
 from __future__ import annotations
 
 import asyncio

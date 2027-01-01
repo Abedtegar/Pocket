@@ -1,6 +1,6 @@
 """Manajemen parameter kamera dua lapis + preset (plan.md 5.6 dan 6.4).
 
-Lapis 1 (sensor ESP32) dikirim via MQTT glasses/camera/set.
+Lapis 1 (sensor ESP32) dikirim lewat USB (UsbCamera.set_camera).
 Lapis 2 (preprocess OpenCV) di-swap atomik ke Preprocessor.
 """
 from __future__ import annotations
@@ -48,12 +48,11 @@ def validate_sensor(partial: dict) -> tuple[dict, dict]:
 
 
 class CameraManager:
-    def __init__(self, cfg, db, preprocessor: Preprocessor, mqtt=None, reader=None):
+    def __init__(self, cfg, db, preprocessor: Preprocessor, link=None):
         self.cfg = cfg
         self.db = db
         self.pre = preprocessor
-        self.mqtt = mqtt
-        self.reader = reader
+        self.link = link  # UsbCamera
         self.sensor: dict = {}
         self.active_preset = cfg.get("camera.active_preset", "default")
 
@@ -82,15 +81,15 @@ class CameraManager:
         if ok:
             self.sensor.update(ok)
             await self.db.set_setting("camera.sensor", self.sensor)
-            if self.mqtt:
-                self.mqtt.set_camera(ok)
+            if self.link:
+                self.link.set_camera(ok)
         return {"applied": ok, "errors": errors, "sensor": self.get_sensor()}
 
     def resend_sensor(self) -> None:
-        """Dipanggil saat glasses/online = 1 agar ESP dan SBC sinkron."""
-        if self.mqtt and self.sensor:
-            log.info("mengirim ulang parameter sensor ke kacamata")
-            self.mqtt.set_camera(self.sensor)
+        """Dipanggil saat kamera tersambung agar XIAO dan SBC sinkron."""
+        if self.link and self.sensor:
+            log.info("mengirim ulang parameter sensor ke kamera")
+            self.link.set_camera(self.sensor)
 
     # ---- lapis 2 ----
     def get_preprocess(self) -> dict:
@@ -127,8 +126,8 @@ class CameraManager:
         ok, _ = validate_sensor(preset["sensor"])
         self.sensor.update(ok)
         await self.db.set_setting("camera.sensor", self.sensor)
-        if self.mqtt:
-            self.mqtt.set_camera(self.sensor)
+        if self.link:
+            self.link.set_camera(self.sensor)
         new = PreprocessConfig.from_dict(preset["preprocess"], PreprocessConfig())
         self.pre.set_config(new)
         await self.db.set_setting("camera.preprocess", new.to_dict())

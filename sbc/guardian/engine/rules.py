@@ -32,10 +32,15 @@ class HeartRateRule:
     def __init__(self) -> None:
         self.high = SustainTracker()
         self.low = SustainTracker()
+        self.last: float | None = None
 
     def update(self, bpm: int, finger: bool, now: float, cfg: dict) -> list[tuple[str, dict]]:
         valid = finger or not cfg.get("require_finger", True)
         sustain = float(cfg.get("sustain_s", 10))
+        # jeda data (band terputus) -> hitungan "bertahan N detik" mulai dari nol lagi
+        if self.last is not None and now - self.last > float(cfg.get("max_gap_s", 5)):
+            self.high.since = self.low.since = None
+        self.last = now
         out = []
         if self.high.update(valid and bpm > float(cfg.get("high_bpm", 120)), now, sustain):
             out.append(("hr_high", {"bpm": bpm, "threshold": cfg.get("high_bpm"), "sustain_s": sustain}))
@@ -79,22 +84,27 @@ class TransitionRule:
         return fired
 
 
-def glasses_offline_reason(st: dict, now: float, timeout: float, mqtt_enabled: bool,
-                           started: float, grace: float) -> str | None:
-    """Return alasan offline atau None jika kacamata dianggap online."""
-    g, s = st["glasses"], st["stream"]
-    if mqtt_enabled and g.get("lwt_online") is False:
-        return "lwt"
-    if now - started < grace:
+def camera_offline_reason(st: dict, now: float, timeout: float, started: float, grace: float) -> str | None:
+    """Alasan kamera offline, "starting" selama jeda awal, atau None bila online."""
+    s = st["stream"]
+    last = s.get("last_frame")
+    if last is not None and now - last <= timeout:
         return None
-    if mqtt_enabled:
-        last = g.get("last_status")
-        if last is None or now - last > timeout:
-            return "no_status"
-    last_frame = s.get("last_frame")
-    if last_frame is None or now - last_frame > timeout:
-        return "no_frame"
-    return None
+    if last is None and now - started < grace:
+        return "starting"
+    if not s.get("connected"):
+        return "usb"           # port USB tidak ada / terputus
+    return "sensor" if st["camera"].get("cam_ok") is False else "no_frame"
+
+
+def band_offline_reason(st: dict, now: float, timeout: float, started: float, grace: float) -> str | None:
+    """Alasan band offline, "starting" selama jeda awal, atau None bila online."""
+    last = st["band"].get("last_data")
+    if last is not None and now - last <= timeout:
+        return None
+    if last is None and now - started < grace:
+        return "starting"
+    return "no_data" if st["band"].get("connected") else "ble"
 
 
 class RuleRunner:
@@ -106,7 +116,8 @@ class RuleRunner:
         self.db = db
         self.hr = HeartRateRule()
         self.battery = BatteryRule()
-        self.offline = TransitionRule()
+        self.camera_offline = TransitionRule()
+        self.band_offline = TransitionRule()
         self.gps_lost = TransitionRule()
         self.zones = ZoneTracker()
         self._last_hr_store = 0.0
@@ -118,7 +129,6 @@ class RuleRunner:
         await self.reload_zones()
         self.bus.on("hr", self._on_hr)
         self.bus.on("power", self._on_power)
-        self.bus.on("glasses_online", self._on_glasses_online)
 
     async def reload_zones(self) -> None:
         self.zones.set_zones(await self.db.list_zones())
@@ -146,10 +156,6 @@ class RuleRunner:
             await self.db.add_power(self.cfg.now_iso(), data["voltage"], data["current_a"],
                                     data["power_w"], data["pct"])
 
-    def _on_glasses_online(self, online: bool) -> None:
-        if online:
-            self.offline.update(False)
-
     async def _shutdown(self, data: dict) -> None:
         if self._shutdown_started:
             return
@@ -158,7 +164,7 @@ class RuleRunner:
         dry = (not p.get("shutdown_enabled", True)) or p.get("fake_voltage") is not None
         log.critical("baterai %s%% < shutdown_pct -> shutdown aman%s", data["pct"], " (DRY RUN)" if dry else "")
         await self.engine.final_message(
-            f"🔋 Baterai pocket device {data['pct']}% ({data['voltage_median']:.2f} V). "
+            f"🔋 Baterai vest {data['pct']}% ({data['voltage_median']:.2f} V). "
             f"Perangkat dimatikan untuk melindungi baterai.")
         if dry:
             log.warning("DRY RUN: perintah shutdown tidak dijalankan")
@@ -181,13 +187,9 @@ class RuleRunner:
     async def _tick(self) -> None:
         now = time.time()
         st = self.state.snapshot()
-        g = self.cfg.section("glasses")
-        reason = glasses_offline_reason(st, now, float(g.get("offline_timeout_s", 15)),
-                                        bool(self.cfg.get("mqtt.enabled", True)), self.state.started,
-                                        float(g.get("startup_grace_s", 30)))
-        self.state.update("glasses", online=reason is None, offline_reason=reason)
-        if self.offline.update(reason is not None):
-            await self.engine.emit("glasses_offline", {"reason": reason})
+        await self._check_link("camera", camera_offline_reason, self.camera_offline, st, now)
+        if st["band"].get("enabled"):
+            await self._check_link("band", band_offline_reason, self.band_offline, st, now)
 
         # GPS
         if self.cfg.get("gps.enabled", True):
@@ -209,3 +211,11 @@ class RuleRunner:
                     self._last_gps_store = now
                     await self.db.add_gps(self.cfg.now_iso(), gps["lat"], gps["lon"],
                                           gps.get("sats") or 0, gps.get("hdop"))
+
+    async def _check_link(self, name: str, reason_of, rule: TransitionRule, st: dict, now: float) -> None:
+        c = self.cfg.section(name)
+        reason = reason_of(st, now, float(c.get("offline_timeout_s", 15)), self.state.started,
+                           float(c.get("startup_grace_s", 30)))
+        self.state.update(name, online=reason is None, offline_reason=reason)
+        if rule.update(reason not in (None, "starting")):
+            await self.engine.emit(f"{name}_offline", {"reason": reason})

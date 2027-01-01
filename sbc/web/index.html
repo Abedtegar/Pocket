@@ -137,7 +137,7 @@
           <option value="hr_high">Detak tinggi</option>
           <option value="hr_low">Detak rendah</option>
           <option value="zone_enter">Zona rawan</option>
-          <option value="glasses_offline">Kacamata terputus</option>
+          <option value="camera_offline">Kamera terputus</option><option value="band_offline">Band terputus</option>
           <option value="gps_lost">GPS hilang</option>
           <option value="battery_low">Baterai rendah</option>
           <option value="battery_critical">Baterai kritis</option>
@@ -152,8 +152,9 @@
     <!-- ======================= DETAIL (DESAIN SEMENTARA) ======================= -->
     <section id="tab-detail" class="tab">
       <div class="stat-grid">
-        <div class="card stat"><p class="stat__label">Kacamata</p><p class="stat__value" id="s-glasses">–</p><p class="note" id="s-glasses-sub"></p></div>
-        <div class="card stat"><p class="stat__label">Baterai pocket device</p><p class="stat__value"><span id="s-pct">–</span><small>%</small></p><p class="note" id="s-power"></p></div>
+        <div class="card stat"><p class="stat__label">Kamera vest</p><p class="stat__value" id="s-camera">–</p><p class="note" id="s-camera-sub"></p></div>
+        <div class="card stat"><p class="stat__label">Band detak jantung</p><p class="stat__value" id="s-band">–</p><p class="note" id="s-band-sub"></p></div>
+        <div class="card stat"><p class="stat__label">Baterai vest</p><p class="stat__value"><span id="s-pct">–</span><small>%</small></p><p class="note" id="s-power"></p></div>
         <div class="card stat"><p class="stat__label">Sinyal modem 4G</p>
           <p class="stat__value"><span id="s-bars" class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="s-signal">–</span><small>dBm</small></p><p class="note" id="s-signal-sub"></p></div>
         <div class="card stat"><p class="stat__label">Kecepatan internet</p><p class="stat__value"><span id="s-speed">–</span><small>Mbps</small></p><p class="note" id="s-speed-sub"></p>
@@ -183,7 +184,7 @@
         <button id="preset-save" class="btn btn--sm" type="button">Simpan preset</button>
       </div>
 
-      <div class="card"><h3 class="card__title">Sensor kacamata</h3><div id="sensor-controls"></div><p id="sensor-msg" class="note"></p></div>
+      <div class="card"><h3 class="card__title">Sensor kamera</h3><div id="sensor-controls"></div><p id="sensor-msg" class="note"></p></div>
       <div class="card"><h3 class="card__title">Pra-pemrosesan pocket device</h3><div id="pre-controls"></div><p id="pre-msg" class="note"></p></div>
 
       <div class="card"><h3 class="card__title">Rekam dataset</h3>
@@ -263,14 +264,15 @@
           <div class="field"><label>Maks FPS</label><input type="number" name="vision.max_fps" step="0.5" min="0.5" max="30"></div>
           <div class="field"><label>Kelas senjata (pisahkan koma)</label><input type="text" name="vision.classes"></div>
         </div>
-        <div class="card"><h3 class="card__title">Baterai pocket device</h3>
+        <div class="card"><h3 class="card__title">Baterai vest</h3>
           <div class="field"><label>Rendah (%)</label><input type="number" name="power.low_pct" min="1" max="90"></div>
           <div class="field"><label>Kritis (%)</label><input type="number" name="power.critical_pct" min="1" max="50"></div>
           <div class="field"><label>Shutdown (%)</label><input type="number" name="power.shutdown_pct" min="0" max="30"></div>
           <div class="field"><label>Kapasitas (mAh)</label><input type="number" name="power.capacity_mah" min="0" max="100000"></div>
         </div>
         <div class="card"><h3 class="card__title">Lain-lain</h3>
-          <div class="field"><label>Timeout kacamata offline (s)</label><input type="number" name="glasses.offline_timeout_s" min="3" max="300"></div>
+          <div class="field"><label>Kamera dianggap offline setelah (s)</label><input type="number" name="camera.offline_timeout_s" min="3" max="300"></div>
+          <div class="field"><label>Band dianggap offline setelah (s)</label><input type="number" name="band.offline_timeout_s" min="5" max="300"></div>
           <div class="field"><label>GPS basi setelah (s)</label><input type="number" name="gps.stale_s" min="5" max="600"></div>
           <div class="field"><label>Volume speaker (%)</label><input type="number" name="speaker.volume_pct" min="0" max="100"></div>
         </div>
@@ -292,13 +294,12 @@
       <div class="card"><h3 class="card__title">Uji perangkat</h3>
         <div class="field"><label for="test-sound">Suara</label><select id="test-sound"><option value="test.wav">test</option></select></div>
         <div class="btn-row"><button class="btn btn--ghost btn--sm" id="test-speaker" type="button">Uji speaker</button>
-          <button class="btn btn--ghost btn--sm" id="test-telegram" type="button">Uji Telegram</button>
-          <button class="btn btn--ghost btn--sm" id="test-led" type="button">Uji LED</button></div>
+          <button class="btn btn--ghost btn--sm" id="test-telegram" type="button">Uji Telegram</button></div>
         <div class="field field--gap"><label for="test-event">Kejadian</label>
           <select id="test-event">
             <option value="panic">Panic</option><option value="weapon">Senjata</option>
             <option value="hr_high">Detak tinggi</option><option value="hr_low">Detak rendah</option>
-            <option value="zone_enter">Zona rawan</option><option value="glasses_offline">Kacamata terputus</option>
+            <option value="zone_enter">Zona rawan</option><option value="camera_offline">Kamera terputus</option><option value="band_offline">Band terputus</option>
             <option value="gps_lost">GPS hilang</option><option value="battery_low">Baterai rendah</option>
             <option value="battery_critical">Baterai kritis</option>
           </select></div>
@@ -376,8 +377,8 @@
 </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="/app.js?v=12"></script>
-  <script src="/automation.js?v=9"></script>
-  <script src="/talk.js?v=8"></script>
+  <script src="/app.js?v=13"></script>
+  <script src="/automation.js?v=10"></script>
+  <script src="/talk.js?v=9"></script>
 </body>
 </html>

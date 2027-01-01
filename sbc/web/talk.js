@@ -105,7 +105,7 @@
       };
       s.ws.onclose = (e) => {
         const reasons = { 4401: "Login diperlukan, muat ulang aplikasi.", 4409: "Sedang dipakai orang lain, coba lagi nanti.",
-                          4503: "Speaker tidak siap: " + (e.reason || "cek Bluetooth amplifier") };
+                          4503: "Speaker tidak siap: " + (e.reason || "cek kartu suara") };
         if (reasons[e.code]) say(reasons[e.code]);
         else if (!s.ready) say("Tidak bisa menyambung ke perangkat.");
         cleanup(s);

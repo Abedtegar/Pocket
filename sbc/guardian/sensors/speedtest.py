@@ -1,6 +1,6 @@
 """Uji kecepatan internet (unduh + unggah) ke speed.cloudflare.com. Memakai kuota modem tiap kali jalan.
 
-Penghitung byte wlan0 tidak dipakai: isinya tercampur stream video kacamata di Wi-Fi lokal.
+Penghitung byte wlan0 tidak dipakai: isinya tercampur lalu lintas lokal (web/SSH).
 """
 from __future__ import annotations
 

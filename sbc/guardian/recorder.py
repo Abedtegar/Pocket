@@ -67,7 +67,7 @@ class DatasetRecorder:
         return self.status()
 
     def on_frame(self, jpeg: bytes, ts: float) -> None:
-        """Callback dari thread stream_reader."""
+        """Callback dari thread kamera USB."""
         if not self.active:
             return
         with self._lock:

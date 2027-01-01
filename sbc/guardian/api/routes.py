@@ -68,7 +68,7 @@ async def debug_sensors(request: Request):
             v["age_s"] = round(now - v.pop("ts"), 1)
     st = ctx.state.snapshot()
     return {"raw": dict(sorted(raw.items())), "stream": st["stream"], "power": st["power"], "gps": st["gps"],
-            "hr": st["hr"], "mqtt": st["mqtt"], "net": st["net"], "speaker": _speaker_diag(ctx, now)}
+            "hr": st["hr"], "camera": st["camera"], "band": st["band"], "net": st["net"], "speaker": _speaker_diag(ctx, now)}
 
 
 def _speaker_diag(ctx, now: float) -> dict:
@@ -80,8 +80,7 @@ def _speaker_diag(ctx, now: float) -> dict:
         last["age_s"] = round(now - last.pop("ts"), 1)
     return {"enabled": sp.enabled, "device": sp.device, "card": sp.card, "present": sp.device_present(),
             "volume_pct": sp.volume_pct, "last": last,
-            "automation": ctx.automation.status() if ctx.automation else None,
-            "bluetooth": {k: v for k, v in sp.bt.status.items() if k != "ts"} if sp.bt else None}
+            "automation": ctx.automation.status() if ctx.automation else None}
 
 
 @router.get("/api/power")
@@ -187,7 +186,7 @@ async def put_settings(request: Request, body: dict = Body(...)):
 
 
 # ---------------- video ----------------
-# view "raw": JPEG langsung dari StreamReader (tidak menunggu inferensi -> delay minimal);
+# view "raw": JPEG langsung dari UsbCamera (tidak menunggu inferensi -> delay minimal);
 # view "processed": hasil preprocess + anotasi dari pipeline vision (ikut fps vision).
 def _max_fps(ctx) -> float:
     return max(0.5, float(ctx.cfg.get("api.stream_max_fps", 15)))
@@ -451,13 +450,6 @@ async def push_test(body: PushEndpointBody, request: Request):
     if not res["sent"] and not res["failed"] and not res["removed"]:
         raise HTTPException(400, "belum ada HP yang mengaktifkan notifikasi")
     return res
-
-
-@router.post("/api/test/led")
-async def test_led(request: Request):
-    ctx = ctx_of(request)
-    ctx.led.test_cycle()
-    return {"ok": True, "hardware": ctx.led.out is not None}
 
 
 @router.post("/api/test/panic")

@@ -1,4 +1,4 @@
-"""/api/frame: preview raw langsung dari StreamReader (tidak menunggu pipeline vision)."""
+"""/api/frame: preview raw langsung dari UsbCamera (tidak menunggu pipeline vision)."""
 import threading
 import time
 
@@ -6,7 +6,7 @@ from starlette.testclient import TestClient
 
 from guardian.config import Config
 from guardian.context import AppContext
-from guardian.ingest.stream_reader import StreamReader
+from guardian.ingest.usb_camera import UsbCamera
 from guardian.state import State
 
 
@@ -25,7 +25,7 @@ def _app(tmp_path):
     cfg.env["WEB_PASSWORD_HASH"] = ""
     (tmp_path / "web").mkdir(exist_ok=True)
     ctx = AppContext(cfg=cfg, state=State(), bus=None, db=None, snapshots=None)
-    ctx.reader = StreamReader("http://x/stream", ctx.state)  # tidak di-start; frame disuntik via _publish
+    ctx.reader = UsbCamera("/dev/null", ctx.state)  # tidak di-start; frame disuntik via _publish
     ctx.pipeline = _Pipeline()
     return create_app(ctx), ctx
 

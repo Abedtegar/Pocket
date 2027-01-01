@@ -5,16 +5,13 @@
 
 timezone: Asia/Jakarta
 
-glasses:
-  stream_url: http://guardian-glasses.local:81/stream   # mDNS; boleh diganti IP kacamata
-  offline_timeout_s: 15
-  startup_grace_s: 30      # jeda setelah boot sebelum "belum pernah online" dianggap offline
-
-mqtt:
+band:                      # band detak jantung (BLE)
   enabled: true
-  host: 127.0.0.1
-  port: 1883
-  client_id: guardian-sbc
+  address: null            # alamat band dari tools/pair_band.py, mis. "AA:BB:CC:DD:EE:FF"; null = tidak disambung
+                           # simulator: "tcp:127.0.0.1:8092" (tools/fake_vest.py)
+  offline_timeout_s: 30
+  startup_grace_s: 60      # jeda setelah boot sebelum "belum pernah tersambung" dianggap offline
+  reconnect_s: 5
 
 vision:
   enabled: true
@@ -35,7 +32,7 @@ vision:
   temporal_n: 3            # terdeteksi di 3
   temporal_m: 5            # dari 5 frame terakhir
   max_fps: 3               # 3 fps cukup untuk senjata; temporal 3/5 = jendela ±1,7 s
-  threads: 2               # thread inferensi ONNX; 2 core sisanya untuk stream, web, audio, MQTT
+  threads: 2               # thread inferensi ONNX; 2 core sisanya untuk kamera, web, audio, BLE
   thermal:                 # rem termal: turunkan fps vision saat CPU panas (histeresis)
     enabled: true
     hot_c: 75              # >= ini -> vision diperlambat ke min_fps
@@ -43,8 +40,11 @@ vision:
     min_fps: 1.5
 
 camera:
+  port: /dev/guardian-cam  # XIAO di kabel USB (aturan udev dari deploy/setup_*.sh); simulator: /tmp/fake_cam
+  offline_timeout_s: 15
+  startup_grace_s: 30
   active_preset: default
-  sensor:                  # lapis 1 (diteruskan ke ESP32 via glasses/camera/set)
+  sensor:                  # lapis 1 (diteruskan ke XIAO lewat USB)
     framesize: QVGA
     quality: 12
     brightness: 0
@@ -85,6 +85,7 @@ heart_rate:
   low_bpm: 45
   sustain_s: 10
   require_finger: true
+  max_gap_s: 5             # jeda data lebih lama dari ini -> hitungan sustain_s mulai dari nol
   stale_s: 30              # detak lebih tua dari ini tidak dipakai (event, Telegram, otomasi)
 
 gps:
@@ -95,7 +96,7 @@ gps:
 
 panic:
   enabled: true
-  gpio_chip: gpiochip0     # PI0 = pin 29 (+ GND pin 30)
+  gpio_chip: gpiochip0     # PI0 = pin 29 (+ GND pin 30). VERIFIKASI: overlay I2S bisa mengambil PI0 -> pindah ke pin 32 (line 267)
   line: 256                # PI0 = 8*32+0
   button_type: no          # no = normally open (ditekan = LOW) | nc = normally closed (ditekan = HIGH)
   debounce_ms: 200          # debounce kernel: glitch lebih pendek dari ini dibuang
@@ -128,12 +129,6 @@ power:
   shutdown_command: [sudo, /sbin/shutdown, -h, now]
   fake_voltage: null       # isi angka (mis. 3.6) untuk uji tanpa INA219; shutdown jadi dry-run
 
-status_led:
-  enabled: true
-  gpio_chip: gpiochip0     # R=PI15 pin 31, G=PI2 pin 35, B=PI16 pin 37
-  lines: {r: 271, g: 258, b: 272}
-  active_low: true         # common anode
-
 alerts:
   cooldown_s:
     weapon: 60
@@ -141,7 +136,8 @@ alerts:
     hr_low: 120
     zone_enter: 300
     panic: 10
-    glasses_offline: 300
+    camera_offline: 300
+    band_offline: 300
     gps_lost: 300
     battery_low: 600
     battery_critical: 300
@@ -176,23 +172,15 @@ automation:                # aturan kustom (tab Otomasi di web); aktif/nonaktif 
 
 speaker:
   enabled: true
-  device: pulse            # PulseAudio -> sink default = amplifier Bluetooth HW-BT (2A:6B:A7:97:68:20)
-                           # USB soundcard: plughw:CARD=Device,DEV=0
+  device: guardian         # device ALSA dari deploy/setup_audio.sh (dmix + volume) di atas kartu MAX98357A. VERIFIKASI
+                           # cadangan sound card USB: jalankan setup_audio.sh dengan nama kartunya
+  card: null               # nama kartu ALSA (aplay -l); diisi sesuai keluaran setup_audio.sh. VERIFIKASI
   sounds_dir: sounds
   volume_pct: 100          # disetel lewat amixer sebelum tiap pemutaran (null = biarkan volume ALSA apa adanya)
-  mixer_control: null      # null = otomatis (Speaker/PCM/Master/...); cek: amixer -c Device scontrols
-  bluetooth:               # hanya bila device: pulse dan speaker berupa amplifier Bluetooth
-    mac: "2A:6B:A7:97:68:20"   # HW-BT; null = tidak pakai Bluetooth
-    reconnect_s: 15          # interval cek + sambung ulang
-    keepalive: false         # MATI: Wi-Fi+BT berbagi 1 antena (UWE5622), stream terus-menerus mencekik Wi-Fi/SSH.
-                             # stream hampir-sunyi terus-menerus agar sink BT tidak di-suspend (awal suara tidak
-                             # terpotong); sedikit menambah konsumsi daya
-    keepalive_level: 1       # derau ±N LSB 16-bit (1 ≈ -90 dBFS, tak terdengar); 0 = nol murni. Naikkan (mis. 4)
-                             # bila amplifier masih "tidur" karena mendeteksi hening
-  preroll_ms: 1200           # hening di awal tiap suara agar amplifier BT sempat bangun (tanpa keepalive); 0 = mati
+  mixer_control: Guardian  # volume perangkat lunak (MAX98357A tidak punya kontrol volume); null = otomatis
+  preroll_ms: 100          # hening di awal tiap suara supaya amplifier sempat aktif; 0 = mati
   ready_sound: ready.wav     # nada "sistem siap" saat start; null = tanpa nada; bisa custom:<nama>
-  ready_wait_glasses_s: 60   # tunggu kacamata online paling lama sekian detik sebelum nada siap
-  ready_wait_bt_s: 120       # tunggu speaker Bluetooth tersambung paling lama sekian detik
+  ready_wait_camera_s: 30    # tunggu kamera online paling lama sekian detik sebelum nada siap
 
 network:
   check_host: 1.1.1.1
@@ -220,7 +208,7 @@ recorder:
 api:
   host: 0.0.0.0
   port: 8000
-  stream_max_fps: 15       # batas fps preview web (raw diteruskan apa adanya dari ESP)
+  stream_max_fps: 15       # batas fps preview web (raw diteruskan apa adanya dari kamera)
 
 logging:
   level: INFO

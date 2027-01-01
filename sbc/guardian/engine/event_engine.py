@@ -13,18 +13,19 @@ log = logging.getLogger(__name__)
 
 SEVERITY = {
     "panic": 3,
-    "weapon": 2, "hr_high": 2, "hr_low": 2, "glasses_offline": 2, "battery_critical": 2,
+    "weapon": 2, "hr_high": 2, "hr_low": 2, "camera_offline": 2, "band_offline": 2,
+    "battery_critical": 2,
     "zone_enter": 1, "gps_lost": 1, "battery_low": 1,
     "custom": 1,  # dicatat oleh aturan otomasi (blok "catat event"); tingkat bisa diatur per blok
 }
 SOUNDS = {
     "panic": "panic.wav", "weapon": "weapon.wav", "hr_high": "hr.wav", "hr_low": "hr.wav",
-    "zone_enter": "zone.wav", "glasses_offline": "offline.wav",
+    "zone_enter": "zone.wav", "camera_offline": "offline.wav", "band_offline": "offline.wav",
     "battery_low": "battery.wav", "battery_critical": "battery.wav",
 }
 NO_TELEGRAM = {"gps_lost"}            # status di web saja
 SNAPSHOT_TYPES = {"panic", "weapon"}  # snapshot diambil dari kamera
-ALARM_TYPES = {"panic", "weapon", "hr_high", "hr_low"}  # LED merah kedip sampai di-ack
+ALARM_TYPES = {"panic", "weapon", "hr_high", "hr_low"}  # alarm aktif sampai ditandai ditangani
 
 
 class EventEngine:
@@ -109,7 +110,7 @@ class EventEngine:
 
         custom = run_actions and self.automation is not None and self.automation.active
         if run_actions and not custom:
-            self._default_sound_alarm(ev)  # suara dan LED lebih dulu (paling cepat dirasakan pemakai)
+            self._default_sound_alarm(ev)  # suara lebih dulu (paling cepat dirasakan pemakai)
 
         try:
             await self.db.insert_event(ev)

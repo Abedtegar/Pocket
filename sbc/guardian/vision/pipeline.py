@@ -3,7 +3,7 @@
 Selalu memproses frame TERBARU (bukan antrean) agar latensi tidak menumpuk.
 Menyimpan JPEG processed beranotasi untuk view "processed" dan snapshot event; encode JPEG hanya
 dikerjakan bila ada yang menonton (latest() dipanggil dalam VIEW_TIMEOUT_S terakhir) atau ada deteksi.
-Preview raw TIDAK lewat sini (langsung dari StreamReader agar tidak tertahan inferensi); kotak deteksi
+Preview raw TIDAK lewat sini (langsung dari UsbCamera agar tidak tertahan inferensi); kotak deteksi
 dikirim terpisah lewat on_dets (koordinat frame raw) untuk digambar di browser.
 
 Rem termal: bila suhu CPU >= vision.thermal.hot_c, fps vision diturunkan ke vision.thermal.min_fps

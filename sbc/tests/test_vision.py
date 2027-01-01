@@ -1,7 +1,6 @@
 import numpy as np
 import pytest
 
-from guardian.ingest.stream_reader import extract_jpegs
 from guardian.vision.detector import letterbox, nms, postprocess
 from guardian.vision.preprocess import PreprocessConfig, Preprocessor
 from guardian.vision.temporal import TemporalFilter
@@ -61,14 +60,6 @@ def test_temporal_n_of_m():
     assert results == [False, False, False, False, True]
     tf.reset()
     assert tf.update(hit, {"knife"}, 0.9)[0] is False  # conf di bawah ambang
-
-
-def test_extract_jpegs_partial():
-    buf = bytearray(b"--b\r\n\xff\xd8abc\xff\xd9\r\n--b\r\n\xff\xd8de")
-    frames = extract_jpegs(buf)
-    assert frames == [b"\xff\xd8abc\xff\xd9"]
-    buf.extend(b"f\xff\xd9")
-    assert extract_jpegs(buf) == [b"\xff\xd8def\xff\xd9"]
 
 
 def test_validate_sensor():

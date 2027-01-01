@@ -1,4 +1,4 @@
-"""Status terkini sistem yang dibagi antar thread (dibaca API, LED, rules)."""
+"""Status terkini sistem yang dibagi antar thread (dibaca API, rules, otomasi)."""
 from __future__ import annotations
 
 import copy
@@ -14,16 +14,11 @@ class State:
         self._lock = threading.Lock()
         self.started = time.time()
         self._d: dict[str, dict[str, Any]] = {
-            "glasses": {
-                "online": False,        # status gabungan (LWT + timeout)
-                "lwt_online": None,     # nilai terakhir glasses/online
-                "last_status": None,    # time.time() pesan status terakhir
-                "last_hr": None,
-                "batt_mv": None, "rssi": None, "uptime": None, "heap": None, "cam_ok": None,
-                "offline_reason": None,
-            },
             "stream": {"connected": False, "fps": 0.0, "last_frame": None, "width": None, "height": None},
-            "camera": {"esp_state": None},
+            "camera": {"online": False, "offline_reason": None, "esp_state": None, "last_status": None,
+                       "uptime": None, "heap": None, "cam_ok": None, "dropped": None, "fw": None},
+            "band": {"enabled": False, "online": False, "offline_reason": None, "connected": False,
+                     "last_data": None, "rssi": None, "batt_pct": None, "fw": None},
             "hr": {"bpm": 0, "finger": False, "ir": None, "ts": None},
             "gps": {"enabled": False, "fix": False, "lat": None, "lon": None, "sats": 0,
                     "hdop": None, "fix_ts": None, "last_sentence": None},
@@ -31,14 +26,12 @@ class State:
                       "pct": None, "level": "unknown", "remaining_h": None, "fake": False, "ts": None},
             "vision": {"enabled": False, "model_ok": False, "fps": 0.0, "latency_ms": {},
                        "detections": [], "paused": False, "error": None},
-            "led": {"color": "off", "pattern": "solid"},
             "net": {"internet": False, "checked": None, "latency_ms": None},
             "modem": {"configured": False, "ok": False, "error": None, "signal_dbm": None, "bars": 0,
                       "carrier": None, "lte_online": None, "sim_ok": None, "ts": None},
             "speed": {"running": False, "down_mbps": None, "up_mbps": None, "error": None, "ts": None},
             "alarm": {"active": False, "last_event": None},
             "recorder": {"active": False, "session": None, "frames": 0, "fps": 0.0},
-            "mqtt": {"connected": False},
             "talk": {"active": False, "since": None},
             "panic": {"enabled": False, "ok": None, "pressed": None, "level": None, "type": None,
                       "noise_count": 0, "press_count": 0, "last_press": None, "error": None},

@@ -12,14 +12,13 @@ def _age(ts):
 
 def build_status(ctx) -> dict:
     st = ctx.state.snapshot()
-    g, s, hr, gps, pw, v = st["glasses"], st["stream"], st["hr"], st["gps"], st["power"], st["vision"]
+    cam, band, s, hr, gps, pw, v = st["camera"], st["band"], st["stream"], st["hr"], st["gps"], st["power"], st["vision"]
     return {
         "time": ctx.cfg.now_iso(),
-        "glasses": {
-            "online": g["online"], "offline_reason": g["offline_reason"], "lwt_online": g["lwt_online"],
-            "batt_mv": g["batt_mv"], "rssi": g["rssi"], "uptime": g["uptime"], "heap": g["heap"],
-            "cam_ok": g["cam_ok"], "status_age_s": _age(g["last_status"]),
-        },
+        "camera": {k: cam[k] for k in ("online", "offline_reason", "uptime", "heap", "cam_ok", "dropped", "fw")}
+        | {"status_age_s": _age(cam["last_status"])},
+        "band": {k: band[k] for k in ("enabled", "online", "offline_reason", "rssi", "batt_pct", "fw")}
+        | {"data_age_s": _age(band["last_data"])},
         "stream": {"connected": s["connected"], "fps": s["fps"], "frame_age_s": _age(s["last_frame"])},
         "hr": {"bpm": hr["bpm"], "finger": hr["finger"], "age_s": _age(hr["ts"])},
         "gps": {"enabled": ctx.cfg.get("gps.enabled", True), "fix": gps["fix"], "lat": gps["lat"],
@@ -33,12 +32,13 @@ def build_status(ctx) -> dict:
                   "pressed": st["panic"]["pressed"], "type": st["panic"]["type"],
                   "noise_count": st["panic"]["noise_count"], "press_count": st["panic"]["press_count"],
                   "last_press_age_s": _age(st["panic"]["last_press"]), "error": st["panic"]["error"]},
-        "led": st["led"],
         "internet": st["net"]["internet"],
+        # hanya untuk dashboard lama (/lama/); hapus bersama web/lama
+        "glasses": {"online": cam["online"], "offline_reason": cam["offline_reason"]},
+        "mqtt": cam["online"], "led": {"color": "off", "pattern": "-"},
         "net": {"latency_ms": st["net"]["latency_ms"],
                 "modem": {k: v for k, v in st["modem"].items() if k != "ts"},
                 "speed": {**{k: v for k, v in st["speed"].items() if k != "ts"}, "age_s": _age(st["speed"]["ts"])}},
-        "mqtt": st["mqtt"]["connected"],
         "alarm": st["alarm"],
         "recorder": st["recorder"],
         "talk": {"active": st["talk"]["active"], "seconds": _age(st["talk"]["since"])},

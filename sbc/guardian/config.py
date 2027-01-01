@@ -24,7 +24,8 @@ EDITABLE: dict[str, list[str] | None] = {
     "vision": ["conf", "iou", "temporal_n", "temporal_m", "max_fps", "classes"],
     "alerts": None,
     "power": ["low_pct", "critical_pct", "shutdown_pct", "capacity_mah", "fake_voltage"],
-    "glasses": ["offline_timeout_s"],
+    "camera": ["offline_timeout_s"],
+    "band": ["offline_timeout_s"],
     "gps": ["stale_s"],
     "speaker": ["volume_pct"],
 }
@@ -133,7 +134,7 @@ class Config:
                 old = current.get(k)
                 if isinstance(old, dict) and isinstance(v, dict):
                     clean.setdefault(sec, {})[k] = {
-                        kk: _coerce(vv, old.get(kk, vv)) for kk, vv in v.items()
+                        kk: _coerce(vv, old[kk]) for kk, vv in v.items() if kk in old
                     }
                 else:
                     try:

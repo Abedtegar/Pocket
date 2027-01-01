@@ -17,13 +17,11 @@ class AppContext:
     preprocessor: Any = None
     detector: Any = None
     camera: Any = None
-    mqtt: Any = None
     engine: Any = None
     rules: Any = None
     telegram: Any = None
     webpush: Any = None
     speaker: Any = None
-    led: Any = None
     recorder: Any = None
     power: Any = None
     sounds: Any = None

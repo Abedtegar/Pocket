@@ -15,13 +15,17 @@ TITLES = {
     "hr_high": "❤️ [DETAK JANTUNG] Terlalu tinggi",
     "hr_low": "❤️ [DETAK JANTUNG] Terlalu rendah",
     "zone_enter": "📍 [ZONA RAWAN] Memasuki zona rawan",
-    "glasses_offline": "📴 [KACAMATA] Kacamata terputus",
-    "battery_low": "🔋 [BATERAI] Baterai pocket device rendah",
-    "battery_critical": "🪫 [BATERAI] Baterai pocket device kritis",
+    "camera_offline": "📴 [KAMERA] Kamera vest terputus",
+    "band_offline": "📴 [BAND] Band detak jantung terputus",
+    "glasses_offline": "📴 [KACAMATA] Kacamata terputus",  # riwayat/outbox sebelum smart vest
+    "battery_low": "🔋 [BATERAI] Baterai vest rendah",
+    "battery_critical": "🪫 [BATERAI] Baterai vest kritis",
     "gps_lost": "🛰️ [GPS] Sinyal GPS hilang",
     "test": "✅ [UJI] Pesan uji Guardian",
     "custom": "📝 [ATURAN]",
 }
+OFFLINE_REASON = {"usb": "kabel USB kamera terputus", "sensor": "sensor kamera rusak", "no_frame": "tidak ada gambar",
+                  "ble": "di luar jangkauan atau mati", "no_data": "tidak mengirim data"}
 LOC_SRC = {"gps": "GPS", "last_known": "lokasi terakhir", "none": "tidak ada"}
 
 
@@ -41,8 +45,8 @@ def format_message(ev: dict, now_tz) -> str:
         lines.append(f"Zona: {data['zone']} (radius {data.get('radius_m')} m)")
     if ev["type"] in ("battery_low", "battery_critical") and data.get("pct") is not None:
         lines.append(f"Baterai: {data['pct']}% ({data.get('voltage', 0):.2f} V)")
-    if ev["type"] == "glasses_offline" and data.get("reason"):
-        lines.append(f"Penyebab: {data['reason']}")
+    if ev["type"] in ("camera_offline", "band_offline") and data.get("reason"):
+        lines.append(f"Penyebab: {OFFLINE_REASON.get(data['reason'], data['reason'])}")
     if ev.get("lat") is not None:
         age = data.get("loc_age_s")
         age_txt = f", {age} dtk lalu" if age is not None else ""

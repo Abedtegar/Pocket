@@ -381,3 +381,36 @@ def test_stale_hr_is_not_used(tmp_path):
         assert run.sensor_number("bpm") == 0 and not run.sensor_bool("finger")
         assert run.template_vars(ev)["bpm"] == "-"
     asyncio.run(main())
+
+
+# ---------------- aturan dari sebelum smart vest ----------------
+def test_migrate_glasses_workspace():
+    led = {"type": "guardian_led", "fields": {"COLOR": "red"}}
+    snd = {"type": "guardian_play_sound", "id": "s", "fields": {"SOUND": "offline.wav", "PRIORITY": "2"}}
+    ws = {"blocks": {"blocks": [
+        {"type": "guardian_when_event", "id": "a", "x": 20, "fields": {"EVENT": "glasses_offline"},
+         "inputs": {"DO": {"block": {**led, "next": {"block": {**snd, "next": {"block": led}}}}}}},
+        {"type": "guardian_when_condition", "id": "c", "fields": {"SUSTAIN": 1, "COOLDOWN": 1}, "inputs": {
+            "COND": {"block": {"type": "guardian_sensor_bool", "fields": {"SENSOR": "glasses_online"}}},
+            "DO": {"block": led}}},
+        {**led, "id": "lepas"},
+    ]}}
+    before = repr(ws)
+    new, notes = B.migrate(ws)
+    assert repr(ws) == before                       # input tidak diubah
+    rules, warnings, errors = B.validate(new)
+    assert errors == []
+    assert [r.event for r in rules] == ["camera_offline", "band_offline", None]
+    assert len({r.id for r in rules}) == 3
+    for r in rules[:2]:
+        assert B.child(r.block, "DO")["type"] == "guardian_play_sound" and B.nxt(B.child(r.block, "DO")) is None
+    assert B.child(rules[2].block, "COND")["fields"]["SENSOR"] == "camera_online"
+    assert B.child(rules[2].block, "DO") is None
+    assert any("LED" in n for n in notes) and any("dua aturan" in n for n in notes)
+    assert B.migrate(new) == (new, [])              # aman dijalankan ulang
+    assert B.migrate(None) == (None, [])
+
+
+def test_default_workspace_needs_no_migration():
+    ws = B.default_workspace()
+    assert B.migrate(ws) == (ws, [])

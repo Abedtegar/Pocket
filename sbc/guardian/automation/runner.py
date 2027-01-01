@@ -81,7 +81,9 @@ class AutomationRunner:
         return self.workspace if self.workspace is not None else B.default_workspace()
 
     def apply(self, enabled: bool, workspace: dict | None) -> tuple[list[str], list[str]]:
+        workspace, notes = B.migrate(workspace)
         rules, warnings, errors = B.validate(workspace or B.default_workspace(), self.library.exists)
+        warnings = notes + warnings
         if errors:
             return warnings, errors
         self.enabled = bool(enabled)
@@ -104,7 +106,7 @@ class AutomationRunner:
         warnings, errors = self.apply(enabled, workspace)
         if errors:
             return warnings, errors
-        await self.db.set_setting(SETTING_KEY, {"enabled": self.enabled, "workspace": workspace,
+        await self.db.set_setting(SETTING_KEY, {"enabled": self.enabled, "workspace": self.workspace,
                                                 "updated": self.cfg.now_iso()})
         log.info("aturan otomasi disimpan: %s, %d aturan", "aktif" if self.enabled else "nonaktif", len(self.rules))
         return warnings, []
@@ -227,12 +229,6 @@ class AutomationRunner:
         elif t == "guardian_set_alarm":
             self.state.update("alarm", active=True, last_event=ev["id"] if ev else None)
             ex.actions.append("alarm")
-        elif t == "guardian_led":
-            secs = max(1.0, min(600.0, B.to_float(f("SECONDS"), 10)))
-            color = f("COLOR") if f("COLOR") in B.LED_COLORS else "white"
-            pattern = f("PATTERN") if f("PATTERN") in B.LED_PATTERNS else "solid"
-            self.state.update("led_override", color=color, pattern=pattern, until=time.time() + secs)
-            ex.actions.append(f"LED {color}/{pattern} {secs:.0f}s")
         elif t == "guardian_wait":
             secs = max(0.0, B.to_float(f("SECONDS"), 1))
             if secs > ex.wait_left:
@@ -339,11 +335,10 @@ class AutomationRunner:
             return st.value("power", "pct")
         if key == "battery_v":
             return st.value("power", "voltage")
-        if key == "glasses_batt_v":
-            mv = st.value("glasses", "batt_mv")
-            return None if mv is None else mv / 1000.0
-        if key == "rssi":
-            return st.value("glasses", "rssi")
+        if key == "band_batt_pct":
+            return st.value("band", "batt_pct") if st.value("band", "online") else None
+        if key == "band_rssi":
+            return st.value("band", "rssi")
         if key == "gps_sats":
             return st.value("gps", "sats") or 0
         if key == "detect_conf":
@@ -358,8 +353,8 @@ class AutomationRunner:
         st = self.state
         if key == "finger":
             return bool(self._live_hr().get("finger"))
-        if key == "glasses_online":
-            return bool(st.value("glasses", "online"))
+        if key in ("camera_online", "band_online"):
+            return bool(st.value(key.split("_")[0], "online"))
         if key == "gps_fix":
             return bool(st.value("gps", "fix"))
         if key == "internet":

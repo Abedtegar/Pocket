@@ -94,14 +94,8 @@
       stmt(this, C_ACTION, "Hentikan suara yang sedang diputar dan kosongkan antrean.");
     } };
     B.guardian_set_alarm = { init() {
-      this.appendDummyInput().appendField("🚨 nyalakan alarm (LED merah, sampai ditangani)");
-      stmt(this, C_ACTION, "Sama seperti alarm default: LED merah berkedip dan pop-up alarm di aplikasi sampai ditandai ditangani.");
-    } };
-    B.guardian_led = { init() {
-      this.appendDummyInput().appendField("💡 LED").appendField(new F.FieldDropdown(cat.led_colors.map((c) => [c, c])), "COLOR")
-        .appendField(new F.FieldDropdown(cat.led_patterns.map((p) => [p, p])), "PATTERN")
-        .appendField("selama").appendField(new F.FieldNumber(10, 1, 600), "SECONDS").appendField("detik");
-      stmt(this, C_ACTION, "Tampilkan warna LED sementara (alarm tetap lebih prioritas).");
+      this.appendDummyInput().appendField("🚨 nyalakan alarm (sampai ditangani)");
+      stmt(this, C_ACTION, "Sama seperti alarm default: pop-up alarm di aplikasi sampai ditandai ditangani.");
     } };
     B.guardian_wait = { init() {
       this.appendDummyInput().appendField("⏱ tunggu").appendField(new F.FieldNumber(2, 0, 300), "SECONDS").appendField("detik");
@@ -122,7 +116,7 @@
     } };
     B.guardian_telegram_photo = { init() {
       this.appendDummyInput().appendField("📷 Telegram foto kamera, keterangan").appendField(new F.FieldTextInput("{event} {waktu}"), "TEXT");
-      stmt(this, C_TG, "Foto dari kamera kacamata saat ini. " + tplHelp);
+      stmt(this, C_TG, "Foto dari kamera vest saat ini. " + tplHelp);
     } };
     B.guardian_send_location = { init() {
       this.appendDummyInput().appendField("📍 Telegram lokasi GPS");
@@ -150,7 +144,7 @@
         blk("guardian_sensor_number"), blk("guardian_sensor_bool"), blk("guardian_in_zone"),
         blk("guardian_event_number"), blk("guardian_event_text")] },
       { kind: "category", name: "Aksi", colour: C_ACTION, contents: [
-        blk("guardian_play_sound"), blk("guardian_stop_sound"), blk("guardian_set_alarm"), blk("guardian_led"),
+        blk("guardian_play_sound"), blk("guardian_stop_sound"), blk("guardian_set_alarm"),
         blk("guardian_wait"), blk("guardian_record_event"),
         blk("controls_repeat_ext", { inputs: { TIMES: num(3) } })] },
       { kind: "category", name: "Telegram", colour: C_TG, contents: [

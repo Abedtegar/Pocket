@@ -7,12 +7,15 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 const TYPE_LABEL = {
   panic: "PANIC — tombol darurat", weapon: "Senjata tajam terdeteksi", hr_high: "Detak jantung tinggi",
-  hr_low: "Detak jantung rendah", zone_enter: "Masuk zona rawan", glasses_offline: "Kacamata terputus",
+  hr_low: "Detak jantung rendah", zone_enter: "Masuk zona rawan", camera_offline: "Kamera terputus",
+  band_offline: "Band terputus", glasses_offline: "Kacamata terputus (lama)",
   gps_lost: "GPS hilang", battery_low: "Baterai rendah", battery_critical: "Baterai kritis",
   custom: "Aturan kustom",
 };
 const evLabel = (ev) => (ev.type === "custom" && ev.data && ev.data.title) ? ev.data.title : (TYPE_LABEL[ev.type] || ev.type);
-const LED_LABEL = { red: "merah", green: "hijau", blue: "biru", yellow: "kuning", purple: "ungu", white: "putih", off: "mati", cyan: "cyan" };
+// alasan offline dari server (engine/rules.py)
+const OFFLINE_LABEL = { starting: "menunggu tersambung", usb: "kabel USB kamera terputus", sensor: "sensor kamera rusak",
+  no_frame: "tidak ada gambar", ble: "di luar jangkauan atau mati", no_data: "tidak mengirim data" };
 
 let currentTab = "live";
 let lastStatus = null;
@@ -119,7 +122,7 @@ function showTab(name) {
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${name}`));
   if (changed) $(`#tab-${name}`).scrollTop = 0;
   // stream hanya dibuka di tab yang terlihat (hemat CPU SBC)
-  // Live: raw langsung dari kacamata (delay minimal) + kotak deteksi digambar di canvas
+  // Live: raw langsung dari kamera (delay minimal) + kotak deteksi digambar di canvas
   setStream($("#live-video"), name === "live" ? "raw" : null);
   setStream($("#cam-view"), name === "camera" ? camView : null);
   if (name === "map") initMap();
@@ -296,15 +299,15 @@ function renderDisconnected() {
   $("#map-badge").textContent = "Terputus"; $("#map-badge").className = "pill pill--grey";
 }
 function renderLive(s) {
-  const hr = s.hr, g = s.glasses, st = s.stream;
-  const fresh = g.online && hr.finger && hr.bpm && hr.age_s != null && hr.age_s < HR_STALE_S;
+  const hr = s.hr, cam = s.camera, band = s.band, st = s.stream;
+  const fresh = band.online && hr.finger && hr.bpm && hr.age_s != null && hr.age_s < HR_STALE_S;
   $("#s-bpm").textContent = fresh ? hr.bpm : "–";
-  $("#s-finger").textContent = fresh ? "" : !g.online ? "kacamata terputus" : hr.age_s == null ? "belum ada data"
+  $("#s-finger").textContent = fresh ? "" : !band.enabled ? "band belum dipasangkan" : !band.online ? "band terputus" : hr.age_s == null ? "belum ada data"
     : hr.finger ? "menunggu data" : "sensor tidak menempel";
   if (fresh) { const ic = $("#hr-icon"); ic.classList.remove("pulse"); void ic.getBoundingClientRect(); ic.classList.add("pulse"); }
-  setDot("#live-dot", g.online);
-  $("#live-info").textContent = g.online ? "Anda sedang melihat tampilan langsung dari kamera kacamata anak."
-    : "Kacamata anak tidak terhubung. Data di bawah bukan kondisi saat ini.";
+  setDot("#live-dot", cam.online);
+  $("#live-info").textContent = cam.online ? "Anda sedang melihat tampilan langsung dari kamera vest anak."
+    : "Kamera vest tidak terhubung. Gambar di bawah bukan kondisi saat ini.";
   const noVideo = !st.connected || (st.frame_age_s != null && st.frame_age_s > 5);
   $("#live-overlay-text").textContent = noVideo ? "Kamera offline" : "Menunggu video…";
   if (noVideo) $("#live-overlay").classList.remove("hidden"); // jangan tampilkan gambar beku
@@ -314,11 +317,15 @@ function renderStatus(s) {
   renderNet(s);
   lastStatus = s;
   renderLive(s);
-  const g = s.glasses;
-  $("#s-glasses").textContent = g.online ? "Online" : "Offline";
-  $("#s-glasses").style.color = g.online ? "var(--ok)" : "var(--bad)";
-  const gb = g.batt_mv ? `${(g.batt_mv / 1000).toFixed(2)} V` : "baterai ?";
-  $("#s-glasses-sub").textContent = `${gb} · RSSI ${g.rssi ?? "?"} dBm · stream ${s.stream.fps} fps` + (g.online ? "" : ` · ${g.offline_reason || ""}`);
+  const cam = s.camera, band = s.band;
+  const link = (id, d, on, sub) => {
+    $(id).textContent = on ? (d.online ? "Online" : "Offline") : "Nonaktif";
+    $(id).style.color = !on ? "" : d.online ? "var(--ok)" : "var(--bad)";
+    $(`${id}-sub`).textContent = !on || d.online ? sub : (OFFLINE_LABEL[d.offline_reason] || d.offline_reason || "");
+  };
+  link("#s-camera", cam, true, `${s.stream.fps} fps` + (cam.dropped ? ` · ${cam.dropped} frame dibuang` : ""));
+  link("#s-band", band, band.enabled, !band.enabled ? "belum dipasangkan (band.address)"
+    : [band.batt_pct != null ? `baterai ${band.batt_pct}%` : "", band.rssi != null ? `sinyal ${band.rssi} dBm` : ""].filter(Boolean).join(" · "));
   const p = s.power;
   $("#s-pct").textContent = p.pct ?? "–";
   $("#s-pct").style.color = p.level === "critical" ? "var(--bad)" : p.level === "low" ? "var(--warn)" : "";
@@ -339,11 +346,10 @@ function renderStatus(s) {
   $("#s-dets").textContent = !v.model_ok ? (v.error || "model belum ada") :
     (v.detections.length ? v.detections.map((d) => `${d.label} ${(d.conf * 100).toFixed(0)}%`).join(", ") : "tidak ada objek");
   $("#s-chips").innerHTML = [
-    chip(g.online ? "kacamata online" : "kacamata offline", g.online ? "ok" : "bad"),
-    chip(s.mqtt ? "MQTT ok" : "MQTT putus", s.mqtt ? "ok" : "bad"),
+    chip(cam.online ? "kamera online" : "kamera offline", cam.online ? "ok" : "bad"),
+    band.enabled ? chip(band.online ? "band online" : "band offline", band.online ? "ok" : "bad") : chip("band belum dipasangkan", "warn"),
     chip(s.internet ? "internet ok" : "internet putus", s.internet ? "ok" : "warn"),
     s.gps.enabled ? chip(s.gps.fix ? `GPS fix (${s.gps.sats} sat)` : "GPS belum fix", s.gps.fix ? "ok" : "warn") : "",
-    chip(`LED ${LED_LABEL[s.led.color] || s.led.color} ${s.led.pattern}`, ""),
     panicChip(s.panic),
     s.alarm.active ? chip("ALARM belum ditangani", "bad") : "",
     s.vision.thermal_throttled ? chip("vision diperlambat: CPU panas", "warn") : "",
@@ -686,7 +692,7 @@ function debounced(sender) {
 const sendSensor = debounced(async (p) => {
   try {
     const r = await api("/api/camera/sensor", { method: "PUT", body: p });
-    $("#sensor-msg").textContent = Object.keys(r.errors || {}).length ? "Ditolak: " + JSON.stringify(r.errors) : "Terkirim ke kacamata: " + Object.keys(r.applied).join(", ");
+    $("#sensor-msg").textContent = Object.keys(r.errors || {}).length ? "Ditolak: " + JSON.stringify(r.errors) : "Terkirim ke kamera: " + Object.keys(r.applied).join(", ");
   } catch (e) { $("#sensor-msg").textContent = "Gagal: " + errText(e); }
 });
 const sendPre = debounced(async (p) => {
@@ -697,7 +703,7 @@ async function loadCamera() {
   const [sensor, pre, presets] = await Promise.all([api("/api/camera/sensor"), api("/api/camera/preprocess"), api("/api/camera/presets")]);
   buildControls($("#sensor-controls"), SENSOR_CTRL, sensor.sensor, sendSensor);
   buildControls($("#pre-controls"), PRE_CTRL, pre, sendPre);
-  $("#sensor-msg").textContent = sensor.esp_state ? "State ESP diterima" : "Belum ada glasses/camera/state dari ESP";
+  $("#sensor-msg").textContent = sensor.esp_state ? "Parameter kamera diterima" : "Belum ada data parameter dari kamera";
   const sel = $("#preset-select");
   sel.innerHTML = "";
   presets.presets.forEach((p) => sel.add(new Option(p.name, p.name)));
@@ -786,7 +792,6 @@ $("#test-speaker").addEventListener("click", async () => {
   } catch (e) { msg.textContent = "Speaker gagal: " + errText(e); }
 });
 $("#test-telegram").addEventListener("click", () => test("/api/test/telegram"));
-$("#test-led").addEventListener("click", () => test("/api/test/led"));
 $("#test-event-btn").addEventListener("click", () => test("/api/test/event", { type: $("#test-event").value }));
 
 // ---------------- Notifikasi HP (Web Push) ----------------

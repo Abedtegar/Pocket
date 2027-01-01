@@ -1,7 +1,7 @@
 """Bicara langsung (tahan-untuk-bicara) dari aplikasi orang tua ke speaker.
 
 PCM 16-bit mono dari browser (WebSocket /ws/talk) diteruskan ke stdin `aplay` ke device speaker yang sama.
-Dengan `speaker.device: pulse`, PulseAudio mencampur suara ini dengan alarm (keduanya terdengar).
+Device `guardian` (deploy/setup_audio.sh, ALSA dmix) mencampur suara ini dengan alarm (keduanya terdengar).
 Satu pembicara sekaligus; sesi berakhir saat tombol dilepas, idle `idle_s`, atau melewati `max_s`.
 """
 from __future__ import annotations
@@ -60,10 +60,8 @@ class TalkManager:
         try:
             if self.speaker is not None and not self.speaker.enabled:
                 raise TalkUnavailable("speaker nonaktif")
-            if self.speaker is not None and self.speaker.bt is not None:
-                st = await asyncio.to_thread(self.speaker.bt.ensure, False)
-                if not st.get("ok"):
-                    raise TalkUnavailable(st.get("error") or "speaker Bluetooth tidak siap")
+            if self.speaker is not None and not self.speaker.device_present():
+                raise TalkUnavailable(f"kartu suara '{self.speaker.card}' tidak terdeteksi")
             if self.speaker is not None:
                 await asyncio.to_thread(self.speaker.apply_volume)
             self.rate = rate if rate in (8000, 16000, 22050, 24000, 44100, 48000) else 16000
@@ -77,8 +75,6 @@ class TalkManager:
         self.started = self.last_data = time.monotonic()
         self.bytes = 0
         self.state.update("talk", active=True, since=time.time())
-        # LED cyan: anak tahu orang tua sedang bicara (alarm tetap lebih prioritas)
-        self.state.update("led_override", color="cyan", pattern="solid", until=time.time() + self.max_s + 5)
         log.info("bicara langsung dimulai (%d Hz)", self.rate)
 
     async def feed(self, data: bytes) -> bool:
@@ -125,9 +121,6 @@ class TalkManager:
                     log.warning("aplay bicara langsung: %s", info["error"])
             log.info("bicara langsung selesai: %.1f s (%.1f s audio)", info["duration_s"], info["audio_s"])
             self.state.update("talk", active=False, since=None)
-            ov = self.state.get("led_override")
-            if ov.get("color") == "cyan":
-                self.state.update("led_override", until=0)
         self.started = None
         if self._lock.locked():
             self._lock.release()
