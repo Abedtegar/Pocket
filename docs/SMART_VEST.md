@@ -131,6 +131,10 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 - **Belum pasti:** driver Linux komunitas untuk Tenda U11 (AIC8800D80) ada, tetapi mode AP-nya belum terbukti.
   Cadangan: AP dari Wi-Fi internal, dengan risiko mengganggu BLE karena antenanya sama.
 
+![Arsitektur GUIDEO](diagram/arsitektur.png)
+
+Gambar di `docs/diagram/` (HTML, SVG, PNG). Bila kontraknya berubah, gambarnya ikut diperbarui.
+
 ## 7. Aplikasi
 ### 7.1 Perangkat dan peran
 Setiap HP login sendiri dengan nama dan bisa dicabut di menu **Perangkat** (`guardian/devices.py`).
@@ -144,6 +148,8 @@ Setiap HP login sendiri dengan nama dan bisa dicabut di menu **Perangkat** (`gua
 Mencabut HP pengelola tidak mengganti password: bila HP itu hilang, ganti juga `WEB_PASSWORD_HASH`.
 
 ### 7.2 Panggilan darurat (`guardian/emergency.py`, `api/call.py`)
+![Alur panggilan darurat](diagram/panggilan-darurat.png)
+
 - Darurat = keadaan yang menyala sampai dimatikan. HP anak: tahan 2 detik untuk menyalakan dan mematikan. Tombol vest: tahan 0,5 detik
   (`panic.confirm_ms`) untuk menyalakan, 2 detik untuk mematikan, dan **hanya mematikan panggilan yang dinyalakan tombol itu sendiri**.
 - Setiap tekanan saat panggilan mati, atau saat panggilan dibuka oleh suara, menjadi kejadian baru: Telegram, notifikasi, dan lokasi baru.
@@ -173,6 +179,8 @@ Mencabut HP pengelola tidak mengganti password: bila HP itu hilang, ganti juga `
 - Percobaan login dibatasi, kiriman besar tanpa login ditolak, dan tanpa `WEB_PASSWORD_HASH` tidak ada yang bisa masuk.
 
 ### 7.3 YOLO dibantu HP (`vision/assist.py`, `/ws/assist`)
+![Perpindahan YOLO antara vest dan HP](diagram/perpindahan-yolo.png)
+
 ```
 VEST PENUH --ada HP siap di hotspot--> UJI COBA --5 hasil bagus--> HP MEMBANTU (HP 2, 3, atau 5 fps, vest 0,5 fps)
     ^------------------- ada masalah ------------------------------------'
