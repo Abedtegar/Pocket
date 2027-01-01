@@ -3,40 +3,11 @@
 
 (() => {
   const btn = $("#listen-btn"), msg = $("#listen-msg"), level = $("#listen-level");
-  const DELAY_S = 0.25, MAX_DELAY_S = 1.2;   // cadangan untuk jaringan yang tidak rata; lebih dari batas = dibuang
   const IDLE = "Vest berbunyi pendek saat Anda mulai mendengarkan.";
   let S = null;
 
-  const ULAW = new Float32Array(256).map((_, i) => {
-    const u = ~i & 0xff, s = (((u & 0x0f) << 3) + 132 << (u >> 4 & 7)) - 132;
-    return (u & 0x80 ? -s : s) / 32768;
-  });
-  function decode(buf, codec) {
-    if (codec === "ulaw") return Float32Array.from(new Uint8Array(buf), (b) => ULAW[b]);
-    return Float32Array.from(new Int16Array(buf), (v) => v / 32768);
-  }
-
-  function play(s, buf) {
-    const x = decode(buf, s.codec), now = s.ctx.currentTime;
-    let sum = 0;
-    for (const v of x) sum += v * v;
-    level.style.width = Math.min(100, Math.round(Math.sqrt(sum / x.length) * 500)) + "%";
-    if (s.at < now) s.at = now + DELAY_S;              // baru mulai, atau sempat kehabisan suara
-    if (s.at > now + MAX_DELAY_S) return;              // kiriman menumpuk: buang supaya tetap langsung
-    const b = s.ctx.createBuffer(1, x.length, s.rate), n = s.ctx.createBufferSource();
-    b.copyToChannel(x, 0);
-    n.buffer = b;
-    n.connect(s.out);
-    n.start(s.at);
-    s.at += x.length / s.rate;
-  }
-
   function start() {
-    const s = S = { ctx: new AudioContext(), ws: null, at: 0, rate: 16000, codec: "pcm", t0: 0, timer: null, ready: false };
-    s.out = s.ctx.createGain();
-    s.out.gain.value = 2;
-    s.out.connect(s.ctx.destination);
-    s.ctx.resume();
+    const s = S = { out: null, ws: null, t0: 0, timer: null, ready: false };
     btn.classList.add("wait");
     btn.textContent = "Berhenti";
     msg.textContent = "Menyambung…";
@@ -44,10 +15,10 @@
     s.ws.binaryType = "arraybuffer";
     s.ws.onmessage = (e) => {
       if (S !== s) return;
-      if (typeof e.data !== "string") { play(s, e.data); return; }
+      if (typeof e.data !== "string") { level.style.width = Math.min(100, Math.round(s.out.push(e.data) * 500)) + "%"; return; }
       const d = JSON.parse(e.data);
       if (d.type === "ready") {
-        Object.assign(s, { ready: true, rate: d.rate, codec: d.codec, t0: Date.now() });
+        Object.assign(s, { ready: true, out: Voice.player(d.codec, d.rate), t0: Date.now() });
         btn.classList.replace("wait", "live");
         s.timer = setInterval(() => {
           msg.textContent = `Mendengarkan… ${Math.floor((Date.now() - s.t0) / 1000)} s (maks ${Math.round(d.max_s / 60)} menit). Hening saat speaker vest berbunyi.`;
@@ -67,7 +38,7 @@
     clearInterval(s.timer);
     if (s.ws.readyState === 1) s.ws.send("stop");
     s.ws.close();
-    s.ctx.close().catch(() => {});
+    if (s.out) s.out.close();
     btn.classList.remove("wait", "live");
     btn.textContent = "Dengarkan";
     level.style.width = "0";

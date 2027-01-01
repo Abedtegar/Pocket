@@ -13,8 +13,7 @@
     clearTimeout(T.releaseTimer);
     if (T.stream && T.stream.getTracks().some((t) => t.readyState === "live")) return { stream: T.stream, prompted: false };
     const t0 = performance.now();
-    T.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    T.stream = await Voice.openMic();
     // izin baru diberikan lewat dialog -> jari kemungkinan sudah dilepas
     return { stream: T.stream, prompted: performance.now() - t0 > 600 };
   }
@@ -26,13 +25,8 @@
     }, 30000);
   }
 
-  function makeContext() {
-    try { return new AudioContext({ sampleRate: 16000, latencyHint: "interactive" }); }
-    catch (_) { return new AudioContext({ latencyHint: "interactive" }); }
-  }
-
   async function start() {
-    if (!window.isSecureContext || !navigator.mediaDevices) {
+    if (!Voice.secure()) {
       say("Bicara langsung butuh HTTPS: buka lewat https://guardian.tail872fdf.ts.net"); return;
     }
     if (T.session) return;
@@ -45,19 +39,9 @@
     catch (e) { reset(); say("Mikrofon ditolak/tidak tersedia: " + e.message); return; }
     if (mic.prompted || !T.pressed) { reset(); say("Mikrofon diizinkan. Sekarang tahan tombol untuk bicara."); return; }
 
-    const s = { ws: null, ctx: null, node: null, ready: false, queue: [], t0: 0, timer: null, sentBytes: 0 };
+    const s = { ws: null, mic: null, ready: false, queue: [], t0: 0, timer: null, sentBytes: 0 };
     T.session = s;
     try {
-      s.ctx = makeContext();
-      await s.ctx.resume();
-      let src;
-      try { src = s.ctx.createMediaStreamSource(mic.stream); }
-      catch (_) { s.ctx.close(); s.ctx = new AudioContext({ latencyHint: "interactive" }); src = s.ctx.createMediaStreamSource(mic.stream); }
-      const comp = s.ctx.createDynamicsCompressor();
-      comp.threshold.value = -35; comp.knee.value = 10; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.15;
-      const gain = s.ctx.createGain();
-      gain.gain.value = 2.0;
-      src.connect(comp).connect(gain);
       const onChunk = (pcm, lvl) => {
         level.style.width = Math.min(100, Math.round(lvl * 400)) + "%";
         if (!s.ws) return;
@@ -65,27 +49,12 @@
           if (s.ws.bufferedAmount < 64000) { s.ws.send(pcm); s.sentBytes += pcm.byteLength; } // jaringan macet: buang
         } else if (s.queue.length < 50) s.queue.push(pcm);
       };
-      if (s.ctx.audioWorklet) {
-        await s.ctx.audioWorklet.addModule("/talk-worklet.js");
-        s.node = new AudioWorkletNode(s.ctx, "talk-processor");
-        s.node.port.onmessage = (e) => onChunk(e.data.pcm, e.data.level);
-        gain.connect(s.node);
-      } else {
-        s.node = s.ctx.createScriptProcessor(1024, 1, 1);
-        s.node.onaudioprocess = (e) => {
-          const f = e.inputBuffer.getChannelData(0), out = new Int16Array(f.length);
-          let sum = 0;
-          for (let i = 0; i < f.length; i++) { const v = Math.max(-1, Math.min(1, f[i])); out[i] = v < 0 ? v * 0x8000 : v * 0x7fff; sum += v * v; }
-          onChunk(out.buffer, Math.sqrt(sum / f.length));
-        };
-        gain.connect(s.node);
-        s.node.connect(s.ctx.destination);  // ScriptProcessor hanya jalan bila tersambung ke output (outputnya diam)
-      }
+      s.mic = await Voice.capture(mic.stream, onChunk);
 
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       s.ws = new WebSocket(`${proto}//${location.host}/ws/talk`);
       s.ws.binaryType = "arraybuffer";
-      s.ws.onopen = () => s.ws.send(JSON.stringify({ rate: s.ctx.sampleRate }));
+      s.ws.onopen = () => s.ws.send(JSON.stringify({ rate: s.mic.rate }));
       s.ws.onmessage = (e) => {
         let d; try { d = JSON.parse(e.data); } catch (_) { return; }
         if (d.type === "ready") {
@@ -122,7 +91,7 @@
     T.pressed = false;
     const s = T.session;
     if (!s) { reset(); return; }
-    if (s.node && s.node.port) s.node.port.postMessage("flush");
+    if (s.mic) s.mic.flush();
     // beri waktu blok terakhir terkirim, lalu minta server menutup sesi
     setTimeout(() => {
       if (s.ws && s.ws.readyState === 1) s.ws.send("stop");
@@ -136,8 +105,7 @@
 
   function stopAudio(s) {
     clearInterval(s.timer);
-    try { if (s.node) s.node.disconnect(); } catch (_) { /* abaikan */ }
-    if (s.ctx && s.ctx.state !== "closed") s.ctx.close().catch(() => {});
+    if (s.mic) s.mic.stop();
   }
 
   function cleanup(s) {

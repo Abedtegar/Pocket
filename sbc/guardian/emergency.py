@@ -326,8 +326,10 @@ class Emergency:
             return "speaker vest tidak tersedia"
         try:
             await self.talk.start(RATE)
-        except (TalkBusy, TalkUnavailable, OSError) as e:
-            return str(e)
+        except TalkBusy:
+            return "speaker vest sedang dipakai"
+        except (TalkUnavailable, OSError) as e:
+            return f"speaker vest tidak siap: {e}"
         return None
 
     def _spawn(self, coro) -> None:

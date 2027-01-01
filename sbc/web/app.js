@@ -357,6 +357,7 @@ function connectWs() {
     const msg = JSON.parse(m.data);
     if (msg.type === "status") renderStatus(msg.data);
     else if (msg.type === "dets") onDets(msg.data);
+    else if (msg.type === "call") document.dispatchEvent(new CustomEvent("call", { detail: msg.data }));
     else if (msg.type === "event") { onEvent(msg.data); keepHistory(); }
     else if (msg.type === "event_update") {
       if (!msg.data.notified) keepHistory();
@@ -546,8 +547,9 @@ function beep(severity) {
     o.start(t); o.stop(t + 0.22);
   }
 }
+const isCall = (ev) => ["panic", "help_call", "distress"].includes(ev.type);   // sirenenya di call.js
 function onEvent(ev) {
-  beep(ev.severity);
+  if (!isCall(ev)) beep(ev.severity);
   if (ev.severity >= 2) { pushAlarm(ev); if (navigator.vibrate) navigator.vibrate([300, 100, 300]); }
   else toast(evLabel(ev) + (ev.data && ev.data.zone ? ": " + ev.data.zone : ""));
   if (currentTab === "history") loadHistory();
@@ -562,15 +564,16 @@ function evInfo(ev) {
   if (d.zone) out.push(`Zona ${d.zone}`);
   if (d.pct != null) out.push(`Baterai ${d.pct}%`);
   if (d.reason) out.push({ lwt: "koneksi terputus", timeout: "tidak ada data" }[d.reason] || String(d.reason));
+  if (d.unanswered) out.push("tidak dijawab, ada rekamannya");
   if (d.test || d.source === "web_test") out.push("uji");
   return out;
 }
-// Antrean pop-up: yang paling parah dulu, lalu yang terbaru
+// Antrean pop-up: panggilan darurat dulu, lalu yang paling parah, lalu yang terbaru
 let alarms = [], alarmShownAt = 0;
 function pushAlarm(ev) {
   if (alarms.some((a) => a.id === ev.id)) return;
   alarms.push(ev);
-  alarms.sort((a, b) => b.severity - a.severity || Date.parse(b.ts) - Date.parse(a.ts));
+  alarms.sort((a, b) => isCall(b) - isCall(a) || b.severity - a.severity || Date.parse(b.ts) - Date.parse(a.ts));
   renderAlarm();
 }
 // rekaman kejadian selesai ±10 detik setelah alarm

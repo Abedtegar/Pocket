@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#08366a">
-  <meta name="guideo-web" content="22"> <!-- naik bersama CACHE di sw.js: APK memakai versi yang lebih baru antara miliknya dan milik vest -->
+  <meta name="guideo-web" content="23"> <!-- naik bersama CACHE di sw.js: APK memakai versi yang lebih baru antara miliknya dan milik vest -->
   <title>GUIDEO</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
-  <link rel="stylesheet" href="/style.css?v=14">
+  <link rel="stylesheet" href="/style.css?v=15">
 </head>
 <body>
 <!-- Pustaka ikon: dipakai lewat elemen use di bawah -->
@@ -438,6 +438,12 @@
         <div><h2 class="alarm__title" id="alarm-title">Alarm</h2><p class="alarm__time" id="alarm-time"></p></div></div>
       <img id="alarm-photo" class="alarm__photo hidden" alt="Foto saat kejadian">
       <p class="alarm__detail" id="alarm-detail"></p>
+      <div id="call" class="call hidden">
+        <p class="call__text" id="call-text" aria-live="polite"></p>
+        <div class="voice__bar"><div class="voice__fill" id="call-level"></div></div>
+        <button class="btn btn--block call__answer" id="call-answer" type="button"><svg class="ic"><use href="#i-mic"/></svg><span>Jawab</span></button>
+        <button class="btn btn--block hidden" id="call-talk" type="button">Tahan untuk bicara</button>
+      </div>
       <audio id="alarm-audio" class="clip hidden" controls preload="none"></audio>
       <button class="btn btn--block alarm__ack" id="alarm-ack" type="button">Tandai ditangani</button>
       <div class="btn-row"><a class="btn btn--ghost btn--grow hidden" id="alarm-maps" target="_blank" rel="noopener">Buka Maps</a>
@@ -445,6 +451,8 @@
       <p class="alarm__more hidden" id="alarm-more"></p>
     </div>
   </div>
+
+  <button id="call-bar" class="call-bar hidden" type="button">Panggilan darurat belum ditandai aman. Buka</button>
 
   <!-- ======================= SAMBUNGAN KE VEST (DESAIN SEMENTARA) ======================= -->
   <div id="net" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="net-state">
@@ -465,10 +473,12 @@
 </div>
 
   <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
-  <script src="/app.js?v=18"></script>
+  <script src="/app.js?v=19"></script>
   <script src="/automation.js?v=12"></script>
-  <script src="/talk.js?v=10"></script>
-  <script src="/listen.js?v=2"></script>
+  <script src="/voice.js?v=1"></script>
+  <script src="/talk.js?v=11"></script>
+  <script src="/listen.js?v=3"></script>
+  <script src="/call.js?v=1"></script>
   <script src="/devices.js?v=1"></script>
 </body>
 </html>
