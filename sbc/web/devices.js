@@ -51,6 +51,7 @@
 
   window.loadDevices = async () => {
     renderVestParts(online ? lastStatus : null);
+    loadYolo();
     try {
       const d = await api("/api/devices");
       phones = d.phones; oldPush = d.old_push;
@@ -69,6 +70,68 @@
       if (s && document.activeElement !== $("#parent-phone")) $("#parent-phone").value = s.child.parent_phone || "";
     }
   };
+
+  // ---------------- bantuan YOLO dari HP ----------------
+  const YOLO_CTRL = [
+    ["on", "check"],
+    ["speed", "select", ["hemat", "seimbang", "cepat"], ["Hemat, 2 fps", "Seimbang, 3 fps", "Cepat, 5 fps"]],
+    ["when", "select", ["open", "always", "charging"], ["Aplikasi terbuka", "Juga layar mati", "Hanya saat dicas"]],
+    ["battery", "range", 20, 80, 5], ["heat", "range", 35, 45, 1],
+  ];
+  const yoloState = (p) => !p.settings.on ? "dimatikan" : p.state === "active" ? "sedang mendeteksi untuk vest" : p.state === "trial" ? "sedang diuji vest"
+    : p.state === "ready" ? "siap, menunggu giliran" : p.note ? `tidak membantu: ${p.note}` : "belum tersambung lewat hotspot";
+  const yoloKey = (d) => JSON.stringify([d.prefer, isMonitor(), d.phones.map((p) => [p.id, p.name, p.settings])]);
+  const editing = new Set();                  // HP yang pengaturannya sedang digeser atau dikirim
+  let drawn = "";
+
+  async function loadYolo() {
+    let d;
+    try { d = await api("/api/assist"); } catch (_) {
+      drawn = "";
+      $("#yolo-list").innerHTML = `<p class="empty">Daftar HP tampil setelah vest tersambung.</p>`;
+      return;
+    }
+    if (editing.size) return;
+    $("#yolo-problem").classList.toggle("hidden", !d.problem);
+    $("#yolo-problem").textContent = d.problem ? `Sekarang tidak bisa dipakai: ${d.problem}.` : "";
+    if (yoloKey(d) !== drawn) drawYolo(d);
+    d.phones.forEach((p, i) => {
+      const el = $("#yolo-list").children[i];
+      el.querySelector(".dot").className = `dot ${p.settings.on && p.state !== "off" ? "on" : "off"}`;
+      el.querySelector(".dev__sub").textContent = yoloState(p);
+    });
+  }
+  function drawYolo(d) {
+    const sel = $("#yolo-prefer"), list = $("#yolo-list"), opened = $$("#yolo-list details[open]").map((x) => x.dataset.id);
+    drawn = yoloKey(d);
+    sel.replaceChildren(new Option("Otomatis, HP anak didahulukan", ""), ...d.phones.map((p) => new Option(p.name, p.id)));
+    sel.value = d.prefer || "";
+    sel.disabled = isMonitor();
+    list.innerHTML = d.phones.length ? "" : `<p class="empty">Belum ada HP yang masuk lewat aplikasi GUIDEO.</p>`;
+    d.phones.forEach((p) => {
+      const el = document.createElement("details");
+      el.className = "yolo";
+      el.dataset.id = p.id;
+      el.open = opened.includes(p.id);
+      el.innerHTML = `<summary class="dev"><span class="dot off"></span><span class="dev__text"><span class="dev__name">${esc(p.name)}</span><span class="dev__sub"></span></span>
+        <span class="mini-btn">${isMonitor() ? "Lihat" : "Atur"}</span></summary><div role="group" aria-label="Pengaturan YOLO ${esc(p.name)}"></div>`;
+      const send = debounced(async (change) => {
+        const ok = await act(() => api(`/api/assist/${encodeURIComponent(p.id)}`, { method: "PUT", body: change }), "Tersimpan");
+        editing.delete(p.id);
+        if (!ok) drawn = "";                  // kembalikan ke nilai yang tersimpan di vest
+        loadYolo();
+      });
+      buildControls(el.lastElementChild, YOLO_CTRL, p.settings, (key, val) => { editing.add(p.id); send(key, val); });
+      el.querySelectorAll("input, select").forEach((x) => { x.disabled = isMonitor(); });
+      list.append(el);
+    });
+  }
+  $("#yolo-prefer").addEventListener("change", async (e) => {
+    await act(() => api("/api/assist", { method: "PUT", body: { prefer: e.target.value || null } }), "Tersimpan");
+    drawn = "";
+    loadYolo();
+  });
+
   setInterval(() => { if (online && currentTab === "devices" && !document.hidden) loadDevices(); }, 5000);
 
   $("#dev-list").addEventListener("click", async (e) => {

@@ -67,6 +67,7 @@ class ChildActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (!prefs.isChild) return
+        PhoneYolo.open = true
         ChildService.sync(this)
         ui.post(tick)
     }
@@ -75,6 +76,7 @@ class ChildActivity : Activity() {
         super.onStop()
         ui.removeCallbacksAndMessages(null)
         holding = false
+        PhoneYolo.open = false
     }
 
     private fun leave() {

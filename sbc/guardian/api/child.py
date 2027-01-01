@@ -1,4 +1,5 @@
-"""Endpoint HP anak. Token HP anak TIDAK membuka endpoint lain, dan cookie orang tua tidak dipakai di sini."""
+"""Endpoint HP anak, dan cookie orang tua tidak dipakai di sini. Di luar ini token HP anak hanya membuka /ws/child/call,
+/ws/assist, dan /api/model."""
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..devices import CHILD
+from ..vision.assist import for_phone, settings_for
 from .auth import require_auth
 
 router = APIRouter(prefix="/api/child")
@@ -52,6 +54,7 @@ def _view(ctx, near: bool | None = None) -> dict:
     return {"near": child["near"] if near is None else near, "near_via": child["near_via"], "beacon": child["beacon"] == "ok",
             "src": ctx.state.value("gps", "src"), "move_s": float(ctx.cfg.get("child.move_s", 10)),
             "idle_s": float(ctx.cfg.get("child.idle_s", 20)),
+            "yolo": for_phone(settings_for(CHILD, ctx.child.yolo)),
             "phone": re.sub(r"[^\d+]", "", str(ctx.cfg.get("child.parent_phone") or ""))[:20]}
 
 

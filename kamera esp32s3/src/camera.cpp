@@ -13,6 +13,7 @@
 static SemaphoreHandle_t g_lock = nullptr;
 static std::atomic<bool> g_enabled{true};
 static std::atomic<bool> g_ok{false};
+static std::atomic<uint32_t> g_min_ms{66};
 static std::atomic<float> g_fps{0};
 static std::atomic<uint32_t> g_dropped{0};
 static const char *g_sensor_name = "unknown";
@@ -24,6 +25,7 @@ float camera::fps() { return g_fps; }
 uint32_t camera::dropped() { return g_dropped; }
 const char *camera::sensorName() { return g_sensor_name; }
 void camera::setEnabled(bool on) { g_enabled = on; }
+void camera::setFps(int fps) { g_min_ms = 1000 / fps; }
 
 static bool initDriver() {
   camera_config_t c = {};
@@ -94,7 +96,6 @@ bool camera::init() {
 }
 
 static void frameTask(void *) {
-  const uint32_t min_ms = 1000 / CAMERA_MAX_FPS;
   uint32_t frames = 0, t_fps = millis();
   int failed = 0;
   for (;;) {
@@ -128,7 +129,7 @@ static void frameTask(void *) {
     else g_dropped++;
     esp_camera_fb_return(fb);
 
-    uint32_t used = millis() - t0;
+    uint32_t used = millis() - t0, min_ms = g_min_ms;
     vTaskDelay(pdMS_TO_TICKS(used < min_ms ? min_ms - used : 1));
   }
 }

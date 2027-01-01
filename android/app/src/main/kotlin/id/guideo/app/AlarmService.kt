@@ -14,6 +14,7 @@ import android.webkit.CookieManager
 import id.guideo.core.Alarm
 import id.guideo.core.AlarmClient
 import id.guideo.core.AlarmListener
+import id.guideo.core.Login
 import id.guideo.core.Recording
 import id.guideo.core.Route
 import id.guideo.core.RouteKeeper
@@ -26,6 +27,7 @@ import kotlin.concurrent.thread
 class AlarmService : Service(), AlarmListener {
     private lateinit var notifier: Notifier
     private lateinit var networks: PhoneNetworks
+    private lateinit var keeper: RouteKeeper
     private lateinit var client: AlarmClient
     private lateinit var wakeLock: PowerManager.WakeLock
     private val main = Handler(Looper.getMainLooper())
@@ -55,7 +57,8 @@ class AlarmService : Service(), AlarmListener {
         val prefs = Prefs(this)
         val http = VestHttp(prefs.vest)
         networks = PhoneNetworks(this, prefs) { client.kick() }
-        client = AlarmClient(prefs.vest, http, RouteKeeper(networks, http::probe), ::sessionCookie, prefs, this)
+        keeper = RouteKeeper(networks, http::probe)
+        client = AlarmClient(prefs.vest, http, keeper, ::sessionCookie, prefs, this)
         networks.start()
         running = this
         thread(name = "alarm") { client.run() }
@@ -71,6 +74,7 @@ class AlarmService : Service(), AlarmListener {
         siren.stop()
         saver.shutdown()
         client.stop()
+        PhoneYolo.use(this, PhoneYolo.From.SERVICE, null, null)
         thread { networks.stop() } // bisa menunggu pemeriksaan yang sedang berjalan
         main.removeCallbacks(warn)
         wakeLock.release()
@@ -125,7 +129,11 @@ class AlarmService : Service(), AlarmListener {
         saver.execute { if (recordings.save(r, http, baseUrl, cookie)) notifier.recording(r.title, r.ts) }
     }
 
+    override fun onYolo(settings: String) = PhoneYolo.settings(this, settings)
+
     override fun onConnected(route: Route) {
+        val path = keeper.state.path
+        PhoneYolo.use(this, PhoneYolo.From.SERVICE, path, path?.let { sessionCookie(it.baseUrl(Prefs(this).vest)) }?.let(Login::cookie))
         if (route == Route.LOCAL) networks.releaseCellular()
         main.post {
             waiting = false
@@ -136,6 +144,7 @@ class AlarmService : Service(), AlarmListener {
     }
 
     override fun onDisconnected(reason: String, needLogin: Boolean) {
+        PhoneYolo.use(this, PhoneYolo.From.SERVICE, null, null)
         main.post {
             this.reason = if (needLogin) "Anda belum masuk. Buka GUIDEO dan masukkan password" else reason
             notifier.updateService(this.reason)

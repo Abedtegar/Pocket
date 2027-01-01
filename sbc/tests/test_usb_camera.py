@@ -82,6 +82,13 @@ def test_frames_params_reboot_and_garbage(rig):
     assert wait(lambda: state.value("camera", "esp_state")["framesize"] == "VGA")
     assert (P.T_CAMERA_SET, {"framesize": "VGA", "brightness": 1}) in cam.received
 
+    assert r.set_camera({"fps": 4})                            # laju stream benar-benar berubah
+    assert wait(lambda: state.value("camera", "esp_state")["fps"] == 4)
+    seq = r.latest()[2]
+    time.sleep(1.5)
+    assert 4 <= r.latest()[2] - seq <= 8
+    assert r.set_camera({"fps": 20})
+
     cam.garbage = True
     assert wait(lambda: state.get("raw")["camera_link"]["bad"] > 0)
     seq = r.latest()[2]

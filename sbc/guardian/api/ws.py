@@ -15,6 +15,7 @@ from ..audio.listen import RATE, ListenBusy, ListenUnavailable, is_local, ulaw8k
 from ..outputs.talk import TalkBusy, TalkUnavailable
 from ..outputs.webpush import build_payload, shows_popup
 from ..devices import ADMIN
+from ..vision.assist import for_phone, settings_for
 from .auth import ws_device
 from .status import build_status
 
@@ -64,7 +65,8 @@ async def alarm_endpoint(ws: WebSocket, since: str = ""):
     `since` = `ts` alarm terakhir yang diterima HP: yang terlewat dan belum ditangani dikirim ulang (`missed`).
     Pesan: {"type": "hello"}, {"type": "alarm", "missed", ...payload}, {"type": "ack", "id"} (id "*" = semua),
     {"type": "call", ...} keadaan panggilan darurat (`phase` idle | ringing | answered | ended), {"type": "recording", "id", "ts",
-    "title", "url"} rekaman yang tidak dijawab; HP mengunduhnya dan melewati yang sudah ada.
+    "title", "url"} rekaman yang tidak dijawab; HP mengunduhnya dan melewati yang sudah ada, {"type": "yolo", ...} pengaturan
+    bantuan YOLO HP ini (vision/assist.py), supaya berlaku juga saat aplikasinya tertutup.
     Sambungan putus diketahui dari ping WebSocket, jadi tidak ada pesan berkala.
     """
     dev = ws_device(ws)
@@ -73,16 +75,18 @@ async def alarm_endpoint(ws: WebSocket, since: str = ""):
         return
     await ws.accept()
     with ws.app.state.auth.devices.connected(dev, ws, "alarm", is_local(ws.scope)):
-        await _alarms(ws, ws.app.state.ctx, since)
+        await _alarms(ws, ws.app.state.ctx, since, dev)
 
 
-async def _alarms(ws: WebSocket, ctx, since: str) -> None:
-    q = ctx.bus.subscribe_tagged(["event", "event_update", "call", "recording"])  # sebelum membaca DB supaya tidak ada celah
+async def _alarms(ws: WebSocket, ctx, since: str, dev: dict) -> None:
+    q = ctx.bus.subscribe_tagged(["event", "event_update", "call", "recording", "yolo"])  # sebelum membaca DB supaya tidak ada celah
     recv = asyncio.ensure_future(ws.receive())  # hanya untuk tahu klien pergi
     get = None
     sent: set[str] = set()
     try:
         await ws.send_json({"type": "hello", "now": ctx.cfg.now_iso()})
+        if dev["id"]:
+            await ws.send_json({"type": "yolo", **for_phone(settings_for(dev["id"], dev.get("yolo")))})
         for ev in (await ctx.db.missed_events(since) if since else []):
             sent.add(ev["id"])
             await ws.send_json({**build_payload(ev), "event": ev["type"], "type": "alarm", "missed": True})
@@ -102,6 +106,9 @@ async def _alarms(ws: WebSocket, ctx, since: str) -> None:
                 (topic, msg), get = get.result(), None
                 if topic in ("call", "recording"):
                     await ws.send_json({"type": topic, **msg})
+                elif topic == "yolo":
+                    if msg["id"] == dev["id"]:
+                        await ws.send_json({"type": topic, **for_phone(msg["settings"])})
                 elif topic == "event_update":
                     if msg.get("acknowledged"):
                         await ws.send_json({"type": "ack", "id": msg.get("id")})

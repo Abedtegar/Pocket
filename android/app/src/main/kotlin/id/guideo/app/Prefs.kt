@@ -2,10 +2,11 @@ package id.guideo.app
 
 import android.content.Context
 import id.guideo.core.AlarmStore
+import id.guideo.core.AssistStore
 import id.guideo.core.Mode
 import id.guideo.core.Vest
 
-class Prefs(context: Context) : AlarmStore {
+class Prefs(context: Context) : AlarmStore, AssistStore {
     private val p = context.getSharedPreferences("guideo", Context.MODE_PRIVATE)
 
     var host: String
@@ -48,6 +49,10 @@ class Prefs(context: Context) : AlarmStore {
     var askedBattery: Boolean
         get() = p.getBoolean("asked_battery", false)
         set(v) = p.edit().putBoolean("asked_battery", v).apply()
+
+    override var yoloSettings: String
+        get() = p.getString("yolo", "")!!
+        set(v) = p.edit().putString("yolo", v).apply()
 
     override var lastTs: String
         get() = p.getString("last_ts", "")!!

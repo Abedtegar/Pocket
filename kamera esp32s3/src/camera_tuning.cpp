@@ -7,7 +7,8 @@
 #include "camera.h"
 #include "usb_link.h"
 
-// Nama parameter dan rentang mengikuti plan.md 5.6 (driver esp32-camera, OV2640).
+// Nama parameter dan rentang mengikuti plan.md 5.6 (driver esp32-camera, OV2640) dan HARUS sama dengan
+// INT_RANGES di sbc/guardian/vision/camera_presets.py (dicek sbc/tests/test_firmware_packet.py).
 // Kunci JSON = kunci NVS (maks 15 karakter).
 enum Kind : uint8_t { K_INT, K_BOOL, K_FRAMESIZE };
 
@@ -19,6 +20,7 @@ struct Spec {
 
 static const Spec SPECS[] = {
     {"framesize", K_FRAMESIZE, 0, 4, 1},  // indeks ke FRAMESIZE_NAMES, default QVGA
+    {"fps", K_INT, 1, 25, 15},            // bukan parameter sensor: laju kirim di task kamera
     {"quality", K_INT, 4, 63, 12},
     {"brightness", K_INT, -2, 2, 0},
     {"contrast", K_INT, -2, 2, 0},
@@ -53,6 +55,7 @@ static Preferences g_prefs;
 // Panggil setter sensor yang sesuai. Return 0 bila sukses.
 static int applyOne(sensor_t *s, size_t i, int v) {
   const char *k = SPECS[i].key;
+  if (!strcmp(k, "fps")) { camera::setFps(v); return 0; }
 #define CALL(fn, val) return (s->fn ? s->fn(s, (val)) : -1)
   if (!strcmp(k, "framesize")) CALL(set_framesize, FRAMESIZE_VALUES[v]);
   if (!strcmp(k, "quality")) CALL(set_quality, v);

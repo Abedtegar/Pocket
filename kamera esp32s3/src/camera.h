@@ -9,6 +9,7 @@ void start();              // jalankan task frame (init ulang sendiri bila kamer
 void lock();               // mutex akses sensor/frame buffer (dipakai juga oleh tuning)
 void unlock();
 void setEnabled(bool on);  // perintah {"stream": bool}
+void setFps(int fps);      // laju kirim paling tinggi, dari camera_tuning
 bool ok();                 // false bila kamera tidak terdeteksi / berulang kali gagal mengambil frame
 float fps();
 uint32_t dropped();        // frame yang dibuang karena USB penuh

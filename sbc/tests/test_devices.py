@@ -90,7 +90,7 @@ def test_revoke_applies_immediately_and_survives_restart(app):
     app.portal.call(app.ctx.db.push_sub_upsert, "https://x/1", "p", "a", "", "", id_)
     app.portal.call(app.ctx.db.push_sub_upsert, "https://x/lama", "p", "a", "", "")
     with hp.websocket_connect("/ws/alarm") as ws:
-        ws.receive_json()
+        assert [ws.receive_json()["type"] for _ in range(2)] == ["hello", "yolo"]
         seen = next(p for p in app.get("/api/devices").json()["phones"] if p["id"] == id_)
         assert seen["online"] and seen["alarm"] and not seen["viewing"]
         assert app.delete(f"/api/devices/{id_}").status_code == 200

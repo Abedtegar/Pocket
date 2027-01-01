@@ -79,3 +79,15 @@ def test_firmware_audio_is_read_by_python(exe):
     import re
     from guardian.audio.mic import RATE
     assert int(re.search(r"#define MIC_RATE (\d+)", (INC / "config.h").read_text())[1]) == RATE
+
+
+def test_sensor_ranges_match():
+    """Batas parameter di firmware (SPECS) sama dengan yang diperiksa vest."""
+    import re
+
+    from guardian.vision import camera_presets as C
+    cpp = (INC.parent / "src" / "camera_tuning.cpp").read_text(encoding="utf-8")
+    specs = re.findall(r'\{"(\w+)", (K_\w+), (-?\d+), (-?\d+), (-?\d+)\}', cpp)
+    assert {k: (int(lo), int(hi)) for k, kind, lo, hi, _ in specs if kind == "K_INT"} == C.INT_RANGES
+    assert {k for k, kind, *_ in specs if kind == "K_BOOL"} == set(C.BOOL_KEYS)
+    assert re.findall(r'"(\w+)"', re.search(r"FRAMESIZE_NAMES\[\] = \{(.*?)\}", cpp)[1]) == C.FRAMESIZES

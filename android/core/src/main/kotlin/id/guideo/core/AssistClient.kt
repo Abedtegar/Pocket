@@ -16,23 +16,50 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
+/** Pengaturan HP ini dari menu Perangkat; HARUS cocok dengan for_phone di sbc/guardian/vision/assist.py. */
+data class AssistSettings(val on: Boolean, val threads: Int, val whenTo: When, val battery: Int, val heat: Int) {
+    /** Hanya saat aplikasi terbuka, juga saat layar mati, atau hanya saat dicas. */
+    enum class When { OPEN, ALWAYS, CHARGING }
+
+    companion object {
+        fun from(text: String): AssistSettings = try {
+            val o = JSONObject(text)
+            AssistSettings(o.getBoolean("on"), o.getInt("threads").coerceIn(1, 8), When.valueOf(o.getString("when").uppercase()),
+                o.getInt("battery"), o.getInt("heat"))
+        } catch (_: Exception) { AssistSettings(true, 2, When.OPEN, 20, 43) }   // belum pernah dikirim vest, atau vest versi lama
+    }
+}
+
+/** Pengaturan terakhir dari vest (JSON) diingat HP, supaya di latar belakang HP tidak perlu menyambung hanya untuk bertanya. */
+interface AssistStore { var yoloSettings: String }
+
+/** Tanda masuk ke vest: cookie HP orang tua atau token HP anak, sebagai header HTTP. */
+data class Login(val header: String, val value: String) {
+    companion object {
+        fun cookie(v: String) = Login("Cookie", v)
+        fun child(token: String) = Login("Authorization", "Bearer $token")
+    }
+}
+
 /**
- * HP membantu YOLO lewat /ws/assist (kontrak di sbc/guardian/api/assist.py). Vest yang memutuskan kapan hasilnya dipakai dan
- * langsung bekerja sendiri bila HP ini berhenti, jadi di sini semua kegagalan cukup dicoba lagi nanti.
+ * HP membantu YOLO lewat /ws/assist (kontrak di sbc/guardian/api/assist.py). Vest yang memilih HP dan memutuskan kapan hasilnya
+ * dipakai, dan langsung bekerja sendiri bila HP ini berhenti, jadi di sini semua kegagalan cukup dicoba lagi nanti.
  *
- * [decode]: JPEG -> gambar. [unfit]: sebab HP ini tidak boleh membantu saat ini (baterai, panas), atau null.
+ * [decode]: JPEG -> gambar. [unfit]: sebab HP ini tidak boleh membantu saat ini (pengaturan, baterai, panas), atau null.
+ * [open]: aplikasi sedang terbuka, jadi boleh menyambung untuk menanyakan pengaturan walau saat ini belum boleh membantu.
  */
 class AssistClient(
     private val vest: Vest,
     private val http: VestHttp,
     private val dir: File,
+    private val store: AssistStore,
     private val decode: (ByteArray) -> Frame?,
-    private val unfit: () -> String?,
-    private val threads: Int = 2,
+    private val open: () -> Boolean,
+    private val unfit: (AssistSettings) -> String?,
     private val retryS: Long = 30,
 ) : AutoCloseable {
-    private data class Target(val path: VestPath, val cookie: String) {
-        fun same(o: Target?) = o != null && path.key == o.path.key && cookie == o.cookie
+    private data class Target(val path: VestPath, val login: Login) {
+        fun same(o: Target?) = o != null && path.key == o.path.key && login == o.login
     }
 
     // semua keadaan di bawah hanya disentuh thread ini
@@ -42,16 +69,38 @@ class AssistClient(
     private var retry: ScheduledFuture<*>? = null
     private var yolo: Yolo? = null
     private var hash = ""
+    private var threads = 0
+    private var resting = false             // berhenti karena [unfit], bukan karena gangguan
     private var conf = 0.25f
     private var iou = 0.45f
 
     /** Bantu lewat jalur ini; null = berhenti. Boleh dipanggil berulang dengan jalur yang sama. */
-    fun use(path: VestPath?, cookie: String?) = post {
-        val next = if (path != null && path.route == Route.LOCAL && cookie != null) Target(path, cookie) else null
-        if (next == null && target == null || next != null && next.same(target)) return@post
+    fun use(path: VestPath?, login: Login?) = post {
+        val next = if (path != null && path.route == Route.LOCAL && login != null) Target(path, login) else null
+        if (next == null && target == null) return@post
+        if (next != null && next.same(target)) return@post check()
         hangUp("aplikasi ditutup")
         target = next
         if (next != null) connect() else unload()
+    }
+
+    /** Pengaturan dari vest lewat jalur lain (/ws/alarm atau laporan HP anak). */
+    fun settings(json: String) = post {
+        if (json == store.yoloSettings) return@post
+        store.yoloSettings = json
+        check()
+    }
+
+    /** Keadaan HP atau pengaturannya berubah: berhenti sekarang, atau mulai lagi bila tadi berhenti karena itu. */
+    private fun check() {
+        val why = unfit(AssistSettings.from(store.yoloSettings))
+        if (why != null && ws != null) rest(why) else if (why == null && resting) connect()
+    }
+
+    private fun rest(why: String) {
+        hangUp(why)
+        later()
+        resting = true
     }
 
     override fun close() {
@@ -67,7 +116,7 @@ class AssistClient(
         ws = null
     }
 
-    private fun unload() { yolo?.close(); yolo = null; hash = "" }
+    private fun unload() { yolo?.close(); yolo = null; hash = ""; threads = 0 }
 
     private fun later(s: Long = retryS) {
         ws = null
@@ -78,8 +127,10 @@ class AssistClient(
 
     private fun connect() {
         val t = target ?: return
-        if (unfit() != null) return later()
-        val request = Request.Builder().url(t.path.baseUrl(vest) + "/ws/assist").header("Cookie", t.cookie).build()
+        if (!open() && unfit(AssistSettings.from(store.yoloSettings)) != null) return later().also { resting = true }
+        retry?.cancel(false)
+        resting = false
+        val request = Request.Builder().url(t.path.baseUrl(vest) + "/ws/assist").header(t.login.header, t.login.value).build()
         val client = http.client(t.path).newBuilder().readTimeout(0, TimeUnit.SECONDS).pingInterval(5, TimeUnit.SECONDS).build()
         ws = client.newWebSocket(request, object : WebSocketListener() {
             private fun mine(s: WebSocket, f: () -> Unit) = post {
@@ -94,8 +145,8 @@ class AssistClient(
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) = mine(webSocket) { frame(webSocket, bytes) }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
-                // 4401/4403: belum masuk atau HP pemantau, jadi tunggu sampai sesinya berganti
-                mine(webSocket) { if (code == 4401 || code == 4403) ws = null else later() }
+                // 4401/4403: belum masuk, dicabut, atau perannya baru diganti
+                mine(webSocket) { later(if (code == 4401 || code == 4403) 10 * retryS else retryS) }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = mine(webSocket) { later() }
         })
@@ -104,12 +155,16 @@ class AssistClient(
     private fun hello(s: WebSocket, t: Target, m: JSONObject) {
         conf = m.getDouble("conf").toFloat()
         iou = m.getDouble("iou").toFloat()
+        m.optJSONObject("phone")?.let { store.yoloSettings = it.toString() }
+        val settings = AssistSettings.from(store.yoloSettings)
+        unfit(settings)?.let { return rest(it) }
         val wanted = m.getString("model")
         require(Regex("[0-9a-f]{64}").matches(wanted) && m.getInt("size") in 1..MAX_MODEL) { "model dari vest tidak benar" }
-        if (hash != wanted) {
+        if (hash != wanted || threads != settings.threads) {
             unload()
-            yolo = Yolo(model(t, wanted), threads)
+            yolo = Yolo(model(t, wanted), settings.threads)
             hash = wanted
+            threads = settings.threads
         }
         s.send(JSONObject().put("ready", hash).toString())
     }
@@ -118,7 +173,7 @@ class AssistClient(
     private fun model(t: Target, wanted: String): ByteArray {
         val file = File(dir, "yolo-$wanted.onnx")
         if (file.isFile) file.readBytes().let { if (sha256(it) == wanted) return it }
-        val request = Request.Builder().url(t.path.baseUrl(vest) + "/api/model").header("Cookie", t.cookie).build()
+        val request = Request.Builder().url(t.path.baseUrl(vest) + "/api/model").header(t.login.header, t.login.value).build()
         val bytes = http.client(t.path).newCall(request).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             val source = r.body!!.source()
@@ -139,7 +194,7 @@ class AssistClient(
 
     private fun frame(s: WebSocket, b: ByteString) {
         val seq = b.substring(0, 4).asByteBuffer().order(ByteOrder.LITTLE_ENDIAN).int
-        unfit()?.let { hangUp(it); return later() }
+        unfit(AssistSettings.from(store.yoloSettings))?.let { return rest(it) }
         val start = System.nanoTime()
         val image = decode(b.substring(4).toByteArray()) ?: throw IOException("gambar rusak")
         val dets = JSONArray()

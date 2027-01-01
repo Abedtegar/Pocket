@@ -1,14 +1,13 @@
 #pragma once
 // Konstanta firmware kamera vest.
 
-#define FW_VERSION "3.1.0"
+#define FW_VERSION "3.2.0"
 
 // Frame buffer dialokasikan untuk resolusi terbesar yang boleh dipilih dari web (SVGA). Resolusi aktif lalu
 // diturunkan sesuai preset (default QVGA). Init di resolusi kecil lalu menaikkannya belakangan membuat
 // buffer JPEG kekecilan.
 #define CAMERA_MAX_FRAMESIZE FRAMESIZE_SVGA
 #define CAMERA_XCLK_HZ 20000000
-#define CAMERA_MAX_FPS 15         // sama dengan api.stream_max_fps di sbc/config.yaml
 #define CAMERA_RETRY_MS 5000      // jeda coba lagi bila kamera tidak terdeteksi / berhenti merespons
 
 #define USB_TX_BUFFER 16384

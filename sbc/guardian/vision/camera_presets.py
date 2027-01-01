@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 FRAMESIZES = ["QQVGA", "QVGA", "CIF", "VGA", "SVGA"]
 BOOL_KEYS = ["awb", "aec", "agc", "hmirror", "vflip", "lenc", "bpc", "wpc", "raw_gma", "dcw"]
 INT_RANGES = {
+    "fps": (1, 25),     # laju stream XIAO, firmware >= 3.2.0
     "quality": (4, 63), "brightness": (-2, 2), "contrast": (-2, 2), "saturation": (-2, 2),
     "sharpness": (-2, 2), "wb_mode": (0, 4), "aec_value": (0, 1200), "ae_level": (-2, 2),
     "agc_gain": (0, 30), "gainceiling": (0, 6),

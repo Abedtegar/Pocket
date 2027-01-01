@@ -250,6 +250,10 @@ main { position: relative; flex: 1 1 auto; min-height: 0; }
 .dev__text { flex: 1; min-width: 0; } .dev__name { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .dev__sub { margin: 2px 0 0; font-size: 12px; color: var(--neutral-500); overflow-wrap: anywhere; }
 .dev__act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.yolo + .yolo { border-top: 1px solid var(--border); } .yolo .dev { padding: 10px 0; }
+.yolo summary { border: 0; min-height: 44px; list-style: none; cursor: pointer; } .yolo summary::-webkit-details-marker { display: none; }
+.yolo summary span { display: block; flex-shrink: 0; } .yolo summary .dev__text { flex-shrink: 1; } .yolo summary .mini-btn { padding: 9px 4px; text-decoration: underline; }
+.yolo .ctrl select { width: 160px; } .yolo[open] { padding-bottom: 6px; } .yolo__problem { color: var(--warn); font-weight: 600; }
 #parent-form { margin-top: 16px; }
 .invite { border: 2px solid var(--navy); }
 .invite__code { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: 3px; color: var(--navy); font-variant-numeric: tabular-nums; }

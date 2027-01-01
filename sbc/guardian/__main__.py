@@ -41,7 +41,7 @@ from . import sysinfo
 from .state import State
 from .storage.db import Database
 from .storage.snapshots import AudioStore, SnapshotStore
-from .vision.assist import PhoneAssist
+from .vision.assist import PREFER_KEY, PhoneAssist
 from .vision.camera_presets import CameraManager
 from .vision.pipeline import VisionPipeline
 from .vision.preprocess import PreprocessConfig, Preprocessor
@@ -168,6 +168,7 @@ async def amain() -> None:
 
     ctx.engine = EventEngine(cfg, state, bus, db, snapshots, ctx.telegram, ctx.speaker, frame_source)
     ctx.assist = PhoneAssist(cfg, state, ctx.preprocessor)
+    ctx.assist.prefer = await db.get_setting(PREFER_KEY)
     ctx.pipeline = VisionPipeline(cfg, state, ctx.reader, ctx.preprocessor, processor,
                                   ctx.engine.on_detection_threadsafe,
                                   on_dets=lambda m: bus.publish_threadsafe("dets", m), assist=ctx.assist)

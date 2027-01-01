@@ -33,6 +33,8 @@ interface AlarmListener {
     fun onCall(id: String, ringing: Boolean, on: Boolean) {}
     /** Dikirim ulang setiap tersambung; yang sudah tersimpan dilewati. [http] sudah memakai jalur yang sedang hidup. */
     fun onRecording(r: Recording, http: OkHttpClient, baseUrl: String, cookie: String) {}
+    /** Pengaturan bantuan YOLO untuk HP ini (JSON, [AssistSettings]). */
+    fun onYolo(settings: String) {}
     fun onConnected(route: Route)
     /** [needLogin]: sesi habis atau belum pernah masuk, jadi alarm tidak akan datang sampai pengguna masuk lagi. */
     fun onDisconnected(reason: String, needLogin: Boolean)
@@ -129,6 +131,7 @@ class AlarmClient(
         when (m.optString("type")) {
             // pertama kali: mulai dari sekarang, bukan dari seluruh riwayat
             "hello" -> if (store.lastTs.isEmpty()) store.lastTs = m.getString("now")
+            "yolo" -> listener.onYolo(m.apply { remove("type") }.toString())
             "ack" -> listener.onHandled(m.optString("id"))
             "call" -> listener.onCall(m.optString("id"), m.optString("phase") == "ringing", m.optBoolean("on"))
             "alarm" -> {

@@ -40,14 +40,14 @@ class FakeCamera(threading.Thread):
 
     def __init__(self, link: str, fps: float = 10, video: str | None = None, audio: str | None = None):
         super().__init__(daemon=True)
-        self.link, self.fps = link, fps
+        self.link = link
         self.mic = False                    # XIAO diam sampai menerima {"mic": true}
         self.clip = self._load(audio) if audio else np.zeros(0, np.int16)
         self.play_at: int | None = None     # posisi pemutaran clip
         self.mic_pos = 0
         self.mic_t0 = 0.0
         self.cap = cv2.VideoCapture(video) if video else None
-        self.params = {"framesize": "QVGA", "quality": 12, "brightness": 0, "contrast": 0, "hmirror": 0, "vflip": 0}
+        self.params = {"framesize": "QVGA", "fps": fps, "quality": 12, "brightness": 0, "contrast": 0, "hmirror": 0, "vflip": 0}
         self.received: list[tuple[int, dict]] = []
         self.on = True
         self.garbage = False
@@ -125,7 +125,7 @@ class FakeCamera(threading.Thread):
 
     def _status(self) -> None:
         self._write(P.T_STATUS, json.dumps({"uptime": int(time.time() - self.start_t), "heap": 120000, "cam_ok": True,
-                                            "fps": self.fps, "dropped": self.dropped, "mic_ok": True, "mic_dropped": 0,
+                                            "fps": self.params["fps"], "dropped": self.dropped, "mic_ok": True, "mic_dropped": 0,
                                             "fw": "simulator"}).encode())
 
     def _state(self) -> None:
@@ -164,7 +164,7 @@ class FakeCamera(threading.Thread):
                 next_status = now + 2
                 self._status()
             if now >= next_frame:
-                next_frame = now + 1 / self.fps
+                next_frame = now + 1 / self.params["fps"]
                 self._write(P.T_FRAME, self._image())
         if os.path.islink(self.link):
             os.unlink(self.link)

@@ -40,9 +40,8 @@ vision:
     idle_fps: 1.5          # fps selama tidak ada kandidat
     wake_conf: 0.25        # kandidat dengan keyakinan ini sudah menaikkan fps ke max_fps (alarm tetap memakai conf)
     hold_s: 10             # lama max_fps dipertahankan sejak kandidat terakhir
-  assist:                  # aplikasi orang tua terbuka di hotspot -> HP yang menjalankan YOLO, vest tinggal mengawasi
-    enabled: true
-    fps: 3                 # frame per detik yang dikirim ke HP
+  assist:                  # HP di hotspot menjalankan YOLO, vest tinggal mengawasi. Pengaturan tiap HP (kinerja, kapan, baterai,
+    enabled: true          # suhu) dan HP pilihan ada di menu Perangkat, bukan di sini
     vest_fps: 0.5          # tempo vest selama HP membantu
     trial: 5               # hasil bagus berturut-turut sebelum hasil HP dipakai
     trial_max_s: 20        # belum lulus uji selama ini = HP terlalu lambat, dicoba lagi setelah slow_retry_s
@@ -67,7 +66,8 @@ camera:
   startup_grace_s: 30
   active_preset: default
   sensor:                  # lapis 1 (diteruskan ke XIAO lewat USB)
-    framesize: QVGA
+    framesize: QVGA        # QQVGA 160x120, QVGA 320x240, CIF 400x296, VGA 640x480, SVGA 800x600
+    fps: 15                # 1..25, laju yang dikirim XIAO (firmware >= 3.2.0). Keduanya diubah di halaman Kamera
     quality: 12
     brightness: 0
     contrast: 0
@@ -269,7 +269,7 @@ recorder:
 api:
   host: 0.0.0.0
   port: 8000
-  stream_max_fps: 15       # batas fps preview web (raw diteruskan apa adanya dari kamera)
+  stream_max_fps: 25       # batas atas fps preview web; biasanya yang membatasi camera.sensor.fps
   stream_hot_fps: 8        # fps preview saat CPU panas (turun bertahap mengikuti vision.thermal)
   https:                   # HTTPS langsung di hotspot, alamat sama dengan Tailscale (deploy/setup_https.sh)
     enabled: true          # diam saja selama sertifikat belum ada

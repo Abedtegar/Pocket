@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#08366a">
-  <meta name="guideo-web" content="24"> <!-- naik bersama CACHE di sw.js: APK memakai versi yang lebih baru antara miliknya dan milik vest -->
+  <meta name="guideo-web" content="25"> <!-- naik bersama CACHE di sw.js: APK memakai versi yang lebih baru antara miliknya dan milik vest -->
   <title>GUIDEO</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
-  <link rel="stylesheet" href="/style.css?v=15">
+  <link rel="stylesheet" href="/style.css?v=16">
 </head>
 <body>
 <!-- Pustaka ikon: dipakai lewat elemen use di bawah -->
@@ -195,6 +195,9 @@
         <div id="cam-overlay" class="camera__off"><svg class="ic ic-34"><use href="#i-cam-off"/></svg><span>Menunggu video…</span></div></div>
       <p class="note" id="cam-latency">–</p>
 
+      <div class="card"><h3 class="card__title">Stream kamera</h3><div id="stream-controls"></div><p id="stream-now" class="note"></p>
+        <p class="note">Bawaannya 320×240 dan 15 fps. YOLO selalu memakai gambar 320×256, jadi resolusi yang lebih besar hanya memperjelas tampilan dan foto, dan membuat vest bekerja lebih berat.</p></div>
+
       <div class="card"><h3 class="card__title">Preset</h3>
         <div class="field"><label for="preset-select">Preset tersimpan</label><select id="preset-select"></select></div>
         <div class="btn-row"><button id="preset-apply" class="btn btn--sm" type="button">Terapkan</button>
@@ -366,6 +369,13 @@
           <div class="btn-row btn-row--top"><button class="btn btn--ghost btn--sm" type="submit">Simpan nomor</button></div></form>
       </div>
 
+      <div class="card"><h3 class="card__title card__title--dark">Bantuan YOLO dari HP</h3>
+        <p class="note">HP di hotspot GUIDEO bisa mendeteksi benda tajam untuk vest, supaya vest lebih dingin. Alarm tetap diputuskan vest, dan vest bekerja sendiri bila tidak ada HP yang siap.</p>
+        <p class="note yolo__problem hidden" id="yolo-problem"></p>
+        <div class="field field--gap"><label for="yolo-prefer">HP yang membantu</label><select id="yolo-prefer"><option value="">Otomatis, HP anak didahulukan</option></select></div>
+        <div id="yolo-list" class="dev-list"></div>
+        <p class="note">Bila HP yang dipilih tidak siap, vest memilih HP lain.</p></div>
+
       <div id="invite" class="card invite hidden"><h3 class="card__title card__title--dark" id="invite-title"></h3>
         <p class="invite__code" id="invite-code"></p><p class="note" id="invite-how"></p>
         <div class="btn-row btn-row--top"><button class="btn btn--ghost btn--sm" id="invite-close" type="button">Selesai</button></div></div>
@@ -479,12 +489,12 @@
 </div>
 
   <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
-  <script src="/app.js?v=20"></script>
+  <script src="/app.js?v=21"></script>
   <script src="/automation.js?v=12"></script>
   <script src="/voice.js?v=1"></script>
   <script src="/talk.js?v=11"></script>
   <script src="/listen.js?v=3"></script>
   <script src="/call.js?v=1"></script>
-  <script src="/devices.js?v=2"></script>
+  <script src="/devices.js?v=3"></script>
 </body>
 </html>

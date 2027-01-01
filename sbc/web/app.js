@@ -425,6 +425,7 @@ function renderDisconnected() {
   $("#s-chips").innerHTML = chip("vest offline", "bad");
   renderChild(last && last.child);
   if (window.renderVestParts) renderVestParts(null);
+  renderStream(null);
 }
 function renderLive(s) {
   const hr = s.hr, cam = s.camera, band = s.band, st = s.stream;
@@ -447,6 +448,7 @@ function renderStatus(s) {
   if (Date.now() - lastSaved > SAVE_EVERY_MS) remember({ gps: s.gps, child: s.child });
   renderLive(s);
   if (window.renderVestParts) renderVestParts(s);
+  renderStream(s);
   const cam = s.camera, band = s.band;
   const link = (id, d, on, sub) => {
     $(id).textContent = on ? (d.online ? "Online" : "Offline") : "Nonaktif";
@@ -816,8 +818,11 @@ $("#hist-list").addEventListener("click", async (e) => {
 });
 
 // ---------------- Kamera ----------------
+const STREAM_CTRL = [
+  ["framesize", "select", ["QQVGA", "QVGA", "CIF", "VGA", "SVGA"], ["160×120", "320×240", "400×296", "640×480", "800×600"]],
+  ["fps", "range", 1, 25, 1],
+];
 const SENSOR_CTRL = [
-  ["framesize", "select", ["QQVGA", "QVGA", "CIF", "VGA", "SVGA"]],
   ["quality", "range", 4, 63, 1], ["brightness", "range", -2, 2, 1], ["contrast", "range", -2, 2, 1],
   ["saturation", "range", -2, 2, 1], ["sharpness", "range", -2, 2, 1],
   ["awb", "check"], ["wb_mode", "select", [0, 1, 2, 3, 4], ["auto", "sunny", "cloudy", "office", "home"]],
@@ -834,7 +839,8 @@ const PRE_CTRL = [
 ];
 
 const CTRL_LABEL = {
-  framesize: "Ukuran gambar", quality: "Kompresi JPEG (kecil = bagus)", brightness: "Kecerahan", contrast: "Kontras", saturation: "Saturasi",
+  on: "Boleh membantu", speed: "Kinerja", when: "Kapan membantu", battery: "Berhenti bila baterai di bawah (%)", heat: "Berhenti bila suhu baterai (°C)",
+  framesize: "Resolusi", fps: "Fps paling tinggi", quality: "Kompresi JPEG (kecil = bagus)", brightness: "Kecerahan", contrast: "Kontras", saturation: "Saturasi",
   sharpness: "Ketajaman", awb: "White balance otomatis", wb_mode: "Mode white balance", aec: "Eksposur otomatis", aec_value: "Nilai eksposur",
   ae_level: "Tingkat eksposur", agc: "Gain otomatis", agc_gain: "Nilai gain", gainceiling: "Batas gain", hmirror: "Cermin horizontal",
   vflip: "Balik vertikal", lenc: "Koreksi lensa", bpc: "Koreksi piksel hitam", wpc: "Koreksi piksel putih", raw_gma: "Gamma sensor", dcw: "Perkecil gambar (DCW)",
@@ -895,13 +901,23 @@ const sendPre = debounced(async (p) => {
   try { await api("/api/camera/preprocess", { method: "PUT", body: p }); $("#pre-msg").textContent = "Diterapkan"; }
   catch (e) { $("#pre-msg").textContent = "Gagal: " + errText(e); }
 });
+let oldCamera = false;      // firmware kamera belum mengenal "fps"
+function renderStream(s) {
+  $("#stream-now").textContent = !s ? "" : !s.camera.online ? "Kamera offline. Pengaturan dikirim saat kamera tersambung lagi."
+    : oldCamera ? "Firmware kamera perlu diperbarui ke 3.2.0 supaya fps bisa diatur."
+    : `Sekarang ${s.stream.fps} fps` + (s.camera.dropped ? `, ${s.camera.dropped} frame dibuang. Bila terus bertambah, turunkan resolusi atau fps.` : ".");
+}
 async function loadCamera() {
   if (!online && !$("#sensor-controls").children.length) {      // tampil lengkap, nilainya masih kosong
+    buildControls($("#stream-controls"), STREAM_CTRL, {}, sendSensor);
     buildControls($("#sensor-controls"), SENSOR_CTRL, {}, sendSensor);
     buildControls($("#pre-controls"), PRE_CTRL, {}, sendPre);
     $("#sensor-msg").textContent = $("#pre-msg").textContent = "";
   }
   const [sensor, pre, presets] = await Promise.all([api("/api/camera/sensor"), api("/api/camera/preprocess"), api("/api/camera/presets")]);
+  buildControls($("#stream-controls"), STREAM_CTRL, sensor.sensor, sendSensor);
+  oldCamera = !!sensor.esp_state && !("fps" in sensor.esp_state);
+  renderStream(lastStatus);
   buildControls($("#sensor-controls"), SENSOR_CTRL, sensor.sensor, sendSensor);
   buildControls($("#pre-controls"), PRE_CTRL, pre, sendPre);
   $("#sensor-msg").textContent = sensor.esp_state ? "Parameter kamera diterima" : "Belum ada data parameter dari kamera";

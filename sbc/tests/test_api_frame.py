@@ -1,6 +1,7 @@
 """/api/frame: preview raw langsung dari UsbCamera (tidak menunggu pipeline vision)."""
 import threading
 import time
+from types import SimpleNamespace
 
 from starlette.testclient import TestClient
 
@@ -57,3 +58,5 @@ def test_frame_raw_comes_from_reader_and_waits_for_new(tmp_path):
         assert c.get("/api/frame?view=raw").headers["x-max-fps"] == "10.0"
         ctx.state.update("vision", thermal_level=1.0)
         assert c.get("/api/frame?view=raw").headers["x-max-fps"] == "8.0"
+        ctx.camera = SimpleNamespace(sensor={"fps": 5})               # stream XIAO lebih lambat: tidak ada yang perlu direm
+        assert c.get("/api/frame?view=raw").headers["x-max-fps"] == "5.0"

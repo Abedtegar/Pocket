@@ -29,6 +29,7 @@ class ChildLink:
         self.state = state
         self.db = db
         self._hash: str | None = None
+        self.yolo: dict = {}                        # pengaturan bantuan YOLO (vision/assist.py)
         self._codes: deque[str] = deque(maxlen=3)   # sekarang + 2 sebelumnya
         self._proof_at: float | None = None         # monotonic bukti dekat terakhir
         self._reports = 0                           # laporan dekat berturut-turut
@@ -39,6 +40,7 @@ class ChildLink:
 
     def _set(self, saved: dict | None) -> None:
         self._hash = (saved or {}).get("hash")
+        self.yolo = (saved or {}).get("yolo") or {}
         self._proof_at, self._reports = None, 0
         self.state.update("child", paired=self.paired, name=(saved or {}).get("name"), near=False, near_via=None,
                           last_seen=None, lat=None, lon=None, acc_m=None, fix_ts=None, battery=None)
@@ -56,6 +58,10 @@ class ChildLink:
         self._set(saved)
         log.info("HP anak dipasangkan: %s", saved["name"])
         return token
+
+    async def set_yolo(self, settings: dict) -> None:
+        self.yolo = settings
+        await self.db.set_setting(SETTING_KEY, {**await self.db.get_setting(SETTING_KEY, {}), "yolo": settings})
 
     async def unpair(self) -> None:
         await self.db.set_setting(SETTING_KEY, None)

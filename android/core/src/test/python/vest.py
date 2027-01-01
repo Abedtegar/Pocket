@@ -27,7 +27,7 @@ from guardian.devices import Devices  # noqa: E402
 from guardian.engine.event_engine import EventEngine  # noqa: E402
 from guardian.state import State  # noqa: E402
 from guardian.storage.db import Database  # noqa: E402
-from guardian.vision.assist import PhoneAssist  # noqa: E402
+from guardian.vision.assist import PhoneAssist, settings_for  # noqa: E402
 from guardian.vision.preprocess import Preprocessor  # noqa: E402
 
 d, tls_port, port = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
@@ -52,7 +52,7 @@ async def main():
     repo = Path(__file__).resolve().parents[5]
     cfg = Config({"storage": {"db": "g.db"},
                   "vision": {"enabled": True, "model": str(repo / "model/hasil_v6/yolov5n_gunting_pisau_v6_320x256.onnx"),
-                             "names": ["gunting", "pisau"], "classes": ["gunting", "pisau"], "assist": {"fps": 20, "late_s": 2},
+                             "names": ["gunting", "pisau"], "classes": ["gunting", "pisau"], "assist": {"late_s": 2},
                              "adaptive": {"enabled": True, "wake_conf": 0.25}},
                   "api": {"https": {"host": "127.0.0.1", "port": tls_port, "cert": "cert.pem", "key": "key.pem"}}}, d)
     cfg.env.update(WEB_PASSWORD_HASH=bcrypt.hashpw(b"rahasia", bcrypt.gensalt(4)).decode(), SESSION_SECRET="uji")
@@ -118,6 +118,13 @@ async def main():
             while not ctx.assist.results.empty():
                 last = ctx.assist.results.get()[1]
             print(json.dumps({**ctx.state.value("vision", "assist"), "last": last}), flush=True)
+            continue
+        if cmd == "atur":                        # pengelola mengganti pengaturan YOLO HP anak: "atur kunci=nilai"
+            key, value = id_.split("=")
+            new = {**settings_for("child", ctx.child.yolo), key: json.loads(value)}
+            await ctx.child.set_yolo(new)
+            ctx.assist.unblock("child")
+            print(json.dumps(new), flush=True)
             continue
         if cmd == "panggilan":
             print(json.dumps(ctx.emergency.view()), flush=True)

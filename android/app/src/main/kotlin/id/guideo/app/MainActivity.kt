@@ -43,7 +43,7 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import id.guideo.core.AssistClient
+import id.guideo.core.Login
 import id.guideo.core.Mode
 import id.guideo.core.Route
 import id.guideo.core.RouteKeeper
@@ -68,7 +68,6 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var files: WebFiles
     private lateinit var http: VestHttp
-    private lateinit var yolo: AssistClient
     private lateinit var panel: View
     private lateinit var panelText: TextView
 
@@ -101,7 +100,6 @@ class MainActivity : Activity() {
             return
         }
         http = VestHttp(prefs.vest)
-        yolo = phoneYolo(this, prefs, http)
         networks = PhoneNetworks(this, prefs) { checkSoon() }
         keeper = RouteKeeper(networks, http::probe, ::isTalking)
         tunnel = TunnelProxy(prefs.vest)
@@ -139,6 +137,7 @@ class MainActivity : Activity() {
         super.onStart()
         if (!::tunnel.isInitialized) return
         started = true
+        PhoneYolo.open = true
         web.onResume()
         web.resumeTimers()
         worker.execute(networks::start)
@@ -151,7 +150,8 @@ class MainActivity : Activity() {
         if (!::tunnel.isInitialized) return
         visible = false
         started = false
-        yolo.use(null, null)
+        PhoneYolo.open = false
+        PhoneYolo.use(this, PhoneYolo.From.SCREEN, null, null) // dilanjutkan AlarmService bila pengaturannya mengizinkan
         if (!inCall) background() // panggilan darurat tetap terdengar walau aplikasi lain dibuka
     }
 
@@ -167,7 +167,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         synchronized(this) { worker.shutdown() }
-        if (::tunnel.isInitialized) { tunnel.close(); yolo.close() }
+        if (::tunnel.isInitialized) tunnel.close()
         if (::web.isInitialized) {
             (web.parent as? ViewGroup)?.removeView(web)
             web.destroy()
@@ -202,7 +202,7 @@ class MainActivity : Activity() {
         pushState()
         val base = path?.baseUrl(prefs.vest)
         val cookie = base?.let(AlarmService::sessionCookie)
-        yolo.use(path, cookie)
+        PhoneYolo.use(this, PhoneYolo.From.SCREEN, path, cookie?.let(Login::cookie))
         if (base == null) return
         if (loadedBase != base) open(base) else if (loadFailed) { loadFailed = false; web.loadUrl("$base/") }
         if (!versionChecked) worker.execute { checkVersion(path) }

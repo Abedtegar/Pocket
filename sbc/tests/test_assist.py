@@ -17,6 +17,8 @@ from guardian.context import AppContext
 from guardian.state import State
 from guardian.storage.db import Database
 from guardian.vision import pipeline as pl
+from guardian.child import ChildLink
+from guardian.devices import CHILD
 from guardian.vision.assist import ACTIVE, OFF, TRIAL, PhoneAssist
 from guardian.vision.preprocess import PreprocessConfig, Preprocessor
 
@@ -40,8 +42,8 @@ class Clock:
         return self.t
 
 
-def answer(a, clock, dets=(), after=0.1):
-    seq, _ = a.next_frame(JPEG)
+def answer(a, clock, dets=(), after=0.1, conn="ibu"):
+    seq, _ = a.next_frame(conn, JPEG)
     clock.t += after
     a.result({"seq": seq, "w": 320, "h": 240, "ms": 20, "dets": list(dets)})
 
@@ -49,8 +51,8 @@ def answer(a, clock, dets=(), after=0.1):
 def test_trial_then_active_then_back(tmp_path):
     clock = Clock()
     _, state, _, a = make(tmp_path, clock)
-    assert a.next_frame(JPEG) is None                       # belum ada HP
-    assert a.attach("HP Ibu") and not a.attach("HP Ayah")   # satu HP saja
+    assert a.next_frame("ibu", JPEG) is None                # belum ada HP
+    a.attach("ibu", "1", "HP Ibu")
     for _ in range(4):
         answer(a, clock)
     answer(a, clock, after=1.2)                             # terlambat: hitungan diulang dari nol
@@ -60,21 +62,67 @@ def test_trial_then_active_then_back(tmp_path):
     answer(a, clock, [KNIFE])
     assert a.active() and state.value("vision", "assist") == {"mode": ACTIVE, "name": "HP Ibu", "reason": ""}
     assert a.results.get()[1]["dets"][0]["label"] == "pisau"
-    a.next_frame(JPEG)                                      # HP menghilang tanpa pamit
+    a.next_frame("ibu", JPEG)                               # HP menghilang tanpa pamit
     clock.t += 2.9
     assert a.active()
     clock.t += 0.2
     assert not a.active() and a.mode == OFF
-    assert a.next_frame(JPEG) and a.mode == TRIAL           # diuji ulang dari awal
-    a.detach("baterai HP rendah")
+    assert a.next_frame("ibu", JPEG) and a.mode == TRIAL    # diuji ulang dari awal
+    a.detach("ibu", "baterai HP rendah")
     assert state.value("vision", "assist") == {"mode": OFF, "name": None, "reason": "baterai HP rendah"}
-    assert a.attach("HP Ayah")
+    assert a.state_of("1") == OFF and a.notes["1"] == "baterai HP rendah"
+
+
+def test_which_phone_is_used(tmp_path):
+    """Otomatis: HP anak dulu, lalu yang lebih dulu tersambung. Pilihan pengelola mengalahkan semuanya selama HP itu ada."""
+    clock = Clock()
+    _, state, _, a = make(tmp_path, clock)
+
+    def used():
+        for c in ("ibu", "ayah", "anak"):
+            a.next_frame(c, JPEG)
+        return a.current
+    a.attach("ibu", "1", "HP Ibu")
+    a.attach("ayah", "2", "HP Ayah")
+    assert used() == "ibu" and a.state_of("1") == TRIAL and a.state_of("2") == "ready"
+    for _ in range(5):
+        clock.t += 1
+        a._pending.clear()
+        answer(a, clock)
+    assert a.active()
+    a.attach("anak", CHILD, "HP Anak")
+    assert used() == "anak" and a.mode == TRIAL             # vest penuh lagi sampai HP baru lulus uji
+    assert state.value("vision", "assist")["name"] == "HP Anak"
+    a.prefer = "2"
+    assert used() == "ayah"
+    a.detach("ayah")
+    assert used() == "anak"                                 # HP pilihan tidak ada: kembali otomatis
+    a.detach("anak", "baterai HP di bawah 50%")
+    assert used() == "ibu"
+    a.attach("ibu baru", "1", "HP Ibu")                     # menyambung lagi sebelum sambungan lama diketahui putus
+    assert a.next_frame("ibu", JPEG) is None and a.next_frame("ibu baru", JPEG)
+    a.detach("ibu")                                         # sambungan lama akhirnya ditutup: tidak berpengaruh
+    assert a.current == "ibu baru" and a.mode == TRIAL
+
+
+def test_failing_phone_is_replaced(tmp_path):
+    clock = Clock()
+    _, state, _, a = make(tmp_path, clock)
+    a.attach("anak", CHILD, "HP Anak")
+    a.attach("ibu", "1", "HP Ibu")
+    for _ in range(14):
+        answer(a, clock, after=1.5, conn="anak")
+    assert a.next_frame("anak", JPEG) is None and a.notes[CHILD] == "HP terlalu lambat"
+    assert a.next_frame("ibu", JPEG) and state.value("vision", "assist")["name"] == "HP Ibu"
+    assert a.state_of(CHILD) == OFF
+    a.unblock(CHILD)                                        # kinerjanya diganti di menu Perangkat: dicoba lagi sekarang
+    assert a.next_frame("anak", JPEG) and a.mode == TRIAL
 
 
 def test_vest_overrules_phone_that_misses_a_knife(tmp_path):
     clock = Clock()
     _, state, _, a = make(tmp_path, clock)
-    a.attach("HP")
+    a.attach("ibu", "1", "HP")
     for _ in range(5):
         answer(a, clock, [KNIFE])
     assert a.agrees([{"label": "pisau"}]) and a.agrees([])
@@ -82,35 +130,35 @@ def test_vest_overrules_phone_that_misses_a_knife(tmp_path):
     assert not a.agrees([{"label": "pisau"}])
     assert not a.active() and "tidak melihat" in state.value("vision", "assist")["reason"]
     clock.t += 59
-    assert a.next_frame(JPEG) is None
+    assert a.next_frame("ibu", JPEG) is None
     clock.t += 2
-    assert a.next_frame(JPEG) and a.mode == TRIAL
+    assert a.next_frame("ibu", JPEG) and a.mode == TRIAL
 
 
 def test_slow_phone_is_left_alone(tmp_path):
     clock = Clock()
     _, state, _, a = make(tmp_path, clock)
-    a.attach("HP lama")
+    a.attach("ibu", "1", "HP lama")
     for _ in range(14):
         answer(a, clock, after=1.5)
-    assert a.next_frame(JPEG) is None and state.value("vision", "assist")["reason"] == "HP terlalu lambat"
+    assert a.next_frame("ibu", JPEG) is None and state.value("vision", "assist")["reason"] == "HP terlalu lambat"
     clock.t += 599
-    assert a.next_frame(JPEG) is None
+    assert a.next_frame("ibu", JPEG) is None
     clock.t += 2
-    assert a.next_frame(JPEG) and a.mode == TRIAL
+    assert a.next_frame("ibu", JPEG) and a.mode == TRIAL
 
 
 def test_image_processing_preset_stays_on_vest(tmp_path):
     clock = Clock()
     _, _, pre, a = make(tmp_path, clock)
-    a.attach("HP")
+    a.attach("ibu", "1", "HP")
     for _ in range(5):
         answer(a, clock)
     assert a.active()
     pre.set_config(PreprocessConfig(clahe_clip=4.0))        # tanpa clahe, clip tidak berpengaruh
     assert a.active()
     pre.set_config(PreprocessConfig(gamma=1.4))
-    assert not a.active() and a.next_frame(JPEG) is None
+    assert not a.active() and a.next_frame("ibu", JPEG) is None
 
 
 @pytest.mark.parametrize("bad", [
@@ -118,8 +166,8 @@ def test_image_processing_preset_stays_on_vest(tmp_path):
     {"dets": [[0, 0.9, 0, 0, float("nan"), 1]]}, {"dets": [KNIFE] * 51}, {"w": 0}, {"dets": "x"}])
 def test_bad_answers_are_refused(tmp_path, bad):
     a = make(tmp_path)[3]
-    a.attach("HP")
-    seq, _ = a.next_frame(JPEG)
+    a.attach("ibu", "1", "HP")
+    seq, _ = a.next_frame("ibu", JPEG)
     with pytest.raises((ValueError, TypeError)):
         a.result({"seq": seq, "w": 320, "h": 240, "ms": 1, "dets": [], **bad})
 
@@ -170,14 +218,14 @@ def test_pipeline_slows_down_while_phone_helps_and_recovers(tmp_path):
 
     def phone():
         while not stop.is_set():
-            f = a.next_frame(JPEG) if hp_on.is_set() else None
+            f = a.next_frame("ibu", JPEG) if hp_on.is_set() else None
             if f:
                 a.result({"seq": f[0], "w": 320, "h": 240, "ms": 5, "dets": list(dets)})
             time.sleep(0.03)
     p.start()
     try:
         until(lambda: len(vest.own) > 5)
-        a.attach("HP")
+        a.attach("ibu", "1", "HP")
         threading.Thread(target=phone, daemon=True).start()
         until(a.active)
         time.sleep(0.1)
@@ -202,55 +250,135 @@ def test_pipeline_slows_down_while_phone_helps_and_recovers(tmp_path):
         p.join(3)
 
 
-def test_ws_assist_contract(tmp_path):
+@pytest.fixture
+def web(tmp_path):
+    """Vest dengan HP pengelola (c), HP pemantau (c.monitor), dan HP anak (c.child = header token)."""
     cfg, state, pre, a = make(tmp_path)
     (tmp_path / "web").mkdir()
     cfg.env.update(WEB_PASSWORD_HASH=bcrypt.hashpw(b"rahasia", bcrypt.gensalt(4)).decode(), SESSION_SECRET="uji")
     db = Database(tmp_path / "g.db", cfg.tz)
     ctx = AppContext(cfg=cfg, state=state, bus=Bus(), db=db, snapshots=None, reader=Reader(), preprocessor=pre, assist=a)
+    ctx.child = ChildLink(cfg, state, db)
     app = create_app(ctx)
+    apk = {"user-agent": "Mozilla/5.0 (Linux; Android 13; SM-A125F) GUIDEO-APK/1.0.4"}
 
-    def code(client, **kw):
+    def phone(ip="192.168.60.20", cookies=None):
+        t = TestClient(app, client=(ip, 1), headers=apk, cookies=cookies)       # IP lokal = lewat hotspot
+        t.portal = c.portal
+        return t
+    with TestClient(app, client=("192.168.60.20", 1), headers=apk) as c:
+        c.portal.call(db.init)
+        c.ctx, c.a, c.phone = ctx, a, phone
+        yield c
+        c.portal.call(db.close)
+
+
+def login(c):
+    c.post("/api/login", json={"password": "rahasia", "name": "HP Ibu"})
+    c.monitor = c.phone()
+    c.monitor.post("/api/login", json={"password": c.post("/api/devices/invite", json={"role": "monitor"}).json()["code"], "name": "HP Guru"})
+    c.child = {"authorization": "Bearer " + c.post("/api/child/pair", json={"password": "rahasia", "name": "HP Anak"}).json()["token"]}
+
+
+def closed(ws):
+    with pytest.raises(WebSocketDisconnect) as e:
+        while True:
+            ws.receive_bytes()
+    return e.value.code
+
+
+def ready(ws):
+    hello = ws.receive_json()
+    ws.send_json({"ready": hello["model"]})
+    return hello
+
+
+def test_ws_assist_contract(web):
+    def refused(client, **kw):
         with pytest.raises(WebSocketDisconnect) as e, client.websocket_connect("/ws/assist", **kw) as ws:
             ws.receive_json()
         return e.value.code
-    with TestClient(app, client=("192.168.60.20", 1)) as c:
-        c.portal.call(db.init)
-        assert code(c) == 4401 and c.get("/api/model").status_code == 401
-        c.post("/api/login", json={"password": "rahasia", "name": "HP Ibu"})
-        r = c.get("/api/model")
+    c, a = web, web.a
+    assert refused(c) == 4401 and c.get("/api/model").status_code == 401
+    assert refused(c, headers={"authorization": "Bearer salah"}) == 4401
+    login(c)
+    for r in (c.get("/api/model"), c.phone().get("/api/model", headers=c.child)):
         assert r.content == b"model" and r.headers["x-model-hash"] == a.model["hash"]
-        far = TestClient(app, client=("8.8.8.8", 1), cookies=c.cookies)         # lewat internet (uvicorn mengisi alamat asli)
-        far.portal = c.portal
-        assert code(far) == 4503
-        with c.websocket_connect("/ws/assist") as ws:
-            hello = ws.receive_json()
-            assert hello == {"type": "hello", "model": a.model["hash"], "size": 5, "conf": 0.45, "iou": 0.45}
-            ws.send_json({"ready": hello["model"]})
-            f = ws.receive_bytes()
-            assert f[4:] == JPEG and a.mode == TRIAL and state.value("vision", "assist")["name"] == "HP Ibu"
-            with c.websocket_connect("/ws/assist") as two:
-                two.receive_json()
-                two.send_json({"ready": hello["model"]})
-                with pytest.raises(WebSocketDisconnect) as e:
-                    two.receive_json()
-                assert e.value.code == 4409 and a.mode == TRIAL                # HP kedua tidak mengganggu yang pertama
-            ws.send_text(json.dumps({"seq": int.from_bytes(f[:4], "little"), "w": 320, "h": 240, "ms": 9, "dets": [KNIFE]}))
-            assert int.from_bytes(ws.receive_bytes()[:4], "little") == 2
-            me = next(x for x in c.get("/api/devices").json()["phones"] if x["me"])
-            assert me["online"]
-            ws.send_json({"bye": "HP panas"})
-            with pytest.raises(WebSocketDisconnect):
-                while True:
-                    ws.receive_bytes()
-        until(lambda: a.mode == OFF)
-        assert state.value("vision", "assist")["reason"] == "HP panas"
-        with c.websocket_connect("/ws/assist") as ws:                          # dicabut saat sedang membantu: langsung putus
-            ws.send_json({"ready": ws.receive_json()["model"]})
-            ws.receive_bytes()
-            c.portal.call(app.state.auth.devices.remove, me["id"])
-            with pytest.raises(WebSocketDisconnect):
-                while True:
-                    ws.receive_bytes()
-        until(lambda: a.mode == OFF)
-        c.portal.call(db.close)
+    assert refused(c.phone("8.8.8.8", c.cookies)) == 4503           # lewat internet
+    with c.websocket_connect("/ws/assist") as ws:
+        assert ready(ws) == {"type": "hello", "model": a.model["hash"], "size": 5, "conf": 0.45, "iou": 0.45,
+                             "phone": {"on": True, "threads": 2, "when": "open", "battery": 20, "heat": 43}}
+        f = ws.receive_bytes()
+        assert f[4:] == JPEG and a.mode == TRIAL and c.ctx.state.value("vision", "assist")["name"] == "HP Ibu"
+        ws.send_text(json.dumps({"seq": int.from_bytes(f[:4], "little"), "w": 320, "h": 240, "ms": 9, "dets": [KNIFE]}))
+        assert int.from_bytes(ws.receive_bytes()[:4], "little") == 2
+        me = next(x for x in c.get("/api/devices").json()["phones"] if x["me"])
+        assert me["online"]
+        ws.send_json({"bye": "HP panas"})
+        assert closed(ws) == 1000
+    until(lambda: a.mode == OFF)
+    assert c.ctx.state.value("vision", "assist")["reason"] == "HP panas"
+    with c.websocket_connect("/ws/assist") as ws:                   # dicabut saat sedang membantu: langsung putus
+        ready(ws)
+        ws.receive_bytes()
+        c.portal.call(c.app.state.auth.devices.remove, me["id"])
+        closed(ws)
+    until(lambda: a.mode == OFF)
+
+
+def test_every_role_helps_and_child_goes_first(web):
+    c, a = web, web.a
+    login(c)
+    with c.monitor.websocket_connect("/ws/assist") as guru:
+        ready(guru)
+        guru.receive_bytes()                                        # pemantau boleh membantu
+        with c.phone().websocket_connect("/ws/assist", headers=c.child) as anak:
+            assert ready(anak)["phone"] == {"on": True, "threads": 2, "when": "always", "battery": 50, "heat": 43}
+            anak.receive_bytes()
+            v = c.get("/api/assist").json()
+            assert v["problem"] is None and v["prefer"] is None
+            assert [(p["name"], p["child"], p["state"]) for p in v["phones"]] == [
+                ("HP Anak", True, "trial"), ("HP Ibu", False, "off"), ("HP Guru", False, "ready")]
+            guru_id = v["phones"][2]["id"]
+            assert c.put("/api/assist", json={"prefer": guru_id}).status_code == 200
+            until(lambda: a.state_of(guru_id) == TRIAL)
+            assert c.put("/api/assist", json={"prefer": None}).status_code == 200
+            until(lambda: a.state_of(CHILD) == TRIAL)
+            assert c.put("/api/assist", json={"prefer": "tidak ada"}).status_code == 404
+            c.portal.call(c.ctx.child.unpair)                       # HP anak dilepas: langsung putus, HP lain menggantikan
+            assert closed(anak) == 4401
+        until(lambda: a.state_of(guru_id) == TRIAL)
+
+
+def test_settings_per_phone(web):
+    c, a = web, web.a
+    login(c)
+    ids = {p["name"]: p["id"] for p in c.get("/api/assist").json()["phones"]}
+    ibu = f"/api/assist/{ids['HP Ibu']}"
+    assert c.monitor.get("/api/assist").status_code == 200
+    assert c.monitor.put(ibu, json={"on": False}).status_code == 403                            # pemantau hanya melihat
+    for bad in ({"speed": "ngebut"}, {"battery": 5}, {"battery": 90}, {"heat": 60}, {"when": "x"}):
+        assert c.put(ibu, json=bad).status_code == 422
+    with c.websocket_connect("/ws/alarm") as alarm, c.websocket_connect("/ws/assist") as ws:
+        alarm.receive_json()
+        assert alarm.receive_json() == {"type": "yolo", "on": True, "threads": 2, "when": "open", "battery": 20, "heat": 43}
+        ready(ws)
+        ws.receive_bytes()
+        assert c.put(f"/api/assist/{CHILD}", json={"battery": 30}).json()["battery"] == 30      # bukan untuk HP ini
+        new = c.put(ibu, json={"speed": "cepat", "when": "always", "heat": 40}).json()
+        assert new == {"on": True, "speed": "cepat", "when": "always", "battery": 20, "heat": 40}
+        want = {"on": True, "threads": 4, "when": "always", "battery": 20, "heat": 40}
+        assert alarm.receive_json() == {"type": "yolo", **want}
+        assert ws.receive_json()["phone"] == want                                               # tanpa menyambung ulang
+        c.put(ibu, json={"on": False})
+        assert ws.receive_json()["phone"]["on"] is False
+        until(lambda: a.state_of(ids["HP Ibu"]) == OFF)
+    assert c.phone().get("/api/child/status", headers=c.child).json()["yolo"] == {
+        "on": True, "threads": 2, "when": "always", "battery": 30, "heat": 43}
+
+    async def reload():                                                                         # bertahan setelah vest dinyalakan ulang
+        await c.app.state.auth.devices.load()
+        await c.ctx.child.load()
+    c.portal.call(reload)
+    got = {p["name"]: p["settings"] for p in c.get("/api/assist").json()["phones"]}
+    assert got["HP Ibu"] == {**new, "on": False} and got["HP Anak"]["battery"] == 30

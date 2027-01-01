@@ -33,8 +33,8 @@ class WrongPasswordException : IOException("Password salah")
 
 /** Pintu HP anak di vest (sbc/guardian/api/child.py). Memblokir; panggil dari thread latar belakang. */
 class ChildApi(private val vest: Vest, private val http: VestHttp) {
-    /** [phone]: nomor orang tua untuk tombol telepon. */
-    data class Reply(val near: Boolean, val moveS: Double, val idleS: Double, val phone: String)
+    /** [phone]: nomor orang tua untuk tombol telepon. [yolo]: pengaturan bantuan YOLO (JSON, [AssistSettings]). */
+    data class Reply(val near: Boolean, val moveS: Double, val idleS: Double, val phone: String, val yolo: String)
     data class Paired(val token: String, val phone: String)
 
     /** [password]: password dashboard atau kode undangan HP anak. [phone] kosong = nomor yang sudah ada di vest. */
@@ -49,7 +49,7 @@ class ChildApi(private val vest: Vest, private val http: VestHttp) {
 
     fun location(path: VestPath, token: String, fix: Fix?, code: String?, battery: Int?): Reply {
         val r = post(path, "/api/child/location", token, body(fix, code, battery))
-        return Reply(r.getBoolean("near"), r.optDouble("move_s", 10.0), r.optDouble("idle_s", 20.0), r.optString("phone"))
+        return Reply(r.getBoolean("near"), r.optDouble("move_s", 10.0), r.optDouble("idle_s", 20.0), r.optString("phone"), r.optJSONObject("yolo")?.toString().orEmpty())
     }
 
     /** Hasilnya id kejadian; menekan lagi sebelum ditandai aman = kejadian yang sama. */
@@ -104,6 +104,8 @@ interface ChildListener {
     fun onPanic(state: PanicState)
     /** Nomor orang tua dari vest; dipakai saat vest tidak terjangkau. */
     fun onPhone(number: String) {}
+    /** Jalur ke vest setelah setiap laporan (null = putus), dan pengaturan bantuan YOLO untuk HP ini. */
+    fun onYolo(path: VestPath?, settings: String) {}
 }
 
 /** Mengirim lokasi HP anak selama dekat vest. Tombol daruratnya di [panic]. [run] memblokir. */
@@ -150,10 +152,12 @@ class ChildClient(
                 report().also { failures = 0 }
             } catch (e: RevokedException) {
                 setHint(false)
+                listener.onYolo(null, "")
                 listener.onState(ChildState(hint = false, near = false, route = null, okAt = okAt, reason = e.message!!, revoked = true))
                 return
             } catch (e: IOException) {
                 recheck = true
+                listener.onYolo(null, "")
                 setHint(freshCode() != null)
                 listener.onState(ChildState(hint!!, false, null, okAt, e.message ?: "Sambungan terputus"))
                 minOf(settleS * (1 shl minOf(failures++, 3)), 30.0)
@@ -184,6 +188,7 @@ class ChildClient(
         }
         okAt = System.nanoTime()
         listener.onPhone(reply.phone)
+        listener.onYolo(path, reply.yolo)
         listener.onState(ChildState(hint!!, reply.near, path.route, okAt, ""))
         if (!hint!!) return farEveryS
         nearReports++

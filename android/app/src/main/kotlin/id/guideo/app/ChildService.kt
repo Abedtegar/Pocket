@@ -30,9 +30,11 @@ import id.guideo.core.ChildListener
 import id.guideo.core.ChildSource
 import id.guideo.core.ChildState
 import id.guideo.core.Fix
+import id.guideo.core.Login
 import id.guideo.core.PanicState
 import id.guideo.core.RouteKeeper
 import id.guideo.core.VestHttp
+import id.guideo.core.VestPath
 import kotlin.concurrent.thread
 
 /** HP anak: mendengarkan kode BLE vest, mengirim lokasi selama dekat, dan meneruskan panggilan darurat. */
@@ -73,6 +75,7 @@ class ChildService : Service(), ChildListener, ChildSource {
 
     override fun onDestroy() {
         client.stop()
+        PhoneYolo.use(this, PhoneYolo.From.SERVICE, null, null)
         thread { networks.stop() } // bisa menunggu pemeriksaan yang sedang berjalan
         main.removeCallbacksAndMessages(null)
         stopScan()
@@ -213,6 +216,11 @@ class ChildService : Service(), ChildListener, ChildSource {
             notifier.panic(state)
             if (wasOn && !state.isOn) foreground(lastText)      // lepaskan jenis mikrofon
         }
+    }
+
+    override fun onYolo(path: VestPath?, settings: String) {
+        if (settings.isNotEmpty()) PhoneYolo.settings(this, settings)
+        PhoneYolo.use(this, PhoneYolo.From.SERVICE, path, Login.child(Prefs(this).childToken))
     }
 
     override fun onPhone(number: String) { Prefs(this).run { if (parentPhone != number) parentPhone = number } }

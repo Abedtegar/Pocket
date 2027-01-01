@@ -67,6 +67,14 @@ class Devices:
         log.info("perangkat masuk: %s (%s)", d["name"], role)
         return d
 
+    def apps(self) -> list[dict]:
+        """HP yang memakai APK, jadi bisa membantu YOLO."""
+        return sorted((d for d in self._d.values() if d["kind"] == "aplikasi"), key=lambda d: d["created"])
+
+    async def set_yolo(self, id_: str, settings: dict) -> None:
+        self._d[id_]["yolo"] = settings
+        await self._save()
+
     async def update(self, id_: str, name: str | None = None, role: str | None = None) -> dict:
         d = self._d[id_]
         if name and name.strip():

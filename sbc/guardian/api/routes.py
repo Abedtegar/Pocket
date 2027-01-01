@@ -208,6 +208,8 @@ async def put_settings(request: Request, body: dict = Body(...)):
 # fps preview turun bertahap ke api.stream_hot_fps mengikuti level panas rem termal vision.
 def _max_fps(ctx) -> float:
     full = float(ctx.cfg.get("api.stream_max_fps", 15))
+    if ctx.camera is not None:
+        full = min(full, ctx.camera.sensor.get("fps", full))
     hot = min(full, float(ctx.cfg.get("api.stream_hot_fps", 8)))
     return max(0.5, round(full - (full - hot) * ctx.state.value("vision", "thermal_level", 0.0), 1))
 

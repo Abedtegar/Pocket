@@ -108,6 +108,7 @@ class VestIntegrationTest {
                 })
             open()
             assertTrue(q.poll(5, TimeUnit.SECONDS)!!.contains("hello"))
+            assertTrue(q.poll(5, TimeUnit.SECONDS)!!.contains("yolo"))                                 // pengaturan bantuan YOLO HP ini
             t.use(path(key = "a"))                                                                     // jalur sama: tetap
             assertTrue(q.poll(5, TimeUnit.SECONDS)!!.contains("idle"))                                 // tidak ada panggilan darurat
             command("alarm x1")
@@ -305,7 +306,7 @@ class VestIntegrationTest {
         assertEquals(0, ProcessBuilder(py, "src/test/python/yolo_ref.py", dir.root.path).inheritIO().start().waitFor())
         stopServer(); startServer()                                     // kamera vest sekarang melihat gambar contoh
         val p = path()
-        val cookie = login(VestHttp(vest, trusting).client(p), p.baseUrl(vest))
+        val cookie = Login.cookie(login(VestHttp(vest, trusting).client(p), p.baseUrl(vest)))
         fun yolo() = org.json.JSONObject(ask("yolo"))
         fun until(what: String, f: (org.json.JSONObject) -> Boolean): org.json.JSONObject {
             val end = System.nanoTime() + 15_000_000_000
@@ -313,7 +314,8 @@ class VestIntegrationTest {
         }
         var tired: String? = null
         val cache = dir.newFolder("model")
-        fun client() = AssistClient(vest, VestHttp(vest, trusting), cache, ::frame, { tired }, 2, retryS = 1)
+        fun client(open: () -> Boolean = { true }, store: AssistStore = object : AssistStore { override var yoloSettings = "" }, unfit: (AssistSettings) -> String? = { tired }) =
+            AssistClient(vest, VestHttp(vest, trusting), cache, store, ::frame, open, unfit, retryS = 1)
         val hp = client()
         hp.use(path(Route.INTERNET, "i"), cookie)                       // lewat internet tidak pernah membantu
         Thread.sleep(300)
@@ -339,7 +341,26 @@ class VestIntegrationTest {
         until("HP kedua membantu") { it.getString("mode") == "active" }
         stopServer(); startServer()                                     // vest dinyalakan ulang: tersambung lagi sendiri
         until("tersambung lagi") { it.getString("mode") == "active" }
-        two.close()
+        // HP anak (token) didahulukan; pengaturannya diikuti juga saat aplikasinya tertutup
+        val anak = ChildApi(vest, VestHttp(vest, trusting)).pair(p, "rahasia", "HP Anak").token
+        fun atur(s: String) { command("atur $s"); answers.readLine() }
+        var open = false
+        val store = object : AssistStore { @Volatile override var yoloSettings = "" }
+        val three = client({ open }, store) { s -> when { !s.on -> "dimatikan"; s.whenTo == AssistSettings.When.OPEN && !open -> "aplikasi ditutup"; else -> null } }
+        three.use(p, Login.child(anak))                                 // belum tahu pengaturannya dan tertutup: diam saja
+        Thread.sleep(300)
+        assertEquals("", store.yoloSettings)
+        three.settings(ChildApi(vest, VestHttp(vest, trusting)).location(p, anak, null, null, 90).yolo)     // dari laporan lokasi
+        until("HP anak menggantikan") { it.getString("mode") == "active" && it.getString("name") == "HP Anak" }
+        assertEquals(AssistSettings(true, 2, AssistSettings.When.ALWAYS, 50, 43), AssistSettings.from(store.yoloSettings))
+        atur("speed=\"cepat\"")                                  // diubah saat sedang membantu
+        until("4 thread") { AssistSettings.from(store.yoloSettings).threads == 4 && it.getString("name") == "HP Anak" }
+        atur("when=\"open\"")
+        until("HP kedua menggantikan") { it.getString("mode") == "active" && it.getString("name") == "Perangkat" }
+        open = true
+        three.use(p, Login.child(anak))                                 // aplikasi HP anak dibuka
+        until("HP anak lagi") { it.getString("mode") == "active" && it.getString("name") == "HP Anak" }
+        three.close(); two.close()
         until("ditutup") { it.getString("mode") == "off" }
         hp.close()
     }
