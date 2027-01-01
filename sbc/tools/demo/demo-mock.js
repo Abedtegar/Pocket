@@ -64,12 +64,12 @@
     snapshot: type === "weapon" ? "snapshots/weapon" : type === "panic" ? "snapshots/plain" : null,
     notified: !["gps_lost"].includes(type), acknowledged: true, ...x });
   const DATA = { panic: {}, weapon: { label: "pisau", conf: .87 }, hr_high: { bpm: 138 }, hr_low: { bpm: 41 },
-    zone_enter: { zone: "Gang belakang pasar" }, glasses_offline: { reason: "timeout" }, gps_lost: {},
+    zone_enter: { zone: "Gang belakang pasar" }, camera_offline: { reason: "usb" }, band_offline: { reason: "ble" }, gps_lost: {},
     battery_low: { pct: 18 }, battery_critical: { pct: 7 } };
   let events = [
     mkEvent("zone_enter", 24 * MIN, DATA.zone_enter, { acknowledged: false }),
     mkEvent("hr_high", 41 * MIN, DATA.hr_high),
-    mkEvent("glasses_offline", 95 * MIN, DATA.glasses_offline),
+    mkEvent("camera_offline", 95 * MIN, DATA.camera_offline),
     mkEvent("weapon", 187 * MIN, DATA.weapon),
     mkEvent("battery_low", 320 * MIN, DATA.battery_low),
     mkEvent("panic", 1460 * MIN, DATA.panic),
@@ -101,15 +101,15 @@
     const bpm = SC.hr || Math.round(84 + j(5)), pct = SC.lowbatt ? 7 : 76;
     return {
       time: iso(),
-      glasses: { online: !off, offline_reason: off ? "timeout" : null, lwt_online: !off, batt_mv: 3920, rssi: Math.round(-58 + j(3)), uptime: 5400, heap: 142000, cam_ok: true, status_age_s: off ? 42 : 1.2 },
+      camera: { online: !off, offline_reason: off ? "usb" : null, uptime: 5400, heap: 142000, cam_ok: true, dropped: 0, fw: "3.0.0", status_age_s: off ? 42 : 1.2 },
+      band: { enabled: true, online: !off, offline_reason: off ? "ble" : null, rssi: off ? null : Math.round(-58 + j(3)), batt_pct: null, fw: "1.0.0", data_age_s: off ? 42 : .8 },
       stream: { connected: !off, fps: off ? 0 : 14.8, frame_age_s: .1 },
       hr: { bpm: off ? 0 : bpm, finger: !off, age_s: off ? 42 : .8 },
       gps: { enabled: true, fix: !SC.nogps, lat: POS[0], lon: POS[1], sats: SC.nogps ? 0 : 9, hdop: 1.1, fix_age_s: SC.nogps ? 180 : 1 },
       power: { enabled: true, voltage: SC.lowbatt ? 3.46 : 3.98, current_a: .62 + j(.03), power_w: 2.5 + j(.1), pct, level: SC.lowbatt ? "critical" : "ok", remaining_h: SC.lowbatt ? .3 : 4.2, fake: false },
       vision: { enabled: true, model_ok: true, fps: off ? 0 : 3, latency_ms: { preprocess: 3.1, infer: 182, post: 1.4 }, detections: SC.weapon && !off ? [{ label: "pisau", conf: .87 }] : [], paused: rec.active, error: null, thermal_throttled: false },
       panic: { enabled: true, ok: true, pressed: false, type: "no", noise_count: 0, press_count: 1, last_press_age_s: null, error: null },
-      led: alarm ? { color: "red", pattern: "fast" } : off ? { color: "yellow", pattern: "slow" } : { color: "green", pattern: "heartbeat" },
-      internet: true, mqtt: true, alarm: { active: alarm, last_event: null }, recorder: { ...rec },
+      internet: true, alarm: { active: alarm, last_event: null }, recorder: { ...rec },
       net: { latency_ms: 46 + j(6), modem: { configured: true, ok: true, error: null, signal_dbm: Math.round(-87 + j(2)), bars: 3, carrier: "Operator Contoh", lte_online: true, sim_ok: true },
         speed: { running: speed.running, down_mbps: speed.down_mbps, up_mbps: speed.up_mbps, error: null, age_s: (now() - speed.t) / 1000 } },
       talk: { active: !!talkT, seconds: talkT ? (now() - talkT) / 1000 : null },
@@ -172,7 +172,7 @@
       case "POST camera/presets": if (!presets.includes(b.name)) presets.push(b.name); preset = b.name; return { name: b.name };
       case "POST camera/reset": sensor = clone(D.sensor); pre = clone(D.preprocess); preset = "default"; return { ok: true };
       case "POST test/speaker": await wait(900); return { ok: true, sound: b.sound, duration_s: 1.2, card: "speaker contoh", volume: { volume_pct: 100, control: "Master" } };
-      case "POST test/telegram": case "POST test/led": await wait(400); return { ok: true };
+      case "POST test/telegram": await wait(400); return { ok: true };
       case "POST test/event": return emit(b.type);
       case "POST net/speedtest": speed.running = true; push("status", status()); await wait(3500);
         Object.assign(speed, { running: false, down_mbps: +(9 + Math.random() * 8).toFixed(1), up_mbps: +(4 + Math.random() * 3).toFixed(1), t: now() }); push("status", status()); return { ok: true };
@@ -237,7 +237,7 @@
   sh.innerHTML = `<style>:host{all:initial}details{position:fixed;left:8px;bottom:8px;z-index:99999;font:13px/1.4 system-ui,sans-serif;color:#111;background:#fff;border:1px solid #999;border-radius:8px;max-width:270px;box-shadow:0 2px 10px #0006}
     summary{cursor:pointer;padding:6px 12px;font-weight:600}div{padding:0 12px 10px;max-height:65vh;overflow:auto}p{margin:8px 0 4px;color:#555}button{font:inherit;margin:2px 2px 2px 0;padding:4px 8px;border:1px solid #bbb;border-radius:5px;background:#f2f2f2;color:#111;cursor:pointer}label{display:block;padding:2px 0}</style>
     <details><summary>DEMO</summary><div><p>Picu kejadian</p>${[["panic", "Panic"], ["weapon", "Senjata"], ["hr_high", "HR tinggi"], ["hr_low", "HR rendah"], ["zone_enter", "Zona rawan"], ["battery_low", "Baterai rendah"]].map(([a, t]) => btn(a, t)).join("")}
-    <p>Keadaan</p>${tog("offline", "Kacamata terputus")}${tog("lowbatt", "Baterai kritis")}${tog("nogps", "GPS tanpa sinyal")}${tog("nodata", "Daftar kosong")}
+    <p>Keadaan</p>${tog("offline", "Kamera dan band terputus")}${tog("lowbatt", "Baterai kritis")}${tog("nogps", "GPS tanpa sinyal")}${tog("nodata", "Daftar kosong")}
     <p>Layar lain</p>${btn("login", "Layar login")}<p>Semua data di sini simulasi. Panel ini bukan bagian aplikasi.</p></div></details>`;
   sh.addEventListener("click", (e) => { const a = e.target.dataset && e.target.dataset.do; if (!a) return; if (a === "login") showLogin(); else emit(a); });
   sh.addEventListener("change", (e) => { const k = e.target.dataset.sc; if (!k) return; SC[k] = e.target.checked; push("status", status()); if (k === "nodata") showTab(currentTab); });

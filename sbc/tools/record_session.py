@@ -1,6 +1,6 @@
-"""Rekam sesi dataset langsung dari stream kacamata (tanpa service guardian).
+"""Rekam sesi dataset langsung dari kamera vest (tanpa service guardian).
 
-ESP hanya melayani SATU klien, jadi hentikan service dulu:
+Port USB kamera hanya bisa dipakai satu program, jadi hentikan service dulu:
     sudo systemctl stop guardian
     python tools/record_session.py --cahaya malam --lokasi jalan --benda pisau --duration 120
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from guardian.config import load_config  # noqa: E402
-from guardian.ingest.stream_reader import StreamReader  # noqa: E402
+from guardian.ingest.usb_camera import UsbCamera  # noqa: E402
 from guardian.recorder import DatasetRecorder  # noqa: E402
 from guardian.state import State  # noqa: E402
 
@@ -23,18 +23,18 @@ from guardian.state import State  # noqa: E402
 def main() -> None:
     cfg = load_config()
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", default=cfg.get("glasses.stream_url"))
+    ap.add_argument("--port", default=cfg.get("camera.port"))
     ap.add_argument("--duration", type=float, default=0, help="detik (0 = sampai Ctrl+C)")
     for k in ("nama", "lokasi", "cahaya", "jarak", "gerak", "benda", "relawan_id", "catatan", "preset"):
         ap.add_argument(f"--{k}", default="")
     args = ap.parse_args()
 
     state = State()
-    reader = StreamReader(args.url, state)
+    reader = UsbCamera(args.port, state)
     rec = DatasetRecorder(cfg.path(cfg.get("recorder.dir", "dataset_raw")),
                           cfg.path(cfg.get("recorder.log_csv", "dataset_raw/dataset_log.csv")), state, cfg.tz)
     info = {k: getattr(args, k) for k in ("nama", "lokasi", "cahaya", "jarak", "gerak", "benda", "relawan_id", "catatan")}
-    rec.start(info, {"preset_name": args.preset or "?", "source_url": args.url, "tool": "record_session.py"})
+    rec.start(info, {"preset_name": args.preset or "?", "source": args.port, "tool": "record_session.py"})
     reader.add_frame_callback(rec.on_frame)
     reader.start()
     t0 = time.time()

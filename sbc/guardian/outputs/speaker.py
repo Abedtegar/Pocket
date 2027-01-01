@@ -53,7 +53,7 @@ def pick_control(scontents: str, preferred: tuple[str, ...] = PREFERRED_CONTROLS
 
 
 def with_preroll(path: str, preroll_ms: int) -> bytes | None:
-    """WAV `path` diawali hening `preroll_ms` (agar amplifier Bluetooth sempat bangun). None = putar file apa adanya."""
+    """WAV `path` diawali hening `preroll_ms` (agar amplifier sempat aktif). None = putar file apa adanya."""
     if preroll_ms <= 0:
         return None
     try:
@@ -80,18 +80,17 @@ def parse_volume(sget: str) -> int | None:
 
 class Speaker(threading.Thread):
     def __init__(self, device: str, sounds_dir: Path, enabled: bool = True,
-                 volume_pct: int | None = None, mixer_control: str | None = None, bt=None, library=None,
-                 preroll_ms: int = 0):
+                 volume_pct: int | None = None, mixer_control: str | None = None, library=None,
+                 preroll_ms: int = 0, card: str | None = None):
         super().__init__(name="speaker", daemon=True)
         self.device = device
-        self.card = card_of(device)
+        self.card = card or card_of(device)  # device ber-alias (mis. 'guardian') perlu nama kartu eksplisit
         self.sounds_dir = sounds_dir
         self.enabled = enabled
         self.volume_pct = volume_pct
         self.mixer_control = mixer_control
-        self.bt = bt  # BtAudio | None: speaker Bluetooth lewat PulseAudio
         self.library = library  # SoundLibrary | None: ID suara bawaan + kustom
-        self.preroll_ms = int(preroll_ms or 0)  # hening di awal tiap suara (amplifier BT memotong awal suara)
+        self.preroll_ms = int(preroll_ms or 0)  # hening di awal tiap suara (amplifier memotong awal suara)
         self.last: dict = {}  # hasil pemutaran terakhir (diagnostik)
         self._q: queue.PriorityQueue = queue.PriorityQueue(maxsize=20)
         self._seq = itertools.count()
@@ -172,6 +171,10 @@ class Speaker(threading.Thread):
                 self._proc.terminate()  # sela suara yang lebih rendah
         return None
 
+    @property
+    def sounding(self) -> bool:
+        return self._cur_priority >= 0
+
     def play(self, name: str, priority: int = 1) -> None:
         if not self.enabled:
             log.info("speaker nonaktif, lewati %s", name)
@@ -185,14 +188,9 @@ class Speaker(threading.Thread):
         info = {"device": self.device, "card": self.card, "sound": sound}
         if not self.enabled:
             return {**info, "ok": False, "error": "speaker nonaktif (speaker.enabled: false)"}
-        if self.bt is not None:
-            st = self.bt.ensure(connect=True)
-            info["bluetooth"] = st
-            if not st["ok"]:
-                return {**info, "ok": False, "present": False, "error": st["error"]}
-        elif not self.device_present():
+        if not self.device_present():
             return {**info, "ok": False, "present": False,
-                    "error": f"kartu suara '{self.card}' tidak terdeteksi (cek colokan USB, aplay -l)"}
+                    "error": f"kartu suara '{self.card}' tidak terdeteksi (cek aplay -l dan deploy/check_i2s.sh)"}
         waiter = {"done": threading.Event()}
         err = self._enqueue(sound, 1, waiter)
         if err:
@@ -224,11 +222,6 @@ class Speaker(threading.Thread):
                 self._proc.terminate()
 
     def _play_now(self, path: str, prio: int) -> dict:
-        if self.bt is not None:
-            # tanpa connect (bisa belasan detik); penyambungan ulang dikerjakan BtAudio.run
-            st = self.bt.ensure(connect=False)
-            if not st["ok"]:
-                log.warning("memutar %s tanpa speaker Bluetooth: %s", Path(path).name, st["error"])
         vol = self.apply_volume()
         t0 = time.monotonic()
         res = {"ok": False, "error": None, "returncode": None, "interrupted": False,
@@ -273,7 +266,22 @@ class Speaker(threading.Thread):
         res["duration_s"] = round(time.monotonic() - t0, 2)
         return res
 
+    def _prime(self) -> None:
+        """Kontrol volume softvol baru muncul setelah device pertama kali dibuka: putar hening sebentar,
+        supaya suara pertama tidak memakai volume bawaan."""
+        if not self.enabled or self.volume_pct is None or not self.device_present():
+            return
+        try:
+            control = self._control()
+            if control and self._amixer("sget", control).returncode == 0:
+                return
+            subprocess.run(["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", "48000", "-c", "2", "-D", self.device],
+                           input=bytes(48000 // 10 * 4), capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError) as e:
+            log.debug("persiapan kontrol volume gagal: %s", e)
+
     def run(self) -> None:
+        self._prime()
         while not self._stop.is_set():
             _, _, path, prio, waiter = self._q.get()
             if self._stop.is_set() or not path:

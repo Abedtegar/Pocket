@@ -6,6 +6,7 @@ Definisi tampilan blok ada di `web/automation.js`; nama tipe, field, dan input h
 """
 from __future__ import annotations
 
+import copy
 import re
 from dataclasses import dataclass, field
 
@@ -13,23 +14,26 @@ from ..engine.event_engine import ALARM_TYPES, NO_TELEGRAM, SEVERITY, SOUNDS
 
 EVENT_LABELS = {
     "panic": "Tombol panic ditekan", "weapon": "Senjata tajam terdeteksi", "hr_high": "Detak jantung tinggi",
-    "hr_low": "Detak jantung rendah", "zone_enter": "Masuk zona rawan", "glasses_offline": "Kacamata terputus",
+    "hr_low": "Detak jantung rendah", "zone_enter": "Masuk zona rawan", "camera_offline": "Kamera terputus",
+    "band_offline": "Band terputus",
     "gps_lost": "GPS hilang", "battery_low": "Baterai rendah", "battery_critical": "Baterai kritis",
+    "scream": "Teriakan atau tangisan terdengar", "help_call": "Teriakan minta tolong",
+    "distress": "Teriakan + tanda bahaya lain", "listen": "Dengar langsung dipakai",
+    "fault": "Bagian vest tidak bekerja", "child_battery": "Baterai HP anak hampir habis",
 }
 SENSOR_NUMBERS = {
-    "bpm": "detak jantung (bpm)", "battery_pct": "baterai pocket (%)", "battery_v": "baterai pocket (V)",
-    "glasses_batt_v": "baterai kacamata (V)", "rssi": "sinyal Wi-Fi kacamata (dBm)", "gps_sats": "jumlah satelit GPS",
+    "bpm": "detak jantung (bpm)", "battery_pct": "baterai vest (%)", "battery_v": "baterai vest (V)",
+    "band_batt_pct": "baterai band (%)", "band_rssi": "sinyal band (dBm)", "gps_sats": "jumlah satelit GPS",
     "detect_conf": "akurasi deteksi senjata saat ini (%)", "hour": "jam sekarang (0-23)", "minute": "menit sekarang",
 }
 SENSOR_BOOLS = {
-    "finger": "sensor detak menempel", "glasses_online": "kacamata online", "gps_fix": "GPS dapat lokasi",
+    "finger": "sensor detak menempel", "camera_online": "kamera online", "band_online": "band online",
+    "gps_fix": "GPS dapat lokasi",
     "internet": "internet tersedia", "alarm_active": "alarm sedang aktif", "object_detected": "senjata terlihat di kamera",
 }
 EVENT_NUMBERS = {"conf_pct": "akurasi deteksi (%)", "bpm": "detak jantung (bpm)", "battery_pct": "baterai (%)"}
 EVENT_TEXTS = {"label": "nama objek", "zone": "nama zona", "type": "jenis event"}
 PRIORITIES = {"1": "rendah", "2": "tinggi", "3": "darurat"}
-LED_COLORS = ["red", "green", "blue", "yellow", "purple", "cyan", "white"]
-LED_PATTERNS = ["solid", "fast", "slow", "blink2", "heartbeat"]
 TEMPLATE_KEYS = ["waktu", "jam", "event", "judul", "objek", "akurasi", "zona", "bpm", "baterai", "lokasi", "maps"]
 
 HATS = {"guardian_when_event", "guardian_when_condition", "guardian_when_start"}
@@ -40,7 +44,7 @@ VALUE_BLOCKS = {
 }
 STATEMENT_BLOCKS = {
     "guardian_play_sound", "guardian_stop_sound", "guardian_notify_event", "guardian_telegram_text",
-    "guardian_telegram_photo", "guardian_send_location", "guardian_set_alarm", "guardian_led",
+    "guardian_telegram_photo", "guardian_send_location", "guardian_set_alarm",
     "guardian_wait", "guardian_record_event", "controls_if", "controls_repeat_ext",
 }
 KNOWN = HATS | VALUE_BLOCKS | STATEMENT_BLOCKS
@@ -66,7 +70,7 @@ def catalog(sounds: list[dict] | None = None, zones: list[dict] | None = None) -
     return {
         "events": EVENT_LABELS, "sensor_numbers": SENSOR_NUMBERS, "sensor_bools": SENSOR_BOOLS,
         "event_numbers": EVENT_NUMBERS, "event_texts": EVENT_TEXTS, "priorities": PRIORITIES,
-        "led_colors": LED_COLORS, "led_patterns": LED_PATTERNS, "template_keys": TEMPLATE_KEYS,
+        "template_keys": TEMPLATE_KEYS,
         "sounds": [{"id": s["id"], "label": s["label"]} for s in (sounds or [])],
         "zones": [{"id": str(z["id"]), "name": z["name"]} for z in (zones or [])],
     }
@@ -83,24 +87,134 @@ def _chain(blocks: list[dict]) -> dict | None:
     return head
 
 
+def _default_rule(ev: str, x: int, y: int) -> dict | None:
+    body = []
+    if ev in SOUNDS:
+        body.append({"type": "guardian_play_sound", "id": f"d_{ev}_snd",
+                     "fields": {"SOUND": SOUNDS[ev], "PRIORITY": str(SEVERITY.get(ev, 1))}})
+    if ev in ALARM_TYPES:
+        body.append({"type": "guardian_set_alarm", "id": f"d_{ev}_alarm"})
+    if ev not in NO_TELEGRAM:
+        body.append({"type": "guardian_notify_event", "id": f"d_{ev}_tg"})
+    if not body:
+        return None  # default tidak melakukan apa pun untuk event ini (mis. gps_lost: hanya di web)
+    return {"type": "guardian_when_event", "id": f"d_{ev}", "x": x, "y": y,
+            "fields": {"EVENT": ev}, "inputs": {"DO": {"block": _chain(body)}}}
+
+
+def _height(rule: dict) -> int:
+    """Tinggi aturan bawaan di editor (Blockly zelos) ditambah jarak ke aturan berikutnya."""
+    n, b = 0, rule["inputs"]["DO"]["block"]
+    while b:
+        n, b = n + 1, b.get("next", {}).get("block")
+    return 88 + 56 * n + 24
+
+
 def default_workspace() -> dict:
     """Workspace yang meniru persis aksi default EventEngine (_default_actions)."""
-    tops = []
+    tops: list[dict] = []
+    y = 20
     for ev in EVENT_LABELS:
-        body = []
-        if ev in SOUNDS:
-            body.append({"type": "guardian_play_sound", "id": f"d_{ev}_snd",
-                         "fields": {"SOUND": SOUNDS[ev], "PRIORITY": str(SEVERITY.get(ev, 1))}})
-        if ev in ALARM_TYPES:
-            body.append({"type": "guardian_set_alarm", "id": f"d_{ev}_alarm"})
-        if ev not in NO_TELEGRAM:
-            body.append({"type": "guardian_notify_event", "id": f"d_{ev}_tg"})
-        if not body:
-            continue  # default tidak melakukan apa pun untuk event ini (mis. gps_lost: hanya di web)
-        hat = {"type": "guardian_when_event", "id": f"d_{ev}", "x": 20, "y": 20 + len(tops) * 150,
-               "fields": {"EVENT": ev}, "inputs": {"DO": {"block": _chain(body)}}}
-        tops.append(hat)
+        rule = _default_rule(ev, 20, y)
+        if rule:
+            tops.append(rule)
+            y += _height(rule)
     return {"blocks": {"languageVersion": 0, "blocks": tops}}
+
+
+# event yang belum ada saat aturan disimpan oleh versi sebelum kunci "events" ikut disimpan
+ADDED_LATER = ("scream", "help_call", "distress", "listen", "fault", "child_battery")
+
+
+def add_new_events(ws: dict, known: list[str] | None) -> tuple[dict, list[str]]:
+    """Aturan tersimpan menggantikan aksi default, jadi event yang lahir sesudahnya tidak akan berbunyi atau
+    mengirim Telegram. Tambahkan aturan bawaannya sekali; `known` = event yang sudah ada saat aturan disimpan."""
+    known = [e for e in EVENT_LABELS if e not in ADDED_LATER] if known is None else known
+    tops = ws["blocks"]["blocks"]
+    used = {fieldv(t, "EVENT") for t in tops if isinstance(t, dict)}
+    added, y = [], 20
+    for e in EVENT_LABELS:
+        if e not in known and e not in used and (r := _default_rule(e, 860, y)):
+            added.append(r)
+            y += _height(r)
+    if not added:
+        return ws, []
+    return ({**ws, "blocks": {**ws["blocks"], "blocks": tops + added}},
+            [f"aturan bawaan ditambahkan untuk event baru: {EVENT_LABELS[fieldv(r, 'EVENT')]}" for r in added])
+
+
+# ---------------- aturan dari sebelum smart vest ----------------
+OLD_SENSORS = {"glasses_online": "camera_online", "rssi": "band_rssi", "glasses_batt_v": "band_batt_pct"}
+
+
+def migrate(ws: dict | None) -> tuple[dict | None, list[str]]:
+    """Sesuaikan workspace era kacamata: (workspace baru, catatan untuk pengguna). Input tidak diubah.
+
+    Event `glasses_offline` menjadi `camera_offline` + salinannya untuk `band_offline`, karena dulu kacamata
+    membawa kamera dan sensor detak sekaligus. Blok LED dibuang, blok di bawahnya tetap tersambung.
+    """
+    tops = ((ws or {}).get("blocks") or {}).get("blocks") if isinstance(ws, dict) else None
+    if not isinstance(tops, list):
+        return ws, []
+    ws = copy.deepcopy(ws)
+    tops = ws["blocks"]["blocks"]
+    notes: list[str] = []
+
+    def note(text: str) -> None:
+        if text not in notes:
+            notes.append(text)
+
+    def fix(b):
+        while isinstance(b, dict) and b.get("type") == "guardian_led":
+            note("blok LED dihapus karena vest tidak memakai LED")
+            b = nxt(b)
+        if not isinstance(b, dict):
+            return None
+        f = b.get("fields") or {}
+        if str(f.get("SENSOR")) in OLD_SENSORS:
+            if f["SENSOR"] == "glasses_batt_v":
+                note("sensor 'baterai kacamata (V)' diganti 'baterai band (%)': periksa angka pembandingnya")
+            elif f["SENSOR"] == "rssi":
+                note("sensor 'sinyal Wi-Fi kacamata' diganti 'sinyal band': periksa angka pembandingnya")
+            f["SENSOR"] = OLD_SENSORS[f["SENSOR"]]
+        inputs = b.get("inputs")
+        for name, inp in list(inputs.items()) if isinstance(inputs, dict) else []:
+            if isinstance(inp, dict) and isinstance(inp.get("block"), dict):
+                inp["block"] = fix(inp["block"])
+                if inp["block"] is None:
+                    del inp["block"]
+                    if not inp:
+                        del inputs[name]
+        if isinstance(b.get("next"), dict):
+            follow = fix(b["next"].get("block"))
+            if follow is None:
+                del b["next"]
+            else:
+                b["next"]["block"] = follow
+        return b
+
+    def rename_ids(b, suffix: str) -> None:
+        for v in b.values() if isinstance(b, dict) else []:
+            rename_ids(v, suffix)
+        if isinstance(b, dict) and isinstance(b.get("id"), str):
+            b["id"] += suffix
+
+    out = []
+    for top in tops:
+        top = fix(top) if isinstance(top, dict) else top
+        if top is None:
+            continue
+        out.append(top)
+        if isinstance(top, dict) and top.get("type") == "guardian_when_event" and fieldv(top, "EVENT") == "glasses_offline":
+            top["fields"]["EVENT"] = "camera_offline"
+            twin = copy.deepcopy(top)
+            twin["fields"]["EVENT"] = "band_offline"
+            twin["x"] = to_float(twin.get("x"), 20) + 420
+            rename_ids(twin, "_band")
+            out.append(twin)
+            note("aturan 'Kacamata terputus' menjadi dua aturan: 'Kamera terputus' dan 'Band terputus'")
+    ws["blocks"]["blocks"] = out
+    return ws, notes
 
 
 # ---------------- validasi ----------------

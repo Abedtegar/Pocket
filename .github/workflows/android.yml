@@ -1,0 +1,48 @@
+# Membuat APK GUIDEO. Unduh: tab Actions > APK Android > run terbaru > Artifacts.
+name: APK Android
+on:
+  push:
+    branches: [smart-vest]
+    paths: ["android/**", "sbc/guardian/**", "sbc/web/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Uji jalur dan alarm terhadap API vest
+        run: |
+          pip install -q -r ../sbc/requirements.txt
+          GUARDIAN_PY="$(which python)" ./gradlew --console=plain :core:test
+      - name: Kunci tanda tangan
+        env:
+          KEYSTORE_B64: ${{ secrets.GUIDEO_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/guideo.jks"
+            echo "GUIDEO_KEYSTORE=$RUNNER_TEMP/guideo.jks" >> "$GITHUB_ENV"
+          else
+            echo "APK ini memakai **kunci sementara**: hapus GUIDEO lama di HP sebelum memasang versi berikutnya. Cara memasang kunci tetap: android/README.md." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Buat APK
+        env:
+          GUIDEO_KEYSTORE_PASSWORD: ${{ secrets.GUIDEO_KEYSTORE_PASSWORD }}
+        run: ./gradlew --console=plain :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GUIDEO-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

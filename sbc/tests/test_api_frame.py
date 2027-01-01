@@ -1,12 +1,13 @@
-"""/api/frame: preview raw langsung dari StreamReader (tidak menunggu pipeline vision)."""
+"""/api/frame: preview raw langsung dari UsbCamera (tidak menunggu pipeline vision)."""
 import threading
 import time
+from types import SimpleNamespace
 
 from starlette.testclient import TestClient
 
 from guardian.config import Config
 from guardian.context import AppContext
-from guardian.ingest.stream_reader import StreamReader
+from guardian.ingest.usb_camera import UsbCamera
 from guardian.state import State
 
 
@@ -25,7 +26,7 @@ def _app(tmp_path):
     cfg.env["WEB_PASSWORD_HASH"] = ""
     (tmp_path / "web").mkdir(exist_ok=True)
     ctx = AppContext(cfg=cfg, state=State(), bus=None, db=None, snapshots=None)
-    ctx.reader = StreamReader("http://x/stream", ctx.state)  # tidak di-start; frame disuntik via _publish
+    ctx.reader = UsbCamera("/dev/null", ctx.state)  # tidak di-start; frame disuntik via _publish
     ctx.pipeline = _Pipeline()
     return create_app(ctx), ctx
 
@@ -51,3 +52,11 @@ def test_frame_raw_comes_from_reader_and_waits_for_new(tmp_path):
 
         r = c.get("/api/frame?view=processed")
         assert r.content == b"PROC" and ctx.pipeline.calls >= 1
+
+        # CPU panas: fps preview turun bertahap dari 12 ke stream_hot_fps (bawaan 8)
+        ctx.state.update("vision", thermal_level=0.5)
+        assert c.get("/api/frame?view=raw").headers["x-max-fps"] == "10.0"
+        ctx.state.update("vision", thermal_level=1.0)
+        assert c.get("/api/frame?view=raw").headers["x-max-fps"] == "8.0"
+        ctx.camera = SimpleNamespace(sensor={"fps": 5})               # stream XIAO lebih lambat: tidak ada yang perlu direm
+        assert c.get("/api/frame?view=raw").headers["x-max-fps"] == "5.0"

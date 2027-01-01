@@ -1,7 +1,51 @@
 # Progres pengerjaan Guardian
 
-Terakhir diperbarui: 15-12-2026. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
+Terakhir diperbarui: 01-01-2027. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
 dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, aturan kerja di `../CLAUDE.md`.
+
+> **Branch `smart-vest` (mulai 01-01-2027):** kacamata + pocket device diganti smart vest + band. Rencana, kontrak data,
+> dan status tiap langkah: **[SMART_VEST.md](SMART_VEST.md)**. Isi di bawah adalah keadaan sistem lama (branch `final`).
+> 01-01-2027: software vest selesai ditulis (kamera USB, band BLE, dashboard, otomasi, skrip hotspot/audio, dua firmware).
+> 131 unit test lulus dan alur penuh jalan dengan `tools/fake_vest.py`; **belum diuji di hardware**. Langkah
+> berikutnya: SMART_VEST.md bagian 9, mulai dari `deploy/check_i2s.sh`.
+> 01-01-2027: YOLO dipisah ke proses sendiri, batas CPU, fps adaptif, rem termal bertahap, pustaka web lokal, dan HTTPS
+> di hotspot (satu alamat). 146 unit test lulus; **belum diuji di Orange Pi**. Nilai termal di bawah (75/68 °C) sudah lama.
+> 01-01-2027: aplikasi Android (`android/`, tahap A dan B) selesai ditulis, 148 unit test vest + 9 test inti APK lulus.
+> **Belum diuji di HP sungguhan.** Build otomatis di GitHub Actions belum bisa jalan: akun GitHub terkunci karena tagihan.
+> 01-01-2027: mikrofon XIAO (dengar langsung, rekaman alarm, deteksi teriakan) dan lokasi dari HP anak selesai ditulis di vest,
+> firmware kamera 3.1.0, dan APK. **Belum diuji di perangkat.** Deteksi "tolong" menunggu rekaman ±30 orang.
+> 191 unit test vest + 13 test inti APK lulus. APK 1.0.2 dicoba di emulator Android 14 dengan vest simulasi: pasangkan, izin, lokasi,
+> tombol darurat (termasuk saat vest mati lalu hidup lagi), dilepas dari dashboard. Pemindaian BLE tidak bisa dicoba di emulator.
+> Diperbaiki juga: HP menganggap vest hilang saat sambungan diam ditutup server (ada sejak APK 1.0.1; `KEEP_ALIVE_S` di `api/tls.py`).
+> Rancangan dan hasil ukur: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md).
+> 01-01-2027: APK 1.0.3 dan vest: semua halaman terbuka saat vest offline, login per HP (pengelola/pemantau), panggilan darurat dua arah
+> dengan sirene di HP orang tua (vest diam), pairing band dari aplikasi, dan YOLO dibantu HP di hotspot. Menggantikan keputusan
+> lama "vest berbunyi saat darurat". 227 unit test vest + 16 test inti APK lulus; dashboard dicoba di Chromium dengan vest simulasi.
+> APK dicoba di emulator Android 14: pilih peran, HP anak (pairing, darurat dua arah, toggle, "Telepon orang tua"), sirene + notifikasi
+> Jawab, rekaman tak terjawab tersimpan di HP, dan rantai YOLO dengan model mini. Dashboard **di dalam APK** belum pernah terlihat jalan:
+> WebView emulator itu crash bahkan di halaman kosong, jadi periksa itu pertama kali di HP.
+> 01-01-2027: APK 1.0.4, vest, dan firmware kamera 3.2.0: semua HP bisa membantu YOLO (HP anak didahulukan, atau dipilih manual) dengan
+> pengaturan per HP di menu Perangkat, termasuk saat layar mati; fps dan resolusi stream XIAO diatur dari halaman Tuning Kamera.
+> 232 unit test vest + 16 test inti APK lulus, firmware berhasil di-build, dashboard dicoba di Chromium dengan vest simulasi.
+> Emulator Android 14 (model mini, batas waktu vest simulasi dilonggarkan): HP anak membantu saat layar mati, berhenti dan mulai lagi sesuai
+> baterai, suhu, dicas, dan panggilan darurat; HP orang tua membantu dari layanan alarm tanpa aplikasi terbuka.
+> **Belum diuji di perangkat**, urutannya di TODO.md bagian H.
+> 01-01-2027: semua kode diperiksa empat pemeriksa tanpa riwayat obrolan, lalu temuan software-nya diperbaiki (APK 1.0.5). Keputusan user:
+> tombol vest hanya mematikan panggilan yang dinyalakannya sendiri; penjawab yang pergi tanpa menandai aman membuat semua HP berdering lagi
+> setelah 10 detik; tombol panic jenis **NO**. Yang berubah: kontrak `/ws/alarm` (`after`/`seq`) dan panggilan (`ring`, `why`, ping), event
+> `fault` dan `child_battery`, pengawas systemd, batas login, antrean Telegram dan notifikasi yang tidak macet, dan skrip pemasangan.
+> Kontrak: SMART_VEST.md 7.2 dan 7.2b. Panduan pasang utuh: **[PASANG.md](PASANG.md)**. **Belum diuji di perangkat.**
+> 267 unit test vest + 16 test inti APK lulus; dashboard dicoba di Chromium dengan vest simulasi; skrip hotspot dicoba dengan NetworkManager.
+> Emulator Android 14: sirene, diamkan, berdering lagi, dan panggilan HP anak yang dilanjutkan setelah aplikasinya dimatikan paksa.
+> Urusan hardware yang tersisa: shunt INA219 (PASANG.md bagian 0).
+> 01-01-2027: semua halaman dashboard diuji di browser dengan vest simulasi. 13 masalah ditemukan dan diperbaiki (APK 1.0.6): "Tandai semua"
+> tidak lagi mengakhiri panggilan darurat, ambang terbalik dan nomor telepon salah ditolak, ketukan ganda tidak mengirim dua kali, saat vest
+> offline perubahan langsung gagal dan tidak dikirim, dan pengaturan yang belum disimpan diingatkan. Halaman yang bertanda DESAIN SEMENTARA
+> dipoles tanpa mengubah warna, huruf, dan susunan prototipe; Detail Perangkat kini menaruh yang perlu diperiksa paling atas.
+> 286 unit test vest + 16 test inti APK lulus. **Belum diuji di perangkat.** Peta belum bisa dilihat di sini karena alamat petanya diblokir.
+> 01-01-2027, keputusan user: celurit, parang, dan tongkat tidak dideteksi lagi; baterai vest 3000 mAh (`power.capacity_mah`); INA219 tetap di
+> sisi baterai (K11 selesai), akibatnya shunt-nya perlu diganti; token bot Telegram sudah diganti.
+> Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
 ---
 
@@ -67,7 +111,7 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 ### Keputusan yang masih terbuka (tanyakan user sebelum memutuskan)
 K4 resolusi QVGA vs VGA, K5 ambang HR (sementara 120/45 bpm, sustain 10 s),
 K6 klip video, K7 isi suara (sementara beep placeholder dari `tools/make_sounds.py`), K8 retensi (sementara 7 hari),
-K9 rangkaian LED (sementara tabel 7.1b apa adanya), K11 posisi INA219, K12 preset kamera (hanya `default`),
+K9 rangkaian LED (sementara tabel 7.1b apa adanya), K12 preset kamera (hanya `default`),
 K14 target jumlah data dan jadwal pengambilan data primer.
 
 ---
@@ -170,14 +214,14 @@ Berkas yang **tidak ada di git** dan harus dibuat manual:
   (cegah label tertukar saat ganti model). Unit test baru; total 95 lulus.
 - Sisa: restart `guardian` (service sedang **inactive** saat integrasi), cek log `detector siap: yolov5n_pisau_gunting_v3.onnx`,
   uji pisau/gunting di depan kacamata (deteksi, temporal 3/5, alarm), cek ulang label set test v3/v2 (indeks kelas).
-  Keputusan terbuka: apakah celurit/parang/tongkat memang dilepas (v3 hanya 2 kelas)?
+  Celurit/parang/tongkat memang dilepas (keputusan user 01-01-2027).
 
 ### 4.0 Prioritas per 28-11-2026
 1. Commit perubahan yang menumpuk (power, speaker, Bluetooth, WIRING.md, dll.).
-2. ~~`.env` lengkap~~ (Telegram → grup teen guardian, 28-11, terverifikasi setelah restart). **Revoke token bot** (bocor ke journal, lihat bagian 5) lalu restart guardian.
+2. ~~`.env` lengkap~~ (Telegram → grup teen guardian, 28-11, terverifikasi setelah restart). ~~Revoke token bot~~ selesai (user, 01-01-2027).
 3. ~~Tailscale + Funnel + password web + PWA di HP~~ selesai (28-11).
 4. Nyalakan kacamata dan pastikan `guardian-glasses.local` resolve (28-11 gagal: "Temporary failure in name resolution").
-5. Perbaiki wiring INA219 (0.00 V) dan putuskan K11; ukur V/A dengan multimeter.
+5. Perbaiki wiring INA219 (0.00 V); K11 sudah diputuskan (sisi baterai, 01-01-2027); ukur V/A dengan multimeter.
 6. Uji tiap event M6 (web: Pengaturan → Simulasikan event) + LED + panic + GPS di luar ruangan.
 7. M9: **reboot test** (lihat 4.0a), uji 1 jam, ukur daya & suhu.
 
@@ -218,7 +262,7 @@ diisi template yang meniru default persis, diuji setara per event); suara baru d
   antena (`WCN: get_board_ant_num [one_ant]`); A2DP terus-menerus → `sprdwl: tx timeout drop`, SSH/Tailscale putus.
   Modem `SAFE` hanya 2,4 GHz (kanal 3), jadi pindah ke 5 GHz tidak mungkin. Akibat pre-roll: tiap suara telat ±1,2 s.
   Solusi permanen (keputusan user, belum dipilih): dongle BT USB berantena sendiri, atau speaker kabel (USB/I2S).
-- **Tombol panic** (29-11-2026): tombol user ternyata **NC** (diam terhubung GND) → dulu terdeteksi saat dilepas.
+- **Tombol panic**: tombol vest jenis **NO** (keputusan user 01-01-2027, `button_type: no`). Tombol lama (29-11-2026) **NC** → dulu terdeteksi saat dilepas.
   `panic.button_type: nc|no`; kedua tepi dipantau; filter noise: debounce kernel `debounce_ms` (20) + level "ditekan"
   harus stabil `confirm_ms` (100) dicek tiap 5 ms; pulsa lebih pendek dihitung `noise_count`. Status di web (chip
   "tombol panic siap/DITEKAN/error", jumlah noise, tekanan terakhir). Pull-up luar 10 k ke 3V3 sudah dipasang user.
@@ -267,7 +311,7 @@ Laptop tersambung ke Wi-Fi `SAFE`, buka `http://guardian-glasses.local:81/stream
 Sebelumnya stream timeout karena `STATIC_IP 192.168.50.10` tidak cocok dengan subnet modem. Sekarang sudah DHCP
 (`STATIC_IP ""`), perlu **upload ulang** firmware terbaru (dengan mDNS).
 
-### 4.2 Setup Orange Pi (M0) — sudah dijalankan; OS ternyata Arch, pakai `deploy/setup_arch.sh`
+### 4.2 Setup Orange Pi (M0), sistem lama. **Untuk vest pakai [PASANG.md](PASANG.md)**
 ```bash
 git clone https://github.com/Abedtegar/Pocket.git ~/guardian    # path dipakai systemd/guardian.service
 cd ~/guardian/sbc
@@ -325,8 +369,8 @@ Setelah stabil: `sudo systemctl enable --now guardian`.
 - 28-11-2026: soundcard USB bermasalah (wired tidak bunyi) → audio pindah ke **amplifier Bluetooth HW-BT** `2A:6B:A7:97:68:20` (paired+trusted, profil A2DP). `speaker.device: pulse`; sink default PulseAudio = `bluez_sink.2A_6B_A7_97_68_20.a2dp_sink`; volume lewat kontrol `Master` (amixer default → pulse). HW-BT hanya menerima 1 koneksi: putuskan dulu dari laptop/HP lain. Linger `teen` aktif. `guardian/outputs/bt_audio.py` (`speaker.bluetooth.mac`): cek tiap 15 s, sambung ulang bila putus, dan paksa sink default = sink BT (tanpa ini PulseAudio pindah diam-diam ke codec bawaan, terbukti saat uji). Uji speaker (web/`check_speaker.py`) menyambung ulang dulu dan GAGAL bila BT tidak siap. Teruji: putus → tersambung lagi ±16 s di guardian, ±6 s lewat uji speaker. Unit systemd kini butuh `XDG_RUNTIME_DIR=/run/user/<uid>` + `After=user@<uid>.service` (template + setup_arch.sh sudah; unit terpasang ulang 28-11-2026, service enabled dan log "speaker Bluetooth siap").
 - **Jangan jalankan `python -m guardian` manual saat service aktif**: dua proses berebut client ID MQTT (saling tendang, "Unspecified error"), GPIO panic (busy) dan port 8000. Hentikan dulu: `sudo systemctl stop guardian`. Log service: `journalctl -u guardian -f`.
 - Telegram: bila grup "teen guardian" di-upgrade jadi supergroup, chat ID berubah ke `-100…` → ambil ulang lewat `getUpdates` (kirim `/start@teenguardian_bot` di grup; privacy mode bot hanya meneruskan perintah/mention).
-- **28-11-2026: token bot Telegram sempat tercatat di journal** (`httpx` INFO mencetak URL `.../bot<TOKEN>/sendMessage`). Diperbaiki: logger `httpx`/`httpcore` di-set WARNING di `__main__.py`, dan `Telegram._call` menyensor token dari pesan error. Token lama tetap perlu di-**revoke** di @BotFather (`/revoke`) lalu ganti `TELEGRAM_TOKEN` di `.env`.
-- Jika `WEB_PASSWORD_HASH` kosong, web **tanpa login**. Isi sebelum dipakai di lapangan.
+- **28-11-2026: token bot Telegram sempat tercatat di journal** (`httpx` INFO mencetak URL `.../bot<TOKEN>/sendMessage`). Diperbaiki: logger `httpx`/`httpcore` di-set WARNING di `__main__.py`, dan `Telegram._call` menyensor token dari pesan error. Token sudah diganti (user, 01-01-2027).
+- Jika `WEB_PASSWORD_HASH` kosong, **tidak ada yang bisa masuk** (sejak 01-01-2027). Uji di komputer tanpa login: `GUARDIAN_NO_LOGIN=1`.
 - `hw_gpio.py` mendukung libgpiod Python v2 (`pip install gpiod`) dan v1 (`python3-libgpiod`). Kode hardware
   (gpiod, INA219, GPS UART, aplay) belum pernah dijalankan di perangkat asli, jadi bug di sana paling mungkin muncul.
 - Diagnostik clang di VS Code untuk firmware ("Arduino.h not found") bukan error build; yang menentukan `pio run`.

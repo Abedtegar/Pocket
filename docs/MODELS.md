@@ -32,6 +32,10 @@ Catatan: mAP antar-versi **tidak sebanding langsung** karena set validasi dan ju
   akhirnya terdeteksi (35 % benar, 65 % lolos); gunting 38 % benar. 94 % deteksi palsu di latar berlabel `gunting`.
 - Benchmark Orange Pi (12-12-2026, ONNX 2 thread, guardian berhenti): infer 209 ms (p95 233), total 218 ms, **4.6 FPS**,
   RAM 114 MB, suhu 71 → 82 °C (CPU sudah panas sebelum uji; latensi sedikit lebih tinggi dari v5 kemungkinan karena itu).
+- **Varian 320×256 (dipakai sejak 01-01-2027):** `model/hasil_v6/yolov5n_gunting_pisau_v6_320x256.onnx`, bobot sama, dibuat
+  dengan `sbc/tools/make_rect_model.py`. sha256 `acde396e40e8513aa427299c15e06015bf8f15d231bd3a98f387794af52298ac`.
+  Dibanding 320×320 pada 400 potongan gambar validasi (conf 0,25): 47 vs 51 deteksi, 44 sama, beda keyakinan rata-rata
+  0,018; inferensi ±20 % lebih cepat di komputer. mAP belum dihitung ulang, dan belum di-benchmark di Orange Pi.
 - Dibanding v5: val naik (0.737 → 0.775), test naik banyak (0.256 → 0.418) terutama pisau.
 
 ### v5 — `yolov5n_gunting_pisau_v5.onnx`
@@ -80,7 +84,7 @@ Catatan: mAP antar-versi **tidak sebanding langsung** karena set validasi dan ju
   domain sangat berbeda), bukan modelnya. Perlu dicek: buka beberapa label test dan bandingkan indeks kelasnya.
 - Benchmark Orange Pi (04-12-2026, ONNX 2 thread, 320, guardian berhenti): infer 190 ms (p95 196), total 199 ms,
   **5.0 FPS**, RAM 113 MB, suhu 64 → 71 °C. Sama dengan v2 (model sama besar).
-- Konsekuensi: `celurit`, `parang_golok`, `tongkat_pemukul` **tidak lagi terdeteksi**. Hanya pisau dan gunting yang memicu `weapon_detected`.
+- Konsekuensi: `celurit`, `parang_golok`, `tongkat_pemukul` **tidak lagi terdeteksi** (dipastikan user 01-01-2027). Hanya pisau dan gunting yang memicu `weapon_detected`.
 
 ### v2 (s2) — `yolov5n_weapon_s2.onnx`
 - sha256 `d2a88a360cd8099c29d2f69e09d4bf467baeed512a7ff4accc1cb95cdfcd2ce9`

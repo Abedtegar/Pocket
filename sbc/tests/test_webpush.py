@@ -25,6 +25,15 @@ EV = {"id": "abc123", "ts": "2026-12-17T01:02:03+07:00", "type": "weapon", "seve
 class FakeDb:
     def __init__(self, subs=()):
         self.subs = {s["endpoint"]: dict(s) for s in subs}
+        self.settings, self.broken = {}, False
+
+    async def get_setting(self, key, default=None):
+        return json.loads(self.settings[key]) if key in self.settings else default
+
+    async def set_setting(self, key, value):
+        if self.broken:
+            raise OSError("disk penuh")
+        self.settings[key] = json.dumps(value)
 
     async def push_sub_list(self):
         return list(self.subs.values())
@@ -32,7 +41,7 @@ class FakeDb:
     async def push_sub_delete(self, endpoint):
         return self.subs.pop(endpoint, None) is not None
 
-    async def push_sub_upsert(self, endpoint, p256dh, auth, ua, created):
+    async def push_sub_upsert(self, endpoint, p256dh, auth, ua, created, device=None):
         self.subs[endpoint] = {"endpoint": endpoint, "p256dh": p256dh, "auth": auth, "ua": ua, "created": created}
 
 
@@ -58,7 +67,7 @@ def test_payload():
     p = build_payload(EV)
     assert p["title"] == "⚠️ [SENJATA] Terdeteksi senjata tajam" and p["url"] == "/?alarm=abc123"
     assert "Objek: pisau (87%)" in p["body"] and "Detak jantung: 96 bpm" in p["body"]
-    assert "Lokasi: -7.28000, 112.79000 (GPS)" in p["body"] and "17-12-2026 01:02:03" in p["body"]
+    assert "Lokasi: -7.28000, 112.79000 (GPS vest)" in p["body"] and "17-12-2026 01:02:03" in p["body"]
     t = build_payload({**EV, "type": "custom", "data": {"title": "Pulang telat", "test": True}, "lat": None})
     assert t["title"] == "📝 [ATURAN] Pulang telat (uji)" and "Lokasi tidak tersedia" in t["body"]
     assert len(json.dumps(p, ensure_ascii=False).encode()) < 3000
@@ -124,6 +133,35 @@ def test_deliver_gone_and_retry(tmp_path):
         calls.clear()
         await wp.retry_once()
         assert wp.pending == 0 and calls == []
+    asyncio.run(main())
+
+
+def test_queue_survives_restart_db_error_and_wrong_clock(tmp_path):
+    """403 = token VAPID bertanggal salah selama jam vest mundur, jadi dicoba lagi."""
+    status, got = [403], []
+
+    async def sender(s, data):
+        if status[0] != 201:
+            raise PushError("x", status[0])
+        got.append(json.loads(data)["id"])
+        return 201
+
+    async def main():
+        db = FakeDb([sub("hp")])
+        wp = make(tmp_path, db, sender)
+        await wp.notify(EV)
+        assert wp.pending == 1
+        db.broken = True
+        await wp.notify({**EV, "id": "kedua"})                  # database gagal: tetap ada di RAM
+        await wp.retry_once()
+        assert wp.pending == 2
+        db.broken = False
+        again = make(tmp_path, db, sender)                      # vest restart
+        await again.load()
+        assert again.pending == 1
+        status[0] = 201
+        await again.retry_once()
+        assert got == ["abc123"] and again.pending == 0 and await db.get_setting("push_queue") == []
     asyncio.run(main())
 
 

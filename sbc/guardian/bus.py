@@ -2,7 +2,7 @@
 
 - `on(topic, handler)`: handler sync atau async dipanggil di event loop setiap publish.
 - `subscribe(topic)`: asyncio.Queue untuk konsumen (mis. WebSocket). Antrean penuh -> pesan tertua dibuang.
-- `publish_threadsafe`: dipanggil dari thread lain (stream, detector, MQTT, GPS, tombol).
+- `publish_threadsafe`: dipanggil dari thread lain (kamera, detector, GPS, tombol).
 """
 from __future__ import annotations
 

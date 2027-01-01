@@ -5,9 +5,12 @@ import asyncio
 import logging
 import time
 
+from ..location import stale_s
 from .zones import ZoneTracker
 
 log = logging.getLogger(__name__)
+FAULT_AFTER_S = 120.0       # model deteksi butuh waktu untuk dimuat saat boot
+CHILD_LOW_PCT = 15
 
 
 class SustainTracker:
@@ -32,10 +35,15 @@ class HeartRateRule:
     def __init__(self) -> None:
         self.high = SustainTracker()
         self.low = SustainTracker()
+        self.last: float | None = None
 
     def update(self, bpm: int, finger: bool, now: float, cfg: dict) -> list[tuple[str, dict]]:
         valid = finger or not cfg.get("require_finger", True)
         sustain = float(cfg.get("sustain_s", 10))
+        # jeda data (band terputus) -> hitungan "bertahan N detik" mulai dari nol lagi
+        if self.last is not None and now - self.last > float(cfg.get("max_gap_s", 5)):
+            self.high.since = self.low.since = None
+        self.last = now
         out = []
         if self.high.update(valid and bpm > float(cfg.get("high_bpm", 120)), now, sustain):
             out.append(("hr_high", {"bpm": bpm, "threshold": cfg.get("high_bpm"), "sustain_s": sustain}))
@@ -67,38 +75,46 @@ class BatteryRule:
         return out
 
 
-class TransitionRule:
-    """Memicu sekali saat kondisi 'buruk' mulai; aktif kembali saat kondisi pulih."""
-
-    def __init__(self) -> None:
-        self.bad = False
-
-    def update(self, bad: bool) -> bool:
-        fired = bad and not self.bad
-        self.bad = bad
-        return fired
-
-
-def glasses_offline_reason(st: dict, now: float, timeout: float, mqtt_enabled: bool,
-                           started: float, grace: float) -> str | None:
-    """Return alasan offline atau None jika kacamata dianggap online."""
-    g, s = st["glasses"], st["stream"]
-    if mqtt_enabled and g.get("lwt_online") is False:
-        return "lwt"
-    if now - started < grace:
+def camera_offline_reason(st: dict, now: float, timeout: float, started: float, grace: float) -> str | None:
+    """Alasan kamera offline, "starting" selama jeda awal, atau None bila online."""
+    s = st["stream"]
+    last = s.get("last_frame")
+    if last is not None and now - last <= timeout:
         return None
-    if mqtt_enabled:
-        last = g.get("last_status")
-        if last is None or now - last > timeout:
-            return "no_status"
-    last_frame = s.get("last_frame")
-    if last_frame is None or now - last_frame > timeout:
-        return "no_frame"
-    return None
+    if last is None and now - started < grace:
+        return "starting"
+    if not s.get("connected"):
+        return "usb"           # port USB tidak ada / terputus
+    return "sensor" if st["camera"].get("cam_ok") is False else "no_frame"
+
+
+def band_offline_reason(st: dict, now: float, timeout: float, started: float, grace: float) -> str | None:
+    """Alasan band offline, "starting" selama jeda awal, atau None bila online."""
+    last = st["band"].get("last_data")
+    if last is not None and now - last <= timeout:
+        return None
+    if last is None and now - started < grace:
+        return "starting"
+    return "no_data" if st["band"].get("connected") else "ble"
+
+
+def faults(cfg, st: dict) -> dict[str, tuple[bool, str]]:
+    """Bagian yang dinyalakan di config tetapi tidak bekerja: nama -> (rusak, penjelasan untuk orang tua)."""
+    vision, mic, power = st["vision"], st["mic"], st["power"]
+    return {
+        "button": (st["panic"]["enabled"] and st["panic"]["ok"] is False, "Tombol darurat di vest tidak terbaca, jadi tekanannya tidak akan sampai."),
+        "vision": (vision["enabled"] and not vision["model_ok"], "Deteksi senjata tidak berjalan."),
+        "mic": (mic["enabled"] and st["camera"]["online"] and mic["hw_ok"] is False, "Mikrofon vest tidak terbaca."),
+        "ffmpeg": (mic["enabled"] and mic.get("ffmpeg") is False, "Rekaman suara tidak tersimpan, karena ffmpeg belum dipasang di vest."),
+        "sound": (mic["enabled"] and cfg.get("mic.sensitivity") != "mati" and not mic["model_ok"], "Deteksi teriakan tidak berjalan."),
+        "power": (bool(cfg.get("power.enabled", True)) and power["level"] in ("unknown", "invalid"),
+                  "Baterai vest tidak terbaca, jadi peringatan baterai habis tidak akan datang."),
+    }
 
 
 class RuleRunner:
-    def __init__(self, cfg, state, bus, engine, db):
+    def __init__(self, cfg, state, bus, engine, db, before_tick=lambda: None):
+        self.before_tick = before_tick      # memperbarui lokasi terpilih (location.py) sebelum aturan dibaca
         self.cfg = cfg
         self.state = state
         self.bus = bus
@@ -106,11 +122,14 @@ class RuleRunner:
         self.db = db
         self.hr = HeartRateRule()
         self.battery = BatteryRule()
-        self.offline = TransitionRule()
-        self.gps_lost = TransitionRule()
+        self._bad: dict[str, list] = {}         # gangguan yang sedang berlangsung: kunci -> [sejak (monotonic), sudah dikabarkan]
         self.zones = ZoneTracker()
         self._last_hr_store = 0.0
         self._last_gps_store = 0.0
+        self._stored_fix = None
+        self._zone_src: str | None = None
+        self._zone_fix = None
+        self._zone_points = 2
         self._last_power_store = 0.0
         self._shutdown_started = False
 
@@ -118,7 +137,6 @@ class RuleRunner:
         await self.reload_zones()
         self.bus.on("hr", self._on_hr)
         self.bus.on("power", self._on_power)
-        self.bus.on("glasses_online", self._on_glasses_online)
 
     async def reload_zones(self) -> None:
         self.zones.set_zones(await self.db.list_zones())
@@ -146,10 +164,6 @@ class RuleRunner:
             await self.db.add_power(self.cfg.now_iso(), data["voltage"], data["current_a"],
                                     data["power_w"], data["pct"])
 
-    def _on_glasses_online(self, online: bool) -> None:
-        if online:
-            self.offline.update(False)
-
     async def _shutdown(self, data: dict) -> None:
         if self._shutdown_started:
             return
@@ -158,8 +172,9 @@ class RuleRunner:
         dry = (not p.get("shutdown_enabled", True)) or p.get("fake_voltage") is not None
         log.critical("baterai %s%% < shutdown_pct -> shutdown aman%s", data["pct"], " (DRY RUN)" if dry else "")
         await self.engine.final_message(
-            f"🔋 Baterai pocket device {data['pct']}% ({data['voltage_median']:.2f} V). "
-            f"Perangkat dimatikan untuk melindungi baterai.")
+            f"🔋 Baterai vest {data['pct']}% ({data['voltage_median']:.2f} V). "
+            + ("Vest masih menyala tetapi bisa mati sewaktu-waktu. Segera isi daya." if dry
+               else "Perangkat dimatikan untuk melindungi baterai."))
         if dry:
             log.warning("DRY RUN: perintah shutdown tidak dijalankan")
             self._shutdown_started = False
@@ -180,32 +195,63 @@ class RuleRunner:
 
     async def _tick(self) -> None:
         now = time.time()
+        self.before_tick()
         st = self.state.snapshot()
-        g = self.cfg.section("glasses")
-        reason = glasses_offline_reason(st, now, float(g.get("offline_timeout_s", 15)),
-                                        bool(self.cfg.get("mqtt.enabled", True)), self.state.started,
-                                        float(g.get("startup_grace_s", 30)))
-        self.state.update("glasses", online=reason is None, offline_reason=reason)
-        if self.offline.update(reason is not None):
-            await self.engine.emit("glasses_offline", {"reason": reason})
+        await self._check_link("camera", camera_offline_reason, st, now)
+        if st["band"].get("enabled"):
+            await self._check_link("band", band_offline_reason, st, now)
+        for part, (bad, what) in faults(self.cfg, st).items():
+            await self._report(f"fault:{part}", bad, "fault", {"what": what}, FAULT_AFTER_S)
+        child = st["child"]
+        low = child["paired"] and child["battery"] is not None and child["battery"] <= CHILD_LOW_PCT
+        await self._report("child_battery", low, "child_battery", {"what": f"Sisa {child['battery']}%"})
 
         # GPS
-        if self.cfg.get("gps.enabled", True):
-            gps = st["gps"]
-            stale = float(self.cfg.get("gps.stale_s", 30))
+        gps = st["gps"]
+        if self.cfg.get("gps.enabled", True) or gps.get("enabled"):
+            stale = stale_s(self.cfg, gps.get("src"))
             fix_ts = gps.get("fix_ts")
             fresh = fix_ts is not None and now - fix_ts <= stale and gps.get("fix")
             in_grace = now - self.state.started < stale
-            if self.gps_lost.update(not fresh and not in_grace):
-                age = None if fix_ts is None else int(now - fix_ts)
-                await self.engine.emit("gps_lost", {"last_fix_age_s": age})
-            if fresh:
+            await self._report("gps_lost", not fresh and not in_grace, "gps_lost",
+                               {"last_fix_age_s": None if fix_ts is None else int(now - fix_ts)})
+            if fresh and self._zone_ready(gps):
                 for z in self.zones.update(gps["lat"], gps["lon"]):
                     await self.engine.emit("zone_enter", {"zone_id": z["id"], "zone": z["name"],
                                                           "radius_m": z["radius_m"],
                                                           "distance_m": z["distance_m"]},
                                            cooldown_key=f"zone_enter:{z['id']}")
-                if now - self._last_gps_store >= 10:
-                    self._last_gps_store = now
-                    await self.db.add_gps(self.cfg.now_iso(), gps["lat"], gps["lon"],
-                                          gps.get("sats") or 0, gps.get("hdop"))
+            if fresh and now - self._last_gps_store >= 10 and fix_ts != self._stored_fix:
+                self._last_gps_store, self._stored_fix = now, fix_ts
+                await self.db.add_gps(self.cfg.now_iso(), gps["lat"], gps["lon"], gps.get("sats") or 0,
+                                      gps.get("hdop"), gps.get("src") or "gps", gps.get("acc_m"))
+
+    def _zone_ready(self, gps: dict) -> bool:
+        """Zona tidak diperiksa dengan lokasi yang terlalu kasar, dan setelah sumber berganti (HP anak <-> GPS vest)
+        baru diperiksa pada titik kedua dari sumber yang sama: selisih dua alat bukan perpindahan anak."""
+        src, fix = gps.get("src"), gps.get("fix_ts")
+        if src != self._zone_src:
+            self._zone_points = 0 if self._zone_src else 2
+            self._zone_src, self._zone_fix = src, None
+        if fix != self._zone_fix:
+            self._zone_fix = fix
+            self._zone_points += 1
+        return self._zone_points >= 2 and (gps.get("acc_m") or 0) <= float(self.cfg.get("child.max_acc_m", 100))
+
+    async def _report(self, key: str, bad: bool, type_: str, data: dict, after_s: float = 2.0) -> None:
+        """Satu kabar per gangguan. Yang tertahan cooldown menyusul begitu cooldown habis, selama masih rusak.
+
+        `after_s` = lamanya rusak sebelum dikabarkan; 2 detik melewatkan lompatan jam saat NTP baru tersambung."""
+        if not bad:
+            self._bad.pop(key, None)
+            return
+        since, sent = self._bad.setdefault(key, [time.monotonic(), False])
+        if not sent and time.monotonic() - since >= after_s:
+            self._bad[key][1] = await self.engine.emit(type_, data, cooldown_key=key) is not None
+
+    async def _check_link(self, name: str, reason_of, st: dict, now: float) -> None:
+        c = self.cfg.section(name)
+        reason = reason_of(st, now, float(c.get("offline_timeout_s", 15)), self.state.started,
+                           float(c.get("startup_grace_s", 30)))
+        self.state.update(name, online=reason is None, offline_reason=reason)
+        await self._report(f"{name}_offline", reason not in (None, "starting"), f"{name}_offline", {"reason": reason})

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="biru">#08366A</color>
+    <color name="latar">#E0F3FF</color>
+    <style name="Guideo" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/latar</item>
+        <item name="android:colorAccent">@color/biru</item>
+        <item name="android:statusBarColor">@color/biru</item>
+        <item name="android:navigationBarColor">@color/latar</item>
+    </style>
+</resources>

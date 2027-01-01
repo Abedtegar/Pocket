@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..config import deep_merge
 from ..automation import blocks as automation_blocks
 from ..engine.event_engine import SEVERITY
 from ..outputs.sound_library import SoundError
+from ..devices import ADMIN, MONITOR, guess_name
 from .auth import COOKIE, MAX_AGE, require_auth
 from .status import build_status
+
+log = logging.getLogger(__name__)
 
 public = APIRouter()
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -25,22 +28,33 @@ def ctx_of(request: Request):
 
 # ---------------- auth ----------------
 class LoginBody(BaseModel):
-    password: str
+    password: str = Field(max_length=200)      # password dashboard atau kode undangan
+    name: str = Field("", max_length=60)
 
 
 @public.post("/api/login")
 async def login(body: LoginBody, request: Request, response: Response):
     auth = request.app.state.auth
-    if not auth.check_password(body.password):
-        await asyncio.sleep(1.0)  # perlambat tebak password
+    role = await auth.sign_in(request, body.password, (ADMIN, MONITOR))
+    if role is None:
         raise HTTPException(401, "password salah")
+    if not auth.enabled:
+        return {"ok": True}
+    old = auth.device(request.cookies.get(COOKIE))  # masuk lagi di HP yang sama: jangan tercatat dua kali
+    if old:
+        await auth.devices.remove(old["id"])
+    ua = request.headers.get("user-agent", "")
+    dev = await auth.devices.add(body.name or guess_name(ua), role, "aplikasi" if "GUIDEO-APK" in ua else "browser")
     secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    response.set_cookie(COOKIE, auth.make_token(), max_age=MAX_AGE, httponly=True, samesite="lax", secure=secure)
+    response.set_cookie(COOKIE, auth.make_token(dev["id"]), max_age=MAX_AGE, httponly=True, samesite="lax", secure=secure)
     return {"ok": True}
 
 
 @public.post("/api/logout")
-async def logout(response: Response):
+async def logout(request: Request, response: Response):
+    dev = request.app.state.auth.device(request.cookies.get(COOKIE))
+    if dev and dev["id"]:
+        await request.app.state.auth.devices.remove(dev["id"])
     response.delete_cookie(COOKIE)
     return {"ok": True}
 
@@ -48,7 +62,10 @@ async def logout(response: Response):
 @public.get("/api/auth")
 async def auth_info(request: Request):
     auth = request.app.state.auth
-    return {"auth_required": auth.enabled, "logged_in": auth.valid_token(request.cookies.get(COOKIE))}
+    token = request.cookies.get(COOKIE)
+    dev = auth.device(token)
+    return {"auth_required": auth.enabled, "logged_in": dev is not None, "revoked": auth.revoked(token),
+            "device": dev and {k: dev[k] for k in ("id", "name", "role")}}
 
 
 # ---------------- status & riwayat ----------------
@@ -68,7 +85,8 @@ async def debug_sensors(request: Request):
             v["age_s"] = round(now - v.pop("ts"), 1)
     st = ctx.state.snapshot()
     return {"raw": dict(sorted(raw.items())), "stream": st["stream"], "power": st["power"], "gps": st["gps"],
-            "hr": st["hr"], "mqtt": st["mqtt"], "net": st["net"], "speaker": _speaker_diag(ctx, now)}
+            "hr": st["hr"], "camera": st["camera"], "band": st["band"], "net": st["net"], "panic": st["panic"],
+            "mic": st["mic"], "beacon": st["child"]["beacon"], "speaker": _speaker_diag(ctx, now)}
 
 
 def _speaker_diag(ctx, now: float) -> dict:
@@ -80,8 +98,7 @@ def _speaker_diag(ctx, now: float) -> dict:
         last["age_s"] = round(now - last.pop("ts"), 1)
     return {"enabled": sp.enabled, "device": sp.device, "card": sp.card, "present": sp.device_present(),
             "volume_pct": sp.volume_pct, "last": last,
-            "automation": ctx.automation.status() if ctx.automation else None,
-            "bluetooth": {k: v for k, v in sp.bt.status.items() if k != "ts"} if sp.bt else None}
+            "automation": ctx.automation.status() if ctx.automation else None}
 
 
 @router.get("/api/power")
@@ -107,7 +124,9 @@ async def events(request: Request, limit: int = Query(100, gt=0, le=1000), type:
 
 @router.post("/api/events/ack_all")
 async def ack_all(request: Request):
-    return {"acknowledged": await ctx_of(request).engine.ack_all()}
+    ctx = ctx_of(request)
+    call = ctx.emergency.call if ctx.emergency else None
+    return {"acknowledged": await ctx.engine.ack_all(call and call.id), "call_kept": call is not None}
 
 
 @router.post("/api/events/{ev_id}/ack")
@@ -175,22 +194,29 @@ async def get_settings(request: Request):
 @router.put("/api/settings")
 async def put_settings(request: Request, body: dict = Body(...)):
     ctx = ctx_of(request)
-    clean = ctx.cfg.validate_overrides(body)
+    clean, bad = ctx.cfg.check_overrides(body)
+    if bad:         # semua atau tidak sama sekali: "tersimpan" tidak boleh menutupi kolom yang dibuang
+        raise HTTPException(400, {"error": "ditolak", "fields": bad})
     if not clean:
         raise HTTPException(400, "tidak ada pengaturan valid")
-    ctx.cfg.merge(clean)
+    await ctx.save_overrides(clean)
     if "speaker" in clean and ctx.speaker is not None and ctx.cfg.get("speaker.volume_pct") is not None:
         await asyncio.to_thread(ctx.speaker.set_volume, int(ctx.cfg.get("speaker.volume_pct")))
-    overrides = await ctx.db.get_setting("config_overrides", {}) or {}
-    await ctx.db.set_setting("config_overrides", deep_merge(overrides, clean))
+    if "mic" in clean and ctx.mic is not None:
+        ctx.mic.apply()
     return ctx.cfg.editable_view()
 
 
 # ---------------- video ----------------
-# view "raw": JPEG langsung dari StreamReader (tidak menunggu inferensi -> delay minimal);
+# view "raw": JPEG langsung dari UsbCamera (tidak menunggu inferensi -> delay minimal);
 # view "processed": hasil preprocess + anotasi dari pipeline vision (ikut fps vision).
+# fps preview turun bertahap ke api.stream_hot_fps mengikuti level panas rem termal vision.
 def _max_fps(ctx) -> float:
-    return max(0.5, float(ctx.cfg.get("api.stream_max_fps", 15)))
+    full = float(ctx.cfg.get("api.stream_max_fps", 15))
+    if ctx.camera is not None:
+        full = min(full, ctx.camera.sensor.get("fps", full))
+    hot = min(full, float(ctx.cfg.get("api.stream_hot_fps", 8)))
+    return max(0.5, round(full - (full - hot) * ctx.state.value("vision", "thermal_level", 0.0), 1))
 
 
 def _frame_now(ctx, view: str) -> tuple[bytes | None, int]:
@@ -253,7 +279,8 @@ async def stream(request: Request, view: str = Query("processed", pattern="^(raw
     async def gen():
         last = -1
         loop = asyncio.get_running_loop()
-        while not await request.is_disconnected():
+        auth, token = request.app.state.auth, request.cookies.get(COOKIE)
+        while not await request.is_disconnected() and auth.device(token):       # dicabut: berhenti saat itu juga
             t0 = loop.time()
             jpeg, seq = await _next_frame(ctx, view, last, timeout=1.0)
             if jpeg and seq != last:
@@ -355,6 +382,14 @@ async def snapshot_file(path: str, request: Request):
     return FileResponse(p, media_type="image/jpeg")
 
 
+@router.get("/audio/{path:path}")
+async def audio_file(path: str, request: Request):
+    p = ctx_of(request).audio.resolve(path)
+    if p is None:
+        raise HTTPException(404, "rekaman tidak ditemukan (dihapus setelah beberapa hari)")
+    return FileResponse(p, media_type="audio/ogg")
+
+
 # ---------------- uji ----------------
 @router.post("/api/test/speaker")
 async def test_speaker(request: Request, body: dict = Body(default={})):
@@ -364,7 +399,7 @@ async def test_speaker(request: Request, body: dict = Body(default={})):
         raise HTTPException(400, "suara tidak dikenal")
     res = await asyncio.to_thread(ctx.speaker.self_test, sound)
     if not res.get("ok"):
-        raise HTTPException(502, res.get("error") or "speaker gagal")
+        raise HTTPException(503, res.get("error") or "speaker gagal")
     return res
 
 
@@ -379,7 +414,7 @@ async def net_speedtest(request: Request):
     try:
         return await st.run()
     except Exception:
-        raise HTTPException(502, "uji kecepatan gagal")
+        raise HTTPException(503, "uji kecepatan gagal")     # bukan 502: di HP itu berarti vest tidak terjangkau
 
 
 @router.post("/api/test/telegram")
@@ -390,7 +425,7 @@ async def test_telegram(request: Request):
     try:
         await ctx.telegram.send_text(f"✅ [UJI] Pesan uji Guardian\nWaktu: {ctx.cfg.now():%d-%m-%Y %H:%M:%S}")
     except Exception as e:
-        raise HTTPException(502, f"gagal: {e}")
+        raise HTTPException(503, f"gagal: {e}")
     return {"ok": True}
 
 
@@ -412,7 +447,7 @@ class PushEndpointBody(BaseModel):
 def _webpush(request: Request):
     wp = ctx_of(request).webpush
     if wp is None or not wp.enabled:
-        raise HTTPException(503, "notifikasi HP nonaktif di pocket device (webpush.enabled / log)")
+        raise HTTPException(503, "notifikasi HP nonaktif di vest (webpush.enabled / log)")
     return wp
 
 
@@ -433,7 +468,8 @@ async def push_subscribe(body: PushSubBody, request: Request):
         raise HTTPException(400, "endpoint push tidak valid")
     ctx = ctx_of(request)
     await ctx.db.push_sub_upsert(body.endpoint, body.keys.p256dh, body.keys.auth,
-                                 request.headers.get("user-agent", "")[:200], ctx.cfg.now_iso())
+                                 request.headers.get("user-agent", "")[:200], ctx.cfg.now_iso(),
+                                 request.state.device["id"] or "")
     return {"ok": True, "devices": len(await ctx.db.push_sub_list())}
 
 
@@ -451,13 +487,6 @@ async def push_test(body: PushEndpointBody, request: Request):
     if not res["sent"] and not res["failed"] and not res["removed"]:
         raise HTTPException(400, "belum ada HP yang mengaktifkan notifikasi")
     return res
-
-
-@router.post("/api/test/led")
-async def test_led(request: Request):
-    ctx = ctx_of(request)
-    ctx.led.test_cycle()
-    return {"ok": True, "hardware": ctx.led.out is not None}
 
 
 @router.post("/api/test/panic")
@@ -501,21 +530,37 @@ async def record_start(request: Request, body: dict = Body(default={})):
     ctx.reader.add_frame_callback(ctx.recorder.on_frame)
     if extra["detector_paused"]:
         ctx.pipeline.pause(True)
+    request.app.state.record_limit = asyncio.create_task(_record_limit(ctx, res["session"]))    # dirujuk supaya tidak dibuang GC
     return res
+
+
+async def _record_limit(ctx, session: str) -> None:
+    """Rekaman yang lupa dihentikan: kartu SD penuh, dan deteksi senjata mati selama itu."""
+    while ctx.recorder.active and ctx.recorder.status()["session"] == session:
+        why = await asyncio.to_thread(ctx.recorder.over_limit, float(ctx.cfg.get("recorder.max_s", 1800)),
+                                      float(ctx.cfg.get("recorder.min_free_mb", 1024)))
+        if why:
+            log.warning("rekam dataset dihentikan: %s", why)
+            _stop_recording(ctx)
+            return
+        await asyncio.sleep(5)
+
+
+def _stop_recording(ctx) -> dict:
+    ctx.reader.remove_frame_callback(ctx.recorder.on_frame)
+    gps = ctx.state.get("gps")
+    try:
+        return ctx.recorder.stop({"gps_end": {"lat": gps.get("lat"), "lon": gps.get("lon"), "fix": gps.get("fix")}})
+    finally:
+        ctx.pipeline.pause(False)
 
 
 @router.post("/api/record/stop")
 async def record_stop(request: Request):
-    ctx = ctx_of(request)
-    ctx.reader.remove_frame_callback(ctx.recorder.on_frame)
-    gps = ctx.state.get("gps")
     try:
-        res = ctx.recorder.stop({"gps_end": {"lat": gps.get("lat"), "lon": gps.get("lon"), "fix": gps.get("fix")}})
+        return _stop_recording(ctx_of(request))
     except RuntimeError as e:
         raise HTTPException(409, str(e))
-    finally:
-        ctx.pipeline.pause(False)
-    return res
 
 
 # ---------------- pustaka suara ----------------
@@ -551,7 +596,7 @@ async def play_sound(sound_id: str, request: Request):
         raise HTTPException(404, "suara tidak ditemukan")
     res = await asyncio.to_thread(ctx.speaker.self_test, sound_id)
     if not res.get("ok"):
-        raise HTTPException(502, res.get("error") or "speaker gagal")
+        raise HTTPException(503, res.get("error") or "speaker gagal")
     return res
 
 

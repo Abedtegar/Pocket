@@ -1,19 +1,24 @@
 [Unit]
 Description=Guardian pocket device
-After=network-online.target mosquitto.service user@1000.service
-Wants=network-online.target user@1000.service
+# tidak menunggu internet: tombol darurat, kamera, dan band harus bekerja walau modem mati. Yang belum terkirim diantre
+After=network.target bluetooth.service
+Wants=bluetooth.service
 
 [Service]
 User=orangepi
-# akses GPIO, I2C, UART, audio
+# akses GPIO, I2C, UART + kamera USB, audio
 SupplementaryGroups=gpio i2c dialout audio
 WorkingDirectory=/home/orangepi/guardian/sbc
-# PulseAudio user (speaker Bluetooth); butuh: loginctl enable-linger <user>
-Environment=XDG_RUNTIME_DIR=/run/user/1000
 EnvironmentFile=/home/orangepi/guardian/sbc/.env
+# izin batas kecepatan CPU (system.cpu_max_mhz); "+" = baris ini saja dijalankan sebagai root
+ExecStartPre=-+/bin/sh -c 'chgrp gpio /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq && chmod g+w /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq'
 ExecStart=/home/orangepi/guardian/sbc/.venv/bin/python -m guardian
 Restart=always
 RestartSec=3
+# program yang macet (bukan hanya mati) dimulai ulang; denyutnya dikirim __main__.watchdog_task tiap 20 s
+WatchdogSec=120
+# port 443 untuk HTTPS di hotspot tanpa root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 KillSignal=SIGTERM
 TimeoutStopSec=15
 

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 from urllib.parse import urlparse
 
-from .telegram import LOC_SRC, TITLES
+from .telegram import LOC_SRC, OFFLINE_REASON, TITLES
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +36,8 @@ class PushError(Exception):
         super().__init__(msg)
         self.status = status
         self.gone = status in (404, 410)
-        self.retry = status is None or status == 429 or status >= 500
+        # 401/403: token VAPID bertanggal salah selama jam vest mundur setelah mati listrik, benar lagi setelah NTP
+        self.retry = status is None or status in (401, 403, 429) or status >= 500
 
 
 def shows_popup(ev: dict) -> bool:
@@ -62,7 +63,7 @@ def build_payload(ev: dict) -> dict:
     if data.get("pct") is not None:
         lines.append(f"Baterai: {data['pct']}%")
     if data.get("reason"):
-        lines.append(f"Penyebab: {data['reason']}")
+        lines.append(f"Penyebab: {OFFLINE_REASON.get(data['reason'], data['reason'])}")
     if ev.get("lat") is not None:
         lines.append(f"Lokasi: {ev['lat']:.5f}, {ev['lon']:.5f} ({LOC_SRC.get(ev.get('loc_src'), ev.get('loc_src'))})")
     else:
@@ -71,7 +72,7 @@ def build_payload(ev: dict) -> dict:
         lines.append(datetime.fromisoformat(ev["ts"]).strftime("%d-%m-%Y %H:%M:%S"))
     except (KeyError, ValueError, TypeError):
         pass
-    return {"id": ev.get("id"), "type": ev["type"], "severity": int(ev.get("severity") or 0), "ts": ev.get("ts"),
+    return {"id": ev.get("id"), "seq": ev.get("seq"), "type": ev["type"], "severity": int(ev.get("severity") or 0), "ts": ev.get("ts"),
             "title": title, "body": "\n".join(lines), "url": f"/?alarm={ev.get('id')}"}
 
 
@@ -127,7 +128,7 @@ class WebPush:
         self.vapid = None
         self.public_key = ""
         self._send_fn = sender
-        self._pending: list[dict] = []  # {"payload", "endpoints": set, "t": monotonic}
+        self._pending: list[dict] = []  # {"payload", "endpoints": set, "t": jam}; salinannya di database
         if not self.enabled:
             log.info("Web Push nonaktif (webpush.enabled)")
             return
@@ -202,7 +203,9 @@ class WebPush:
         if res["retry"]:
             log.warning("push %s belum terkirim ke %d HP, diantrekan: %s",
                         ev["type"], len(res["retry"]), "; ".join(sorted(set(res["errors"])))[:200])
-            self._queue(payload, res["retry"])
+            self._pending.append({"payload": payload, "endpoints": set(res["retry"]), "t": time.time()})
+            del self._pending[:-MAX_PENDING]
+            await self._save()
         elif res["sent"]:
             log.info("push %s terkirim ke %d HP", ev["type"], res["sent"])
         return res
@@ -216,25 +219,34 @@ class WebPush:
         return res
 
     # ---- antre + coba ulang (internet putus) ----
-    def _queue(self, payload: dict, endpoints: set[str]) -> None:
-        self._pending.append({"payload": payload, "endpoints": set(endpoints), "t": time.monotonic()})
-        del self._pending[:-MAX_PENDING]
+    async def load(self) -> None:
+        """Antrean sebelum vest restart."""
+        self._pending = [{**i, "endpoints": set(i["endpoints"])} for i in await self.db.get_setting("push_queue", [])]
+
+    async def _save(self) -> None:
+        try:
+            await self.db.set_setting("push_queue", [{**i, "endpoints": sorted(i["endpoints"])} for i in self._pending])
+        except Exception as e:          # tetap ada di RAM
+            log.warning("antrean push tidak tersimpan: %s", e)
 
     async def retry_once(self) -> None:
         max_age = float(self.cfg.get("webpush.max_age_s", 6 * 3600))
-        items, self._pending, keep = self._pending, [], []
-        for item in items:
-            if time.monotonic() - item["t"] > max_age:
+        for item in list(self._pending):        # dilepas satu per satu: gagal di tengah jalan tidak menghilangkan sisanya
+            if time.time() - item["t"] > max_age:
                 log.warning("push %s dibuang: lebih dari %.0f jam tidak terkirim",
                             item["payload"]["type"], max_age / 3600)
+                retry = set()
+            else:
+                res = await self._deliver(item["payload"], item["endpoints"])
+                if res["sent"]:
+                    log.info("push antrean %s terkirim ke %d HP", item["payload"]["type"], res["sent"])
+                retry = res["retry"]
+            if retry == item["endpoints"]:
                 continue
-            res = await self._deliver(item["payload"], item["endpoints"])
-            if res["sent"]:
-                log.info("push antrean %s terkirim ke %d HP", item["payload"]["type"], res["sent"])
-            if res["retry"]:
-                item["endpoints"] = res["retry"]
-                keep.append(item)
-        self._pending = (keep + self._pending)[-MAX_PENDING:]  # + yang masuk antre selama retry berjalan
+            item["endpoints"] = retry
+            if not retry and item in self._pending:
+                self._pending.remove(item)
+            await self._save()
 
     async def retry_worker(self) -> None:
         while True:

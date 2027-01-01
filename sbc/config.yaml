@@ -5,16 +5,13 @@
 
 timezone: Asia/Jakarta
 
-glasses:
-  stream_url: http://guardian-glasses.local:81/stream   # mDNS; boleh diganti IP kacamata
-  offline_timeout_s: 15
-  startup_grace_s: 30      # jeda setelah boot sebelum "belum pernah online" dianggap offline
-
-mqtt:
+band:                      # band detak jantung (BLE)
   enabled: true
-  host: 127.0.0.1
-  port: 1883
-  client_id: guardian-sbc
+  address: null            # cadangan; biasanya null dan band dipasangkan dari aplikasi (menu Perangkat), yang tersimpan di database
+                           # simulator: "tcp:127.0.0.1:8092" (tools/fake_vest.py)
+  offline_timeout_s: 30
+  startup_grace_s: 60      # jeda setelah boot sebelum "belum pernah tersambung" dianggap offline
+  reconnect_s: 5
 
 vision:
   enabled: true
@@ -22,11 +19,14 @@ vision:
   # Model aktif v6 (2 kelas, URUTAN: gunting=0, pisau=1). Riwayat + cara kembali ke model lama: docs/MODELS.md.
   # Rollback = ganti 3 baris model/names/classes ini (mis. v5: models/yolov5n_gunting_pisau_v5.onnx + [gunting, pisau]),
   # lalu restart guardian.
-  model: models/yolov5n_gunting_pisau_v6.onnx   # untuk ncnn: folder berisi *.param + *.bin
+  # Input 320x256 (lebar x tinggi): gambar QVGA 320x240 hampir tanpa bingkai kosong, ±20 % lebih ringan dari 320x320.
+  # Dibuat dari v6 lewat tools/make_rect_model.py. Asli 320x320: models/yolov5n_gunting_pisau_v6.onnx.
+  # Bila preprocess.rotate 90/270 dipakai, kembali ke 320x320 (gambar tegak akan mengecil di 320x256).
+  model: ../model/hasil_v6/yolov5n_gunting_pisau_v6_320x256.onnx   # untuk ncnn: folder berisi *.param + *.bin
   ncnn_input: in0          # nama blob input NCNN (pnnx: in0, onnx2ncnn: images)
   ncnn_output: out0        # nama blob output NCNN (pnnx: out0, onnx2ncnn: output)
   arch: yolov5             # output [1, N, 5+C], NMS dilakukan sendiri
-  imgsz: 320
+  imgsz: 320               # hanya dipakai bila ukuran tidak tercantum di model (NCNN)
   iou: 0.45
   conf: 0.45
   names: [gunting, pisau]    # urutan = indeks kelas model; [] = ambil dari metadata ONNX (COCO 80 kelas otomatis)
@@ -34,18 +34,40 @@ vision:
   # v4 (1 kelas): [gunting]; v3 (2 kelas, urutan beda!): [pisau, gunting]; v2/s1 (5 kelas): names/classes [pisau, celurit, parang_golok, gunting, tongkat_pemukul]; v0 (1 kelas): [senjata_tajam]
   temporal_n: 3            # terdeteksi di 3
   temporal_m: 5            # dari 5 frame terakhir
-  max_fps: 3               # 3 fps cukup untuk senjata; temporal 3/5 = jendela ±1,7 s
-  threads: 2               # thread inferensi ONNX; 2 core sisanya untuk stream, web, audio, MQTT
-  thermal:                 # rem termal: turunkan fps vision saat CPU panas (histeresis)
+  max_fps: 3.0             # 3 fps cukup untuk senjata; temporal 3/5 = jendela ±1,7 s
+  adaptive:                # hemat CPU saat aman. Kekurangan: benda yang terlihat < ±0,7 s bisa terlewat
+    enabled: true          # false = selalu max_fps
+    idle_fps: 1.5          # fps selama tidak ada kandidat
+    wake_conf: 0.25        # kandidat dengan keyakinan ini sudah menaikkan fps ke max_fps (alarm tetap memakai conf)
+    hold_s: 10             # lama max_fps dipertahankan sejak kandidat terakhir
+  assist:                  # HP di hotspot menjalankan YOLO, vest tinggal mengawasi. Pengaturan tiap HP (kinerja, kapan, baterai,
+    enabled: true          # suhu) dan HP pilihan ada di menu Perangkat, bukan di sini
+    vest_fps: 0.5          # tempo vest selama HP membantu
+    trial: 5               # hasil bagus berturut-turut sebelum hasil HP dipakai
+    trial_max_s: 20        # belum lulus uji selama ini = HP terlalu lambat, dicoba lagi setelah slow_retry_s
+    slow_retry_s: 600
+    late_s: 1.0            # jawaban lebih lambat dari ini dibuang
+    timeout_s: 3.0         # tanpa jawaban bagus selama ini -> vest penuh lagi
+    agree_s: 1.5           # benda yang dilihat vest harus dilaporkan HP dalam sekian detik terakhir
+    retry_s: 60            # setelah HP melewatkan benda, tunggu sekian detik sebelum diuji lagi
+  process: true            # YOLO di proses sendiri; false = satu proses dengan web (cara lama)
+  nice: 10                 # prioritas proses vision: 0 normal .. 19 paling rendah
+  cpus: [2, 3]             # core untuk vision; core 0-1 selalu bebas untuk web, alarm, panic. [] = semua core
+  threads: 2               # thread inferensi, paling banyak sejumlah cpus
+  thermal:                 # rem termal bertahap: makin panas makin lambat (fps preview web ikut turun)
     enabled: true
-    hot_c: 75              # >= ini -> vision diperlambat ke min_fps
-    cool_c: 68             # <= ini -> kembali ke max_fps
-    min_fps: 1.5
+    cool_c: 68             # sampai suhu ini: fps penuh
+    hot_c: 78              # mulai suhu ini: min_fps; di antaranya turun lurus
+    min_fps: 1
 
 camera:
+  port: /dev/guardian-cam  # XIAO di kabel USB (aturan udev dari deploy/setup_*.sh); simulator: /tmp/fake_cam
+  offline_timeout_s: 15
+  startup_grace_s: 30
   active_preset: default
-  sensor:                  # lapis 1 (diteruskan ke ESP32 via glasses/camera/set)
-    framesize: QVGA
+  sensor:                  # lapis 1 (diteruskan ke XIAO lewat USB)
+    framesize: QVGA        # QQVGA 160x120, QVGA 320x240, CIF 400x296, VGA 640x480, SVGA 800x600
+    fps: 15                # 1..25, laju yang dikirim XIAO (firmware >= 3.2.0). Keduanya diubah di halaman Kamera
     quality: 12
     brightness: 0
     contrast: 0
@@ -80,11 +102,32 @@ camera:
     denoise: false
     roi: null              # [x, y, w, h] fraksi 0-1, null = seluruh frame
 
+mic:                       # mikrofon XIAO lewat USB kamera (docs/RANCANGAN_HP_ANAK_DAN_SUARA.md bagian 4)
+  enabled: true            # false = mikrofon mati total (juga bisa dari web)
+  mute_tail_s: 0.3         # selama speaker berbunyi + sekian detik: dengar langsung hening, deteksi diabaikan
+  listen_max_s: 300        # batas satu sesi dengar langsung
+  listen_sound: listen.wav # bunyi pendek di vest saat mulai didengarkan
+  clip_before_s: 10        # rekaman kejadian: sebelum dan sesudah. Selain itu suara hanya ada di RAM
+  clip_after_s: 10
+  telegram: true           # rekaman ikut dikirim ke Telegram (salinan di sana TIDAK terhapus setelah retention_days)
+  sensitivity: normal      # deteksi teriakan: normal | ramai | mati (bisa dari web)
+  model: ../model/suara/yamnet.onnx       # teriakan dan tangisan (dibuat model/suara/build_yamnet.py)
+  word_model: ../model/suara/tolong.onnx  # kata "tolong"; belum ada -> bagian itu dilewati (model/suara/train_tolong.py)
+  min_db: -40              # di bawah kekerasan ini (dBFS) tidak diperiksa walau sekitarnya hening. VERIFIKASI
+  distress_window_s: 30    # teriakan + detak tinggi / benda tajam dalam sekian detik = alarm
+  help_count: 2            # "tolong" sebanyak ini ...
+  help_window_s: 5         # ... dalam sekian detik = alarm
+  nice: 5                  # prioritas proses suara (vision: 10)
+  cpus: []                 # [] = semua core
+  threads: 1
+
 heart_rate:
   high_bpm: 120            # K5: tebakan awal
   low_bpm: 45
   sustain_s: 10
   require_finger: true
+  max_gap_s: 5             # jeda data lebih lama dari ini -> hitungan sustain_s mulai dari nol
+  stale_s: 30              # detak lebih tua dari ini tidak dipakai (event, Telegram, otomasi)
 
 gps:
   enabled: true
@@ -92,24 +135,40 @@ gps:
   baud: 9600
   stale_s: 30
 
+child:                     # HP anak: lokasinya didahulukan selama dekat vest (RANCANGAN_HP_ANAK_DAN_SUARA.md bagian 3)
+  beacon: true             # pancarkan kode BLE selama ada HP anak yang dipasangkan. VERIFIKASI bersama band
+  code_s: 60               # kode dan alamat BLE berganti tiap sekian detik
+  near_s: 60               # tanpa kode sah / hotspot selama ini, HP dianggap jauh
+  max_acc_m: 100           # HP lebih buruk dari ini -> GPS vest bila ada; juga tidak memicu zona
+  move_s: 10               # jarak laporan HP saat bergerak
+  idle_s: 20               # dan saat diam
+  parent_phone: ""         # tombol "Telepon orang tua" di HP anak; diisi dari menu Perangkat, jangan di berkas ini (repo publik)
+  stale_s: 45              # lokasi HP lebih tua dari ini tidak dipakai (harus > 2 x idle_s)
+
 panic:
   enabled: true
-  gpio_chip: gpiochip0     # PI0 = pin 29 (+ GND pin 30)
+  gpio_chip: gpiochip0     # PI0 = pin 29 (+ GND pin 30). VERIFIKASI: overlay I2S bisa mengambil PI0 -> pindah ke pin 32 (line 267)
   line: 256                # PI0 = 8*32+0
   button_type: no          # no = normally open (ditekan = LOW) | nc = normally closed (ditekan = HIGH)
   debounce_ms: 200          # debounce kernel: glitch lebih pendek dari ini dibuang
   confirm_ms: 500          # level "ditekan" harus stabil sekian ms baru dianggap tekanan (anti-noise)
+  off_hold_ms: 2000        # panggilan darurat menyala: tekan lagi dan tahan selama ini untuk mematikan
+
+emergency:                 # panggilan suara saat tombol darurat atau teriakan minta tolong (guardian/emergency.py)
+  record_max_s: 300        # rekaman sampai dijawab, paling lama sekian detik
+  max_s: 1800              # tidak ada yang mendengarkan selama ini sejak tombol ditekan -> panggilan ditutup
+  reanswer_s: 10           # penjawab pergi tanpa menandai aman selama ini -> semua HP orang tua berdering lagi
 
 power:
   enabled: true
   i2c_bus: 2               # TWI1 PI8/PI7 (pin 3/5) = 5002400.i2c -> i2c-2 (cek 27-11-2026)
   address: 0x40
-  shunt_ohm: 0.1
+  shunt_ohm: 0.1           # shunt bawaan. Setelah diganti 0,01 ohm: isi 0.01 dan max_current_a: 8 (docs/PASANG.md bagian 0)
   max_current_a: 3.2
   interval_s: 2
   avg_window_s: 10        # moving average V/A/W yang ditampilkan (detik, maks 30; 0 = bacaan sesaat)
   cells: 1                 # Li-ion 1S (K10)
-  capacity_mah: 0          # isi kapasitas baterai untuk estimasi sisa waktu (0 = tidak diketahui)
+  capacity_mah: 3000       # baterai vest 3000 mAh, untuk estimasi sisa waktu (0 = tidak diketahui)
   curve:                   # tegangan per sel -> persen (Li-ion)
     - [4.20, 100]
     - [3.85, 60]
@@ -127,12 +186,6 @@ power:
   shutdown_command: [sudo, /sbin/shutdown, -h, now]
   fake_voltage: null       # isi angka (mis. 3.6) untuk uji tanpa INA219; shutdown jadi dry-run
 
-status_led:
-  enabled: true
-  gpio_chip: gpiochip0     # R=PI15 pin 31, G=PI2 pin 35, B=PI16 pin 37
-  lines: {r: 271, g: 258, b: 272}
-  active_low: true         # common anode
-
 alerts:
   cooldown_s:
     weapon: 60
@@ -140,10 +193,17 @@ alerts:
     hr_low: 120
     zone_enter: 300
     panic: 10
-    glasses_offline: 300
+    camera_offline: 300
+    band_offline: 300
     gps_lost: 300
     battery_low: 600
     battery_critical: 300
+    fault: 1800            # bagian vest tidak bekerja (per bagian)
+    child_battery: 3600    # baterai HP anak hampir habis
+    scream: 60             # teriakan / tangisan saja: dashboard + rekaman
+    help_call: 30          # "tolong" diteriakkan berulang
+    distress: 60           # teriakan + detak tinggi atau benda tajam
+    listen: 0              # catatan dengar langsung dipakai
     custom: 10             # event dari blok 'catat event' (per judul)
 
 telegram:
@@ -175,23 +235,15 @@ automation:                # aturan kustom (tab Otomasi di web); aktif/nonaktif 
 
 speaker:
   enabled: true
-  device: pulse            # PulseAudio -> sink default = amplifier Bluetooth HW-BT (2A:6B:A7:97:68:20)
-                           # USB soundcard: plughw:CARD=Device,DEV=0
+  device: guardian         # device ALSA dari deploy/setup_audio.sh (dmix + volume) di atas kartu MAX98357A. VERIFIKASI
+                           # cadangan sound card USB: jalankan setup_audio.sh dengan nama kartunya
+  card: null               # nama kartu ALSA (aplay -l); diisi sesuai keluaran setup_audio.sh. VERIFIKASI
   sounds_dir: sounds
   volume_pct: 100          # disetel lewat amixer sebelum tiap pemutaran (null = biarkan volume ALSA apa adanya)
-  mixer_control: null      # null = otomatis (Speaker/PCM/Master/...); cek: amixer -c Device scontrols
-  bluetooth:               # hanya bila device: pulse dan speaker berupa amplifier Bluetooth
-    mac: "2A:6B:A7:97:68:20"   # HW-BT; null = tidak pakai Bluetooth
-    reconnect_s: 15          # interval cek + sambung ulang
-    keepalive: false         # MATI: Wi-Fi+BT berbagi 1 antena (UWE5622), stream terus-menerus mencekik Wi-Fi/SSH.
-                             # stream hampir-sunyi terus-menerus agar sink BT tidak di-suspend (awal suara tidak
-                             # terpotong); sedikit menambah konsumsi daya
-    keepalive_level: 1       # derau ±N LSB 16-bit (1 ≈ -90 dBFS, tak terdengar); 0 = nol murni. Naikkan (mis. 4)
-                             # bila amplifier masih "tidur" karena mendeteksi hening
-  preroll_ms: 1200           # hening di awal tiap suara agar amplifier BT sempat bangun (tanpa keepalive); 0 = mati
+  mixer_control: Guardian  # volume perangkat lunak (MAX98357A tidak punya kontrol volume); null = otomatis
+  preroll_ms: 100          # hening di awal tiap suara supaya amplifier sempat aktif; 0 = mati
   ready_sound: ready.wav     # nada "sistem siap" saat start; null = tanpa nada; bisa custom:<nama>
-  ready_wait_glasses_s: 60   # tunggu kacamata online paling lama sekian detik sebelum nada siap
-  ready_wait_bt_s: 120       # tunggu speaker Bluetooth tersambung paling lama sekian detik
+  ready_wait_camera_s: 30    # tunggu kamera online paling lama sekian detik sebelum nada siap
 
 network:
   check_host: 1.1.1.1
@@ -210,16 +262,29 @@ network:
 storage:
   db: data/guardian.db
   snapshot_dir: data/snapshots
+  audio_dir: data/audio    # rekaman kejadian (Ogg Opus), dihapus bersama foto
   retention_days: 7        # K8
 
 recorder:
   dir: dataset_raw
   log_csv: dataset_raw/dataset_log.csv
+  max_s: 1800              # rekaman berhenti sendiri; deteksi senjata mati selama merekam
+  min_free_mb: 1024        # berhenti bila sisa kartu SD di bawah ini
 
 api:
   host: 0.0.0.0
   port: 8000
-  stream_max_fps: 15       # batas fps preview web (raw diteruskan apa adanya dari ESP)
+  stream_max_fps: 25       # batas atas fps preview web; biasanya yang membatasi camera.sensor.fps
+  stream_hot_fps: 8        # fps preview saat CPU panas (turun bertahap mengikuti vision.thermal)
+  https:                   # HTTPS langsung di hotspot, alamat sama dengan Tailscale (deploy/setup_https.sh)
+    enabled: true          # diam saja selama sertifikat belum ada
+    host: 192.168.60.1     # hanya di hotspot; port 443 di alamat Tailscale dipakai Funnel
+    port: 443
+    cert: data/tls/cert.pem
+    key: data/tls/key.pem
+
+system:
+  cpu_max_mhz: 1200        # batas kecepatan CPU supaya tidak panas; null = penuh. Ukur 1008-1296 (docs/TODO.md)
 
 logging:
   level: INFO

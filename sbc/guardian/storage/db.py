@@ -1,24 +1,29 @@
 """Akses SQLite (aiosqlite) sesuai skema plan.md 6.5."""
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
+import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import aiosqlite
 
+log = logging.getLogger(__name__)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, ts TEXT NOT NULL, type TEXT NOT NULL,
   severity INTEGER NOT NULL, data TEXT, lat REAL, lon REAL,
   loc_src TEXT, snapshot TEXT, notified INTEGER DEFAULT 0,
-  acknowledged INTEGER DEFAULT 0
+  acknowledged INTEGER DEFAULT 0, audio TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS hr_samples (ts TEXT, bpm INTEGER, finger INTEGER);
 CREATE INDEX IF NOT EXISTS idx_hr_ts ON hr_samples(ts);
-CREATE TABLE IF NOT EXISTS gps_track (ts TEXT, lat REAL, lon REAL, sats INTEGER, hdop REAL);
+CREATE TABLE IF NOT EXISTS gps_track (ts TEXT, lat REAL, lon REAL, sats INTEGER, hdop REAL, src TEXT, acc_m REAL);
 CREATE INDEX IF NOT EXISTS idx_gps_ts ON gps_track(ts);
 CREATE TABLE IF NOT EXISTS power_samples (ts TEXT, voltage REAL, current_a REAL, power_w REAL, pct INTEGER);
 CREATE INDEX IF NOT EXISTS idx_power_ts ON power_samples(ts);
@@ -35,11 +40,15 @@ CREATE TABLE IF NOT EXISTS camera_presets (
 );
 CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, created TEXT, payload TEXT, tries INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS push_subs (
-  endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT, created TEXT
+  endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT, created TEXT, device TEXT
 );
 """
 
-ALARM_TYPES = ("panic", "weapon", "hr_high", "hr_low")
+# kolom yang ditambahkan setelah database di lapangan dibuat: (tabel, kolom, tipe)
+NEW_COLUMNS = (("events", "audio", "TEXT"), ("gps_track", "src", "TEXT"), ("gps_track", "acc_m", "REAL"),
+               ("push_subs", "device", "TEXT"))
+
+ALARM_TYPES = ("panic", "weapon", "hr_high", "hr_low", "help_call", "distress")
 
 
 def _event_row(row: aiosqlite.Row) -> dict:
@@ -55,21 +64,65 @@ class Database:
         self.path = path
         self.tz = tz
         self.conn: aiosqlite.Connection | None = None
+        self.replaced: Path | None = None       # database lama yang rusak dan disisihkan saat start
 
     async def init(self) -> None:
+        """Database rusak (daya putus saat menulis) tidak boleh membuat vest mati: disisihkan, lalu dibuat baru."""
+        try:
+            await self._open()
+        except sqlite3.DatabaseError as e:
+            await self.close()
+            if isinstance(e, sqlite3.OperationalError):     # terkunci, disk penuh, izin: isinya tidak rusak
+                raise
+            self.replaced = self.path.with_name(f"{self.path.name}.rusak-{self._now():%Y%m%d-%H%M%S}")
+            log.error("database rusak (%s), disisihkan ke %s", e, self.replaced.name)
+            for end in ("", "-wal", "-shm"):
+                f = Path(f"{self.path}{end}")
+                if f.exists():
+                    f.rename(f"{self.replaced}{end}")
+            await self._open()
+            await self._salvage(self.replaced)
+
+    def _now(self) -> datetime:
+        return datetime.now(self.tz)
+
+    async def _salvage(self, old: Path) -> None:
+        """Perangkat, pengaturan, zona, dan langganan notifikasi dari database rusak, sejauh masih terbaca."""
+        for table in ("settings", "zones", "push_subs"):
+            n = 0
+            try:
+                with contextlib.closing(sqlite3.connect(old)) as src:
+                    for row in src.execute(f"SELECT * FROM {table}"):
+                        await self.conn.execute(f"INSERT OR REPLACE INTO {table} VALUES ({','.join('?' * len(row))})", row)
+                        n += 1
+            except sqlite3.Error as e:
+                log.warning("tabel %s hanya terbaca sebagian: %s", table, e)
+            log.warning("diselamatkan dari database lama: %s %d baris", table, n)
+        await self.conn.commit()
+
+    async def _open(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = await aiosqlite.connect(self.path)
         self.conn.row_factory = aiosqlite.Row
         await self.conn.execute("PRAGMA journal_mode=WAL")
         await self.conn.execute("PRAGMA synchronous=NORMAL")
+        async with self.conn.execute("PRAGMA quick_check(1)") as cur:
+            if (why := (await cur.fetchone())[0]) != "ok":
+                raise sqlite3.DatabaseError(why)
         await self.conn.executescript(SCHEMA)
+        for table, col, type_ in NEW_COLUMNS:
+            async with self.conn.execute(f"PRAGMA table_info({table})") as cur:
+                if col not in [r["name"] for r in await cur.fetchall()]:
+                    await self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {type_}")
         await self.conn.commit()
 
     async def close(self) -> None:
         if self.conn:
-            await self.conn.commit()
-            await self.conn.close()
-            self.conn = None
+            conn, self.conn = self.conn, None
+            try:
+                await conn.commit()
+            finally:
+                await conn.close()
 
     def _since(self, minutes: float) -> str:
         return (datetime.now(self.tz) - timedelta(minutes=minutes)).isoformat(timespec="seconds")
@@ -80,22 +133,37 @@ class Database:
 
     # ---- events ----
     async def insert_event(self, ev: dict) -> None:
-        await self.conn.execute(
+        """Mengisi `ev["seq"]`, nomor urut yang terus naik. Jam vest bisa mundur setelah mati listrik, nomor ini tidak."""
+        cur = await self.conn.execute(
             "INSERT INTO events (id, ts, type, severity, data, lat, lon, loc_src, snapshot, notified, acknowledged)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,0)",
             (ev["id"], ev["ts"], ev["type"], ev["severity"], json.dumps(ev.get("data") or {}),
              ev.get("lat"), ev.get("lon"), ev.get("loc_src"), ev.get("snapshot"), int(ev.get("notified", False))))
+        ev["seq"] = cur.lastrowid
         await self.conn.commit()
 
     async def list_events(self, limit: int = 100, type_: str | None = None, offset: int = 0) -> list[dict]:
-        sql = "SELECT * FROM events"
+        sql = "SELECT rowid AS seq, * FROM events"
         args: list[Any] = []
         if type_:
             sql += " WHERE type = ?"
             args.append(type_)
-        sql += " ORDER BY ts DESC LIMIT ? OFFSET ?"
+        sql += " ORDER BY rowid DESC LIMIT ? OFFSET ?"
         args += [limit, offset]
         async with self.conn.execute(sql, args) as cur:
+            return [_event_row(r) for r in await cur.fetchall()]
+
+    async def last_seq(self) -> int:
+        async with self.conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM events") as cur:
+            return (await cur.fetchone())[0]
+
+    async def missed_events(self, after: int, min_severity: int = 2, limit: int = 20) -> list[dict]:
+        """Alarm sesudah nomor urut `after` yang belum ditangani, terlama lebih dulu."""
+        if after > await self.last_seq():       # database vest dibuat baru: semua isinya belum pernah dilihat HP
+            after = 0
+        sql = ("SELECT * FROM (SELECT rowid AS seq, * FROM events WHERE rowid > ? AND severity >= ? AND acknowledged = 0"
+               " ORDER BY rowid DESC LIMIT ?) ORDER BY seq")
+        async with self.conn.execute(sql, (after, min_severity, limit)) as cur:
             return [_event_row(r) for r in await cur.fetchall()]
 
     async def get_event(self, ev_id: str) -> dict | None:
@@ -108,14 +176,45 @@ class Database:
         await self.conn.commit()
         return cur.rowcount > 0
 
-    async def ack_all(self) -> int:
-        cur = await self.conn.execute("UPDATE events SET acknowledged = 1 WHERE acknowledged = 0")
+    async def ack_all(self, keep: str | None = None, min_severity: int = 2, limit: int = 50) -> tuple[int, list[str]]:
+        """(jumlah yang baru ditandai, id alarm terbaru di antaranya); `keep` tidak disentuh."""
+        rest = "WHERE acknowledged = 0 AND id IS NOT ?"
+        async with self.conn.execute(f"SELECT id FROM events {rest} AND severity >= ? ORDER BY rowid DESC LIMIT ?",
+                                     (keep, min_severity, limit)) as cur:
+            alarms = [r[0] for r in await cur.fetchall()]
+        cur = await self.conn.execute(f"UPDATE events SET acknowledged = 1 {rest}", (keep,))
         await self.conn.commit()
-        return cur.rowcount
+        return cur.rowcount, alarms
 
     async def mark_notified(self, ev_id: str) -> None:
         await self.conn.execute("UPDATE events SET notified = 1 WHERE id = ?", (ev_id,))
         await self.conn.commit()
+
+    async def set_event_audio(self, ev_id: str, rel: str) -> None:
+        await self.conn.execute("UPDATE events SET audio = ? WHERE id = ?", (rel, ev_id))
+        await self.conn.commit()
+
+    async def get_event(self, ev_id: str) -> dict | None:
+        async with self.conn.execute("SELECT * FROM events WHERE id = ?", (ev_id,)) as cur:
+            row = await cur.fetchone()
+        return _event_row(row) if row else None
+
+    async def last_event(self, types: tuple[str, ...]) -> dict | None:
+        """Event terakhir menurut urutan tersimpan (bukan jam, yang bisa mundur setelah mati listrik)."""
+        q = ",".join("?" * len(types))
+        async with self.conn.execute(f"SELECT * FROM events WHERE type IN ({q}) ORDER BY rowid DESC LIMIT 1", types) as cur:
+            row = await cur.fetchone()
+        return _event_row(row) if row else None
+
+    async def merge_event_data(self, ev_id: str, extra: dict) -> None:
+        await self.conn.execute("UPDATE events SET data = json_patch(COALESCE(data, '{}'), ?) WHERE id = ?", (json.dumps(extra), ev_id))
+        await self.conn.commit()
+
+    async def unanswered_events(self, since: str) -> list[dict]:
+        """Panggilan darurat yang rekamannya belum pernah dijawab siapa pun."""
+        async with self.conn.execute("SELECT * FROM events WHERE ts >= ? AND audio IS NOT NULL AND json_extract(data, '$.unanswered') "
+                                     "ORDER BY ts", (since,)) as cur:
+            return [_event_row(r) for r in await cur.fetchall()]
 
     async def unacked_alarms(self, hours: float = 24) -> int:
         q = ",".join("?" * len(ALARM_TYPES))
@@ -133,12 +232,14 @@ class Database:
         return await self._all("SELECT ts, bpm, finger FROM hr_samples WHERE ts >= ? ORDER BY ts",
                                (self._since(minutes),))
 
-    async def add_gps(self, ts: str, lat: float, lon: float, sats: int, hdop: float | None) -> None:
-        await self.conn.execute("INSERT INTO gps_track VALUES (?,?,?,?,?)", (ts, lat, lon, sats, hdop))
+    async def add_gps(self, ts: str, lat: float, lon: float, sats: int, hdop: float | None,
+                      src: str = "gps", acc_m: float | None = None) -> None:
+        await self.conn.execute("INSERT INTO gps_track (ts, lat, lon, sats, hdop, src, acc_m) VALUES (?,?,?,?,?,?,?)",
+                                (ts, lat, lon, sats, hdop, src, acc_m))
         await self.conn.commit()
 
     async def track_since(self, minutes: float) -> list[dict]:
-        return await self._all("SELECT ts, lat, lon, sats, hdop FROM gps_track WHERE ts >= ? ORDER BY ts",
+        return await self._all("SELECT ts, lat, lon, sats, hdop, src, acc_m FROM gps_track WHERE ts >= ? ORDER BY ts",
                                (self._since(minutes),))
 
     async def add_power(self, ts: str, v: float, a: float, w: float, pct: int | None) -> None:
@@ -198,11 +299,11 @@ class Database:
         await self.conn.commit()
 
     # ---- langganan Web Push (notifikasi HP) ----
-    async def push_sub_upsert(self, endpoint: str, p256dh: str, auth: str, ua: str, created: str) -> None:
+    async def push_sub_upsert(self, endpoint: str, p256dh: str, auth: str, ua: str, created: str, device: str | None = None) -> None:
         await self.conn.execute(
-            "INSERT INTO push_subs (endpoint, p256dh, auth, ua, created) VALUES (?,?,?,?,?) "
-            "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, ua = excluded.ua",
-            (endpoint, p256dh, auth, ua, created))
+            "INSERT INTO push_subs (endpoint, p256dh, auth, ua, created, device) VALUES (?,?,?,?,?,?) "
+            "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, ua = excluded.ua, "
+            "device = excluded.device", (endpoint, p256dh, auth, ua, created, device))
         await self.conn.commit()
 
     async def push_sub_list(self) -> list[dict]:
@@ -212,6 +313,14 @@ class Database:
         cur = await self.conn.execute("DELETE FROM push_subs WHERE endpoint = ?", (endpoint,))
         await self.conn.commit()
         return cur.rowcount > 0
+
+    async def push_sub_delete_device(self, device: str | None) -> None:
+        """Langganan milik satu perangkat; None = langganan lama yang belum terikat perangkat mana pun."""
+        await self.conn.execute("DELETE FROM push_subs WHERE device IS ?", (device,))
+        await self.conn.commit()
+
+    async def push_sub_count_old(self) -> int:
+        return (await self._all("SELECT COUNT(*) AS n FROM push_subs WHERE device IS NULL"))[0]["n"]
 
     # ---- preset kamera ----
     async def list_presets(self) -> list[dict]:
@@ -249,7 +358,7 @@ class Database:
         await self.conn.commit()
 
     async def outbox_list(self, limit: int = 20) -> list[dict]:
-        rows = await self._all("SELECT * FROM outbox ORDER BY id LIMIT ?", (limit,))
+        rows = await self._all("SELECT * FROM outbox ORDER BY tries, id LIMIT ?", (limit,))
         for r in rows:
             r["payload"] = json.loads(r["payload"])
         return rows

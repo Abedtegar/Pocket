@@ -9,6 +9,7 @@ import csv
 import json
 import logging
 import re
+import shutil
 import threading
 import time
 from datetime import datetime
@@ -67,7 +68,7 @@ class DatasetRecorder:
         return self.status()
 
     def on_frame(self, jpeg: bytes, ts: float) -> None:
-        """Callback dari thread stream_reader."""
+        """Callback dari thread kamera USB."""
         if not self.active:
             return
         with self._lock:
@@ -79,6 +80,12 @@ class DatasetRecorder:
             n = self.frames
         if n % 15 == 0:
             self.state.update("recorder", frames=n, fps=self._fps())
+
+    def over_limit(self, max_s: float, min_free_mb: float) -> str | None:
+        if time.time() - self.t_start > max_s:
+            return f"sudah {max_s / 60:.0f} menit"
+        free = shutil.disk_usage(self.root).free / 1e6
+        return f"sisa penyimpanan {free:.0f} MB" if free < min_free_mb else None
 
     def _fps(self) -> float:
         dur = (self.t_last or time.time()) - self.t_start

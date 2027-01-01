@@ -2,9 +2,8 @@ import asyncio
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from guardian.engine.rules import BatteryRule, HeartRateRule, glasses_offline_reason
+from guardian.engine.rules import BatteryRule, HeartRateRule, band_offline_reason, camera_offline_reason
 from guardian.engine.zones import ZoneTracker, haversine_m
-from guardian.outputs.status_led import decide
 from guardian.outputs.telegram import format_message
 from guardian.sensors.power import pct_from_voltage
 from guardian.state import State
@@ -29,7 +28,7 @@ def test_zone_enter_transition():
 
 def test_hr_sustain():
     rule = HeartRateRule()
-    cfg = {"high_bpm": 120, "low_bpm": 45, "sustain_s": 10, "require_finger": True}
+    cfg = {"high_bpm": 120, "low_bpm": 45, "sustain_s": 10, "require_finger": True, "max_gap_s": 15}
     assert rule.update(130, True, 0, cfg) == []
     assert rule.update(130, True, 5, cfg) == []
     assert rule.update(130, False, 7, cfg) == []     # jari lepas -> reset
@@ -55,38 +54,34 @@ def test_battery_pct_and_rule():
     assert rule.update(6, cfg) == ["battery_critical"]   # langsung kritis: low tidak ikut dikirim
 
 
+def test_hr_sustain_resets_after_data_gap():
+    """Satu sampel tinggi setelah band lama terputus tidak boleh langsung memicu alarm."""
+    rule = HeartRateRule()
+    cfg = {"high_bpm": 120, "low_bpm": 45, "sustain_s": 10, "max_gap_s": 5}
+    assert rule.update(130, True, 0, cfg) == []
+    assert rule.update(130, True, 60, cfg) == []
+    for t in range(61, 70):
+        assert rule.update(130, True, t, cfg) == []
+    assert rule.update(130, True, 70, cfg)[0][0] == "hr_high"
+
+
 def test_offline_reason():
     st = State().snapshot()
-    assert glasses_offline_reason(st, 10, 15, True, 0, 30) is None     # masih grace
-    assert glasses_offline_reason(st, 40, 15, True, 0, 30) == "no_status"
-    st["glasses"]["last_status"] = 39
+    assert camera_offline_reason(st, 10, 15, 0, 30) == "starting"
+    assert camera_offline_reason(st, 40, 15, 0, 30) == "usb"
+    st["stream"]["connected"] = True
+    assert camera_offline_reason(st, 40, 15, 0, 30) == "no_frame"
+    st["camera"]["cam_ok"] = False
+    assert camera_offline_reason(st, 40, 15, 0, 30) == "sensor"
     st["stream"]["last_frame"] = 39
-    assert glasses_offline_reason(st, 40, 15, True, 0, 30) is None
-    st["glasses"]["lwt_online"] = False
-    assert glasses_offline_reason(st, 40, 15, True, 0, 30) == "lwt"
+    assert camera_offline_reason(st, 40, 15, 0, 30) is None
 
-
-class _Cfg:
-    def __init__(self, d):
-        self.d = d
-
-    def get(self, path, default=None):
-        return self.d.get(path, default)
-
-
-def test_led_priority():
-    st = State().snapshot()
-    cfg = _Cfg({"gps.enabled": True})
-    assert decide(st, cfg) == ("blue", "slow")
-    st["glasses"]["online"] = True
-    assert decide(st, cfg) == ("yellow", "solid")
-    st["net"]["internet"] = True
-    st["gps"]["fix"] = True
-    assert decide(st, cfg) == ("green", "heartbeat")
-    st["power"]["level"] = "low"
-    assert decide(st, cfg) == ("purple", "slow")
-    st["alarm"]["active"] = True
-    assert decide(st, cfg) == ("red", "fast")
+    assert band_offline_reason(st, 10, 30, 0, 60) == "starting"
+    assert band_offline_reason(st, 90, 30, 0, 60) == "ble"
+    st["band"]["connected"] = True
+    assert band_offline_reason(st, 90, 30, 0, 60) == "no_data"
+    st["band"]["last_data"] = 80
+    assert band_offline_reason(st, 90, 30, 0, 60) is None
 
 
 def test_telegram_format():
@@ -95,7 +90,7 @@ def test_telegram_format():
     msg = format_message(ev, ZoneInfo("Asia/Jakarta"))
     assert "Tombol darurat" in msg
     assert "22-11-2026 09:30:12" in msg
-    assert "q=-7.2800,112.7900 (GPS, 3 dtk lalu)" in msg
+    assert "q=-7.2800,112.7900 (GPS vest, 3 dtk lalu)" in msg
     assert "128 bpm" in msg
 
 

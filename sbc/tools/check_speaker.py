@@ -14,7 +14,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from guardian.config import load_config  # noqa: E402
-from guardian.outputs.bt_audio import BtAudio  # noqa: E402
 from guardian.outputs.speaker import Speaker  # noqa: E402
 
 
@@ -23,24 +22,18 @@ def main() -> int:
     ap.add_argument("--sound", default="test.wav")
     ap.add_argument("--volume", type=int, help="override speaker.volume_pct (0-100)")
     ap.add_argument("--device", help="override speaker.device")
-    ap.add_argument("--bt", help="MAC amplifier Bluetooth (override speaker.bluetooth.mac; 'none' = tanpa BT)")
+    ap.add_argument("--card", help="override speaker.card")
     a = ap.parse_args()
 
     cfg = load_config()
-    mac = a.bt or cfg.get("speaker.bluetooth.mac")
-    bt = BtAudio(mac) if mac and str(mac).lower() != "none" else None
     vol = a.volume if a.volume is not None else cfg.get("speaker.volume_pct")
     sp = Speaker(a.device or cfg.get("speaker.device", "default"), cfg.path(cfg.get("speaker.sounds_dir", "sounds")),
                  enabled=True, volume_pct=None if vol is None else int(vol),
-                 mixer_control=cfg.get("speaker.mixer_control") or None, bt=bt)
+                 mixer_control=cfg.get("speaker.mixer_control") or None, card=a.card or cfg.get("speaker.card") or None)
     sp.start()
     print(f"device : {sp.device} (kartu {sp.card or 'default'})")
     res = sp.self_test(a.sound)
     sp.stop()
-    b = res.get("bluetooth")
-    if b:
-        print(f"bt     : {'OK' if b['ok'] else 'GAGAL'} - {b['mac']} connected={b['connected']} sink={b['sink']}"
-              f" default={b['default_sink']}" + (f" ({b['error']})" if b.get("error") else ""))
     v = res.get("volume") or {}
     if v.get("volume_pct") is not None:
         print(f"volume : {v['volume_pct']}% (kontrol '{v['control']}')")

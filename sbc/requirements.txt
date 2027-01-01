@@ -1,6 +1,6 @@
 fastapi>=0.110
 uvicorn[standard]>=0.29
-paho-mqtt>=2.0
+bleak>=0.22            # band detak jantung (BLE)
 aiosqlite>=0.19
 pyserial>=3.5
 pynmea2>=1.19

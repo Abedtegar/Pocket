@@ -1,13 +1,13 @@
 # GUIDEO: paket desain dashboard
 
-GUIDEO adalah perangkat keamanan anak: kacamata berkamera dan perangkat saku. Dashboard ini dipakai
+GUIDEO adalah perangkat keamanan anak: vest berkamera dan band detak jantung. Dashboard ini dipakai
 **orang tua**, terutama di HP, untuk memantau anak dan bereaksi cepat saat ada alarm.
 
 ## Mencoba
 Buka `guardian-demo.html` di Chrome, Edge, atau Firefox. Tidak perlu instalasi. Internet dibutuhkan untuk
 peta dan editor blok (tab Otomasi). Semua data, lokasi, dan video adalah simulasi.
 
-Tombol **DEMO** di kiri bawah memicu keadaan yang jarang muncul: alarm, kacamata terputus, baterai kritis,
+Tombol **DEMO** di kiri bawah memicu keadaan yang jarang muncul: alarm, kamera dan band terputus, baterai kritis,
 daftar kosong, layar login. Desain baru perlu mencakup semua keadaan itu.
 
 ## Mendesain ulang
@@ -36,7 +36,7 @@ Bagian ini belum ada di GSM dan dibuat sementara, jadi paling membutuhkan revisi
 dan `style.css`:
 1. **Pop-up alarm** dan pengingat alarm di Live
 2. **Tuning Kamera**: pratinjau, preset, pengaturan gambar, rekam dataset (teknis)
-3. **Detail**: status kacamata dan pocket device
+3. **Detail**: status kamera, band, dan vest
 4. **Otomasi**: bingkai editor blok dan log aturan
 
 ## Mengirim hasil

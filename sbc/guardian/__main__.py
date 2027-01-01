@@ -1,75 +1,89 @@
 """Entry point: python -m guardian
 
 Menyalakan semua komponen dalam satu proses asyncio; komponen blocking/CPU-bound
-(stream, vision, GPS, tombol panic, LED, speaker) berjalan di thread sendiri.
+(kamera, GPS, tombol panic, speaker) berjalan di thread sendiri, dan vision di proses sendiri (vision/worker.py).
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import signal
+import os
+import shutil
 import sys
+import time
 
 import uvicorn
 
 from .bus import Bus
 from .config import load_config
+from .child import ChildLink
 from .context import AppContext
+from .emergency import Emergency
+from .devices import Devices
+from .audio.clips import ClipRecorder
+from .audio.listen import ListenManager
+from .audio.mic import MicHub
+from .audio.monitor import SoundMonitor
 from .engine.event_engine import EventEngine
 from .engine.rules import RuleRunner
-from .ingest.stream_reader import StreamReader
+from .ingest.usb_camera import UsbCamera
+from .location import LocationPicker
 from .automation.runner import AutomationRunner
-from .outputs.bt_audio import BtAudio, BtKeepalive
 from .outputs.sound_library import SoundLibrary
 from .outputs.talk import TalkManager
 from .outputs.speaker import Speaker
-from .outputs.status_led import StatusLed
 from .outputs.telegram import Telegram
 from .outputs.webpush import WebPush
 from .recorder import DatasetRecorder
 from .sensors import modem, netcheck
+from .sensors.band import BandClient
+from .sensors.beacon import Beacon
 from .sensors.speedtest import SpeedTest
+from . import sysinfo
 from .state import State
 from .storage.db import Database
-from .storage.snapshots import SnapshotStore
+from .storage.snapshots import AudioStore, SnapshotStore
+from .vision.assist import PREFER_KEY, PhoneAssist
 from .vision.camera_presets import CameraManager
 from .vision.pipeline import VisionPipeline
 from .vision.preprocess import PreprocessConfig, Preprocessor
 
 log = logging.getLogger("guardian")
+START_MAX_S = 240.0
+PHOTO_MAX_AGE_S = 10.0  # foto panic/otomasi lebih tua dari ini tidak dilampirkan
 
 
 async def announce_ready(ctx: AppContext) -> None:
-    """Putar nada 'sistem siap' sekali: setelah speaker Bluetooth siap dan kacamata online.
-
-    Kacamata ditunggu paling lama `speaker.ready_wait_glasses_s`; lewat itu nada tetap diputar.
-    """
+    """Putar nada 'sistem siap' sekali, setelah kamera online atau lewat `speaker.ready_wait_camera_s`."""
     cfg, sp = ctx.cfg, ctx.speaker
     sound = cfg.get("speaker.ready_sound", "ready.wav")
     if not sound or not sp.enabled:
         return
-    t0 = asyncio.get_running_loop().time()
-    wait_glasses = float(cfg.get("speaker.ready_wait_glasses_s", 60))
-    wait_bt = float(cfg.get("speaker.ready_wait_bt_s", 120))
-    while True:
-        elapsed = asyncio.get_running_loop().time() - t0
-        bt_ok = sp.bt is None or sp.bt.status.get("ok")
-        glasses_ok = ctx.state.get("glasses").get("online")
-        if (bt_ok or elapsed >= wait_bt) and (glasses_ok or elapsed >= wait_glasses):
-            break
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + float(cfg.get("speaker.ready_wait_camera_s", 30))
+    while not ctx.state.value("camera", "online") and loop.time() < deadline:
         await asyncio.sleep(1)
-    if sp.bt is not None and sp.bt.status.get("ok"):
-        await asyncio.sleep(1.5)  # beri waktu keepalive membuka stream sebelum nada pertama
-    log.info("sistem siap (speaker BT %s, kacamata %s) -> putar %s",
-             "ok" if bt_ok else "belum", "online" if glasses_ok else "belum online", sound)
+    log.info("sistem siap (kamera %s) -> putar %s",
+             "online" if ctx.state.value("camera", "online") else "belum online", sound)
     sp.play(sound, priority=0)
+
+
+async def watchdog_task(ready: asyncio.Event) -> None:
+    """Loop macet, atau start yang tidak pernah selesai -> systemd memulai ulang (WatchdogSec di guardian.service)."""
+    t0 = time.monotonic()
+    while ready.is_set() or time.monotonic() - t0 < START_MAX_S:
+        sysinfo.notify_systemd("WATCHDOG=1")
+        await asyncio.sleep(20)
+    log.critical("belum selesai start setelah %.0f s", START_MAX_S)
 
 
 async def retention_task(ctx: AppContext) -> None:
     while True:
         days = int(ctx.cfg.get("storage.retention_days", 7))
         try:
-            await asyncio.to_thread(ctx.snapshots.purge, days, ctx.cfg.now())
+            for store in (ctx.snapshots, ctx.audio):
+                await asyncio.to_thread(store.purge, days, ctx.cfg.now())
             await ctx.db.purge_samples(days)
         except Exception:
             log.exception("retensi gagal")
@@ -82,11 +96,13 @@ async def status_log_task(ctx: AppContext) -> None:
         await asyncio.sleep(10)
         st = ctx.state.snapshot()
         p, g, h, v = st["power"], st["gps"], st["hr"], st["vision"]
-        log.info("stream %.1f fps | vision %.1f fps | bpm %s%s | gps %s | batt %s V %s A %s W %s%% | net %s | led %s",
+        log.info("stream %.1f fps | vision %.1f fps | bpm %s%s | gps %s | batt %s V %s A %s W %s%% | net %s | kamera %s | band %s",
                  st["stream"]["fps"], v["fps"], h["bpm"], "" if h["finger"] else " (no finger)",
-                 f"{g['lat']},{g['lon']} sats={g['sats']}" if g["fix"] else "no-fix",
+                 f"{g['lat']},{g['lon']} ({g['src']}) sats={g['sats']}" if g["fix"] else "no-fix",
                  p["voltage"], p["current_a"], p["power_w"], p["pct"],
-                 "ok" if st["net"]["internet"] else "down", st["led"]["color"])
+                 "ok" if st["net"]["internet"] else "down",
+                 "ok" if st["camera"]["online"] else st["camera"]["offline_reason"],
+                 "ok" if st["band"]["online"] else st["band"]["offline_reason"] or "nonaktif")
 
 
 async def amain() -> None:
@@ -96,7 +112,10 @@ async def amain() -> None:
     # httpx/httpcore mencatat URL lengkap per request; URL Telegram berisi token bot -> jangan sampai ke journal
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    sysinfo.limit_cpu(cfg.get("system.cpu_max_mhz"))
     loop = asyncio.get_running_loop()
+    ready = asyncio.Event()
+    tasks: list[asyncio.Task] = [asyncio.create_task(watchdog_task(ready), name="watchdog")]
     bus = Bus()
     bus.bind(loop)
     state = State()
@@ -109,12 +128,12 @@ async def amain() -> None:
         cfg.merge(cfg.validate_overrides(overrides))
         log.info("pengaturan dari web dimuat: %s", list(overrides))
     snapshots = SnapshotStore(cfg.path(cfg.get("storage.snapshot_dir", "data/snapshots")))
-    ctx = AppContext(cfg=cfg, state=state, bus=bus, db=db, snapshots=snapshots)
-    tasks: list[asyncio.Task] = []
+    audio = AudioStore(cfg.path(cfg.get("storage.audio_dir", "data/audio")))
+    ctx = AppContext(cfg=cfg, state=state, bus=bus, db=db, snapshots=snapshots, audio=audio)
+    ctx.devices = Devices(db)
+    await ctx.devices.load()
 
     # ---- output ----
-    ctx.led = StatusLed(cfg, state)
-    ctx.led.start()
     ctx.sounds = SoundLibrary(cfg.path(cfg.get("speaker.sounds_dir", "sounds")),
                               cfg.path(cfg.get("automation.sounds_dir", "data/sounds")),
                               max_bytes=int(float(cfg.get("automation.max_sound_mb", 10)) * 1024 * 1024),
@@ -122,75 +141,85 @@ async def amain() -> None:
                               target_lufs=float(cfg.get("automation.sound_target_lufs", -10)),
                               max_gain_db=float(cfg.get("automation.sound_max_gain_db", 12)))
     vol = cfg.get("speaker.volume_pct")
-    bt_mac = cfg.get("speaker.bluetooth.mac") if cfg.get("speaker.enabled", True) else None
-    bt = BtAudio(bt_mac, float(cfg.get("speaker.bluetooth.reconnect_s", 15))) if bt_mac else None
     ctx.speaker = Speaker(cfg.get("speaker.device", "default"), cfg.path(cfg.get("speaker.sounds_dir", "sounds")),
                           enabled=bool(cfg.get("speaker.enabled", True)),
                           volume_pct=None if vol is None else int(vol),
-                          mixer_control=cfg.get("speaker.mixer_control") or None, bt=bt, library=ctx.sounds,
-                          preroll_ms=int(cfg.get("speaker.preroll_ms", 0) or 0))
+                          mixer_control=cfg.get("speaker.mixer_control") or None, library=ctx.sounds,
+                          preroll_ms=int(cfg.get("speaker.preroll_ms", 0) or 0),
+                          card=cfg.get("speaker.card") or None)
     ctx.speaker.start()
-    keepalive = None
-    if bt and cfg.get("speaker.bluetooth.keepalive", True):
-        keepalive = BtKeepalive(bt, level_lsb=int(cfg.get("speaker.bluetooth.keepalive_level", 1)))
-        keepalive.start()
     ctx.talk = TalkManager(cfg, state, ctx.speaker)
-    if bt:
-        tasks.append(asyncio.create_task(bt.run(), name="bt_audio"))
-    ctx.telegram = Telegram(cfg, db, snapshots)
+    ctx.telegram = Telegram(cfg, db, snapshots, audio)
     # notifikasi HP: setiap event yang memunculkan pop-up alarm di aplikasi (lihat outputs/webpush.py)
     ctx.webpush = WebPush(cfg, db, cfg.path(cfg.get("webpush.key_file", "data/vapid_private.pem")))
+    await ctx.webpush.load()
     bus.on("event", ctx.webpush.on_event)
 
     # ---- kamera + vision ----
-    ctx.reader = StreamReader(cfg.get("glasses.stream_url"), state)
-    ctx.reader.start()
+    ctx.reader = UsbCamera(cfg.get("camera.port", "/dev/guardian-cam"), state, bus)
     ctx.preprocessor = Preprocessor(PreprocessConfig.from_dict(cfg.get("camera.preprocess", {})))
-    if cfg.get("vision.enabled", True):
+    state.update("vision", enabled=bool(cfg.get("vision.enabled", True)))
+
+    def vision_ready(error: str | None) -> None:
+        state.update("vision", model_ok=error is None, error=error)
+
+    if cfg.get("vision.process", True):
+        from .vision.worker import WorkerClient
+        processor = WorkerClient(cfg.section("vision"), cfg.base_dir, vision_ready)
+    else:
+        from .vision.detector import Detector
+        from .vision.processor import FrameProcessor
+        detector = None
         try:
-            from .vision.detector import Detector
-            ctx.detector = Detector(cfg.section("vision"), cfg.base_dir)
-            state.update("vision", enabled=True, model_ok=True)
+            detector = Detector(cfg.section("vision"), cfg.base_dir)
+            vision_ready(None)
         except Exception as e:
             log.error("detector tidak aktif: %s", e)
-            state.update("vision", enabled=True, model_ok=False, error=str(e))
+            vision_ready(str(e))
+        processor = FrameProcessor(detector)
 
     def frame_source():
-        jpeg, _, _ = ctx.reader.latest()
-        return jpeg
+        return ctx.reader.latest_fresh(PHOTO_MAX_AGE_S)
 
     ctx.engine = EventEngine(cfg, state, bus, db, snapshots, ctx.telegram, ctx.speaker, frame_source)
-    ctx.pipeline = VisionPipeline(cfg, state, ctx.reader, ctx.preprocessor, ctx.detector,
+    ctx.assist = PhoneAssist(cfg, state, ctx.preprocessor)
+    ctx.assist.prefer = await db.get_setting(PREFER_KEY)
+    ctx.pipeline = VisionPipeline(cfg, state, ctx.reader, ctx.preprocessor, processor,
                                   ctx.engine.on_detection_threadsafe,
-                                  on_dets=lambda m: bus.publish_threadsafe("dets", m))
+                                  on_dets=lambda m: bus.publish_threadsafe("dets", m), assist=ctx.assist)
     ctx.pipeline.start()
 
-    # ---- MQTT + preset kamera ----
-    if cfg.get("mqtt.enabled", True):
-        from .sensors.mqtt_client import MqttLink
-        ctx.mqtt = MqttLink(cfg, state, bus)
-        ctx.mqtt.start()
-    ctx.camera = CameraManager(cfg, db, ctx.preprocessor, ctx.mqtt, ctx.reader)
+    # ---- preset kamera ----
+    ctx.camera = CameraManager(cfg, db, ctx.preprocessor, ctx.reader)
     await ctx.camera.load()
+    bus.on("camera_online", lambda _msg: ctx.camera.resend_sensor())
 
-    def on_glasses_online(online: bool) -> None:
-        if online:
-            ctx.camera.resend_sensor()
-    bus.on("glasses_online", on_glasses_online)
+    # ---- mikrofon (lewat USB kamera) ----
+    if shutil.which("ffmpeg") is None:      # dikabarkan ke orang tua oleh engine/rules.faults
+        state.update("mic", ffmpeg=False)
+        log.error("ffmpeg tidak terpasang: rekaman darurat, rekaman alarm, dan unggah suara tidak akan berfungsi")
+    ctx.mic = MicHub(cfg, state, ctx.reader.send_cmd, lambda: ctx.speaker.sounding or ctx.talk.active)
+    ctx.reader.on_audio = ctx.mic.push
+    ctx.listen = ListenManager(cfg, state, ctx.mic, ctx.speaker)
+    ctx.emergency = ctx.engine.emergency = Emergency(cfg, db, bus, ctx.mic, ctx.talk, audio, ctx.telegram, ctx.engine.sent_to_telegram)
+    bus.on("event", ctx.emergency.on_event)
+    bus.on("event_update", ctx.emergency.on_update)
+    clips = ClipRecorder(cfg, ctx.mic, audio, db, bus, ctx.telegram, ctx.engine.sent_to_telegram, skip=ctx.emergency.owns)
+    bus.on("event", clips.on_event)
+    bus.on("camera_online", lambda _msg: ctx.mic.apply())
+    tasks.append(asyncio.create_task(ctx.mic.watch(), name="mic"))
 
-    def on_camera_state(data) -> None:
-        # framesize berubah -> stream ESP restart; sambung ulang cepat
-        if isinstance(data, dict) and data.get("framesize"):
-            prev = ctx.extra.get("framesize")
-            if prev is not None and prev != data["framesize"]:
-                ctx.reader.reconnect()
-            ctx.extra["framesize"] = data["framesize"]
-    bus.on("camera_state", on_camera_state)
+    def sound_event(type_: str, data: dict) -> None:
+        if not ctx.emergency.on:    # selama menyala, suaranya sudah didengar atau direkam
+            ctx.engine.emit_threadsafe(type_, data)
+    sound = SoundMonitor(cfg, state, ctx.mic, sound_event, lambda: ctx.pipeline.candidate_at)
+    bus.on("event", sound.on_event)
+    sound.start()
+    ctx.reader.start()  # setelah handler terpasang, supaya sambungan pertama tidak terlewat
 
     # ---- sensor lain ----
     if cfg.get("gps.enabled", True):
         from .sensors.gps import GpsReader
-        state.update("gps", enabled=True)
         gps = GpsReader(cfg.get("gps.port"), int(cfg.get("gps.baud", 9600)), state)
         gps.start()
     if cfg.get("panic.enabled", True):
@@ -198,14 +227,31 @@ async def amain() -> None:
         PanicButton(cfg.get("panic.gpio_chip", "gpiochip0"), int(cfg.get("panic.line", 0)),
                     int(cfg.get("panic.debounce_ms", 20)), ctx.engine.trigger_panic_threadsafe,
                     state=state, button_type=cfg.get("panic.button_type", "no"),
-                    confirm_ms=int(cfg.get("panic.confirm_ms", 100))).start()
+                    confirm_ms=int(cfg.get("panic.confirm_ms", 100)), is_on=lambda: ctx.emergency.button_on,
+                    on_hold=ctx.emergency.release_button_threadsafe,
+                    off_hold_ms=int(cfg.get("panic.off_hold_ms", 2000))).start()
     if cfg.get("power.enabled", True) or cfg.get("power.fake_voltage") is not None:
         from .sensors.power import PowerMonitor
         ctx.power = PowerMonitor(cfg, state, bus)
         tasks.append(asyncio.create_task(ctx.power.run(), name="power"))
 
+    if cfg.get("band.enabled", True):
+        ctx.band = BandClient(cfg, state, bus, db)
+    else:
+        log.warning("band detak jantung nonaktif (band.enabled di config.yaml)")
+
+    # ---- HP anak + lokasi terpilih ----
+    ctx.child = ChildLink(cfg, state, db)
+    tasks.append(asyncio.create_task(Beacon(cfg, state, ctx.child).run(), name="beacon"))
+    await ctx.child.load()
+    picker = LocationPicker(cfg, state)
+
+    def update_location() -> None:
+        ctx.child.expire()
+        picker.update()
+
     # ---- aturan + tugas berkala ----
-    ctx.rules = RuleRunner(cfg, state, bus, ctx.engine, db)
+    ctx.rules = RuleRunner(cfg, state, bus, ctx.engine, db, before_tick=update_location)
     await ctx.rules.start()
     await ctx.engine.refresh_alarm()
     ctx.automation = AutomationRunner(cfg, state, ctx.engine, ctx.speaker, ctx.telegram, ctx.sounds, db,
@@ -224,6 +270,8 @@ async def amain() -> None:
         asyncio.create_task(status_log_task(ctx), name="status_log"),
         asyncio.create_task(ctx.automation.tick_loop(), name="automation"),
     ]
+    if ctx.band:
+        tasks.append(asyncio.create_task(ctx.band.run(), name="band"))
     ctx.automation.on_start()
 
     ctx.recorder = DatasetRecorder(cfg.path(cfg.get("recorder.dir", "dataset_raw")),
@@ -231,11 +279,12 @@ async def amain() -> None:
                                    state, cfg.tz)
 
     # ---- API ----
+    from .api import tls
     from .api.main import create_app
     app = create_app(ctx)
     server = uvicorn.Server(uvicorn.Config(app, host=cfg.get("api.host", "0.0.0.0"),
                                            port=int(cfg.get("api.port", 8000)), log_level="warning",
-                                           proxy_headers=True, forwarded_allow_ips="*"))
+                                           timeout_keep_alive=tls.KEEP_ALIVE_S, proxy_headers=True, forwarded_allow_ips="*"))
     server.install_signal_handlers = lambda: None  # uvicorn lama: sinyal ditangani di sini
 
     def request_stop(*_):
@@ -246,8 +295,14 @@ async def amain() -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, request_stop)
 
-    ctx.led.ready()
+    if cfg.get("api.https.enabled", False):
+        tasks.append(asyncio.create_task(tls.run(cfg, app), name="https"))
+    await ctx.emergency.resume()
     tasks.append(asyncio.create_task(announce_ready(ctx), name="announce_ready"))
+    if db.replaced:
+        await ctx.engine.emit("fault", {"what": "Penyimpanan vest rusak dan dibuat baru. Riwayat lama hilang; periksa daftar "
+                                                "perangkat, HP anak, dan zona."}, cooldown_key="fault:db")
+    ready.set()
     log.info("Guardian berjalan di http://%s:%s", cfg.get("api.host"), cfg.get("api.port"))
     try:
         await server.serve()
@@ -259,21 +314,26 @@ async def amain() -> None:
             ctx.recorder.stop()
         ctx.pipeline.stop()
         ctx.reader.stop()
-        if ctx.mqtt:
-            ctx.mqtt.stop()
         ctx.speaker.stop()
-        if keepalive:
-            keepalive.stop()
-        ctx.led.stop()
         await ctx.telegram.close()
         if db.conn:
             await db.close()
         log.info("selesai")
 
 
+async def _run() -> None:
+    try:
+        await amain()
+    except Exception:
+        # thread kamera dan database masih hidup, jadi keluar biasa akan menggantung dan Restart=always tidak pernah bekerja
+        log.exception("vest berhenti karena kesalahan")
+        logging.shutdown()
+        os._exit(1)
+
+
 def main() -> None:
     try:
-        asyncio.run(amain())
+        asyncio.run(_run())
     except KeyboardInterrupt:
         pass
     sys.exit(0)

@@ -1,6 +1,7 @@
 import asyncio
 import shutil
 import struct
+import time
 import wave
 from zoneinfo import ZoneInfo
 
@@ -134,8 +135,10 @@ def test_disabled_uses_default_even_with_custom_rules(tmp_path):
     async def main():
         eng, run, sp, tg, *_ = await make(tmp_path, False, ws(when_event("panic", snd("custom:lari", "3"))))
         await eng.emit("panic", {}, force=True)
+        await eng.emit("weapon", {}, force=True)
         await settle(eng, run)
-        assert ("play", "panic.wav", 3) in sp.calls and ("notify", "panic") in tg.calls
+        # darurat: vest diam, sirenenya di HP orang tua; bunyi di vest hanya lewat aturan Otomasi
+        assert [c[1] for c in sp.calls if c[0] == "play"] == ["weapon.wav"] and ("notify", "panic") in tg.calls
     asyncio.run(main())
 
 
@@ -227,7 +230,7 @@ def test_condition_rule_sustain_edge_cooldown(tmp_path):
                "inputs": {"COND": {"block": cmp("GT", sensor("bpm"), num(110))}, "DO": {"block": snd("hr.wav")}}}
         eng, run, sp, tg, state, _ = await make(tmp_path, True, ws(when_event("panic", {
             "type": "guardian_notify_event"}), hat))
-        state.update("hr", bpm=130, finger=True)
+        state.update("hr", bpm=130, finger=True, ts=time.time())
         assert run.tick(0) == [] and run.tick(4) == []
         assert run.tick(5) == ["c1"]
         assert run.tick(20) == []                     # masih benar: tidak memicu berulang
@@ -282,9 +285,9 @@ def test_saved_invalid_workspace_falls_back_to_default(tmp_path):
         await db.set_setting("automation", {"enabled": True, "workspace": ws({"type": "nope"})})
         await run.load()
         assert not run.active
-        await eng.emit("panic", {}, force=True)
+        await eng.emit("weapon", {}, force=True)
         await settle(eng, run)
-        assert ("play", "panic.wav", 3) in sp.calls
+        assert ("play", "weapon.wav", 2) in sp.calls
     asyncio.run(main())
 
 
@@ -365,3 +368,69 @@ def test_enhance_idempotent_on_loud_sound(tmp_path):
     first = lib.reenhance("custom:keras")
     again = lib.reenhance("custom:keras")
     assert first["lufs_after"] >= -10.5 and again["gain_db"] == 0
+
+
+def test_stale_hr_is_not_used(tmp_path):
+    """Sensor putus: detak terakhir tidak boleh ikut ke event, teks, maupun aturan."""
+    async def main():
+        eng, run, _, _, state, _ = await make(tmp_path)
+        state.update("hr", bpm=135, finger=True, ts=time.time())
+        assert (await eng.emit("panic", force=True))["data"]["bpm"] == 135
+        assert run.sensor_number("bpm") == 135 and run.sensor_bool("finger")
+        state.update("hr", ts=time.time() - 31)
+        ev = await eng.emit("panic", force=True)
+        assert "bpm" not in ev["data"]
+        assert run.sensor_number("bpm") == 0 and not run.sensor_bool("finger")
+        assert run.template_vars(ev)["bpm"] == "-"
+    asyncio.run(main())
+
+
+# ---------------- aturan dari sebelum smart vest ----------------
+def test_migrate_glasses_workspace():
+    led = {"type": "guardian_led", "fields": {"COLOR": "red"}}
+    snd = {"type": "guardian_play_sound", "id": "s", "fields": {"SOUND": "offline.wav", "PRIORITY": "2"}}
+    ws = {"blocks": {"blocks": [
+        {"type": "guardian_when_event", "id": "a", "x": 20, "fields": {"EVENT": "glasses_offline"},
+         "inputs": {"DO": {"block": {**led, "next": {"block": {**snd, "next": {"block": led}}}}}}},
+        {"type": "guardian_when_condition", "id": "c", "fields": {"SUSTAIN": 1, "COOLDOWN": 1}, "inputs": {
+            "COND": {"block": {"type": "guardian_sensor_bool", "fields": {"SENSOR": "glasses_online"}}},
+            "DO": {"block": led}}},
+        {**led, "id": "lepas"},
+    ]}}
+    before = repr(ws)
+    new, notes = B.migrate(ws)
+    assert repr(ws) == before                       # input tidak diubah
+    rules, warnings, errors = B.validate(new)
+    assert errors == []
+    assert [r.event for r in rules] == ["camera_offline", "band_offline", None]
+    assert len({r.id for r in rules}) == 3
+    for r in rules[:2]:
+        assert B.child(r.block, "DO")["type"] == "guardian_play_sound" and B.nxt(B.child(r.block, "DO")) is None
+    assert B.child(rules[2].block, "COND")["fields"]["SENSOR"] == "camera_online"
+    assert B.child(rules[2].block, "DO") is None
+    assert any("LED" in n for n in notes) and any("dua aturan" in n for n in notes)
+    assert B.migrate(new) == (new, [])              # aman dijalankan ulang
+    assert B.migrate(None) == (None, [])
+
+
+def test_default_workspace_needs_no_migration():
+    ws = B.default_workspace()
+    assert B.migrate(ws) == (ws, [])
+
+
+def test_rules_saved_by_old_version_get_defaults_for_new_events(tmp_path):
+    """Tanpa ini teriakan minta tolong diam saja bila aturan kustom aktif dan disimpan sebelum event itu ada."""
+    async def go():
+        *_, run, _sp, _tg, _state, db = await make(tmp_path)
+        old = ws(when_event("panic", snd("a.wav")), when_event("scream", snd("b.wav"), bid="r2"))
+        await db.set_setting("automation", {"enabled": True, "workspace": old})
+        await run.load()
+        ours = [t["fields"]["EVENT"] for t in run.workspace["blocks"]["blocks"]]
+        assert ours == ["panic", "scream", "help_call", "distress", "fault", "child_battery"]         # milik user tidak diubah, listen tanpa aksi
+        assert any("minta tolong" in w for w in run.warnings)
+        # disimpan lagi tanpa aturan itu = keputusan user, jangan ditambahkan terus
+        await run.save(True, ws(when_event("panic", snd("a.wav"))))
+        await run.load()
+        assert len(run.workspace["blocks"]["blocks"]) == 1
+        await db.close()
+    asyncio.run(go())

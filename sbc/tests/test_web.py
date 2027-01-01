@@ -11,7 +11,7 @@ from guardian.engine.event_engine import SEVERITY
 from guardian.state import State
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-SCRIPTS = ["app.js", "automation.js", "talk.js"]
+SCRIPTS = ["app.js", "automation.js", "talk.js", "listen.js", "call.js", "devices.js"]
 
 
 def read(name):
@@ -47,9 +47,39 @@ def test_history_filter_lists_all_event_types():
     assert set(re.findall(r'value="(\w+)"', sel)) == set(SEVERITY)
 
 
+def test_blockly_blocks_known_by_server():
+    from guardian.automation.blocks import KNOWN
+    js = read("automation.js")
+    assert set(re.findall(r"B\.(guardian_\w+) = ", js)) == {t for t in KNOWN if t.startswith("guardian_")}
+    assert set(re.findall(r'blk\("(guardian_\w+)"', js)) <= KNOWN
+
+
 def test_service_worker_versions_match_index():
     html, sw = read("index.html"), read("sw.js")
     assert set(re.findall(r'"(/[\w.-]+\?v=\d+)"', html)) == set(re.findall(r'"(/[\w.-]+\?v=\d+)"', sw))
+
+
+def test_web_version_matches_cache():
+    """APK memilih berkas yang lebih baru antara bawaannya dan milik vest dari angka ini."""
+    assert re.search(r'name="guideo-web" content="(\d+)"', read("index.html"))[1] == re.search(r'"guideo-v(\d+)"', read("sw.js"))[1]
+
+
+def test_offline_automation_matches_server():
+    """Gagal di sini: jalankan tools/make_automation_default.py."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mad", WEB.parent / "tools" / "make_automation_default.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert read("automation-default.json") == mod.build()
+
+
+def test_dashboard_needs_no_internet():
+    """Skrip dan gaya harus dari Orange Pi sendiri; hanya gambar peta (TILE) dan tautan yang boleh ke luar."""
+    assert not re.findall(r'(?:src|href)="https?://[^"]+"', read("index.html"))
+    assert "unpkg" not in read("automation.js") + read("sw.js") + read("app.js")
+    base = re.search(r'BLOCKLY = "/([^"]+)"', read("automation.js"))[1]
+    for f in ("blockly.min.js", "msg/id.js", "media/sprites.png"):
+        assert (WEB / base / f).is_file()
 
 
 @pytest.mark.parametrize("page,js", [("/", "/app.js"), ("/lama/", "/lama/app.js")])
@@ -62,4 +92,37 @@ def test_pages_and_assets_served(tmp_path, page, js):
         html = c.get(page)
         assert html.status_code == 200 and js in html.text
         for path in re.findall(r'(?:src|href)="(/[^"#]+)"', html.text):
-            assert c.get(path).status_code == 200, path
+            r = c.get(path)
+            assert r.status_code == 200, path
+            assert ("immutable" in r.headers["cache-control"]) == path.startswith("/vendor/")
+
+
+def test_every_field_has_a_label():
+    """Pembaca layar membaca label; tulisan contoh (placeholder) saja tidak cukup."""
+    html = read("index.html")
+    linked = set(re.findall(r'<label[^>]* for="([^"]+)"', html))
+    inside = "".join(re.findall(r"<label\b.*?</label>", html, re.S))
+    for tag in re.findall(r"<(?:input|select|textarea)\b[^>]*>", html):
+        field = re.search(r'id="([^"]+)"', tag)
+        ok = "aria-label" in tag or tag in inside or (field and field.group(1) in linked) or 'type="hidden"' in tag
+        assert ok, f"tanpa label: {tag}"
+
+
+def test_no_emoji_as_icons():
+    """Ikon dari satu set SVG; emoji dan simbol tampil berbeda di tiap HP."""
+    for name in ["index.html", *SCRIPTS]:
+        found = re.findall("[\u2600-\u27bf\u25a0-\u25ff\u23e9-\u23ff\u26f6\U0001f000-\U0001faff]", read(name))
+        assert not found, (name, found)
+
+
+def test_status_lists_broken_parts(tmp_path):
+    """Halaman Detail menaruh yang rusak di atas; kalimatnya dari vest."""
+    from guardian.api.status import build_status
+    ctx = AppContext(cfg=Config({"_root": str(tmp_path), "web": {}, "power": {"enabled": True}}), state=State(), bus=None, db=None, snapshots=None)
+    ctx.state.update("panic", enabled=True, ok=False)
+    ctx.state.update("power", level="unknown")
+    faults = build_status(ctx)["faults"]
+    assert set(faults) >= {"button", "power"} and "Tombol darurat" in faults["button"]
+    ctx.state.update("panic", ok=True)
+    ctx.state.update("power", level="normal", pct=80)
+    assert not {"button", "power"} & set(build_status(ctx)["faults"])

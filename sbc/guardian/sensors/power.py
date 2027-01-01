@@ -1,4 +1,4 @@
-"""Monitor baterai pocket device dengan INA219 (I2C) + estimasi persen (plan.md 7.1a)."""
+"""Monitor baterai vest dengan INA219 (I2C) + estimasi persen (plan.md 7.1a)."""
 from __future__ import annotations
 
 import asyncio
@@ -35,8 +35,12 @@ class INA219:
         self.addr = address
         self.current_lsb = max_current_a / 32768.0
         self.cal = int(0.04096 / (self.current_lsb * shunt_ohm))
-        self._write(REG_CALIB, self.cal)
-        self._write(REG_CONFIG, CONFIG_32V)
+        try:
+            self._write(REG_CALIB, self.cal)
+            self._write(REG_CONFIG, CONFIG_32V)
+        except Exception:
+            self.close()
+            raise
 
     def _write(self, reg: int, value: int) -> None:
         self.bus.write_i2c_block_data(self.addr, reg, [(value >> 8) & 0xFF, value & 0xFF])
@@ -109,7 +113,9 @@ class PowerMonitor:
         except Exception as e:
             log.warning("INA219 gagal dibaca: %s", e)
             self.state.update("raw", power={"i2c_bus": p.get("i2c_bus"), "error": str(e), "ts": time.time()})
-            self.sensor = None
+            if self.sensor is not None:     # tanpa ini tiap kegagalan meninggalkan satu berkas terbuka, lalu semuanya ikut macet
+                self.sensor.close()
+                self.sensor = None
             self.state.update("power", level="unknown")
             return None
         now = time.time()

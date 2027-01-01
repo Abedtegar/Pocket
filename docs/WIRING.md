@@ -1,4 +1,6 @@
-# Wiring pocket device — Orange Pi Zero 2W (K3, ditetapkan 27-11-2026)
+# Wiring vest — Orange Pi Zero 2W
+
+> Smart vest (01-01-2027): LED dilepas, MAX98357A ditambah. Baris bertanda **VERIFIKASI** belum diuji di hardware.
 
 Nomor pin = nomor fisik header 40-pin (pin 1 = kotak, dekat slot microSD; ganjil baris kiri, genap baris kanan).
 Nomor line GPIO libgpiod (`gpiochip0`) = `bank × 32 + nomor` (PA=0 … PH=7, PI=8).
@@ -19,19 +21,21 @@ Nomor line GPIO libgpiod (`gpiochip0`) = `bank × 32 + nomor` (PA=0 … PH=7, PI
 | | (EN / PPS) | — | — | EN biarkan/tarik ke VCC sesuai datasheet; PPS tidak dipakai |
 | **Panic button** | kaki 1 | 29 | PI0 (line 256) | pull-up internal, ditekan = LOW |
 | | kaki 2 | 30 | GND | |
-| **LED RGB common anode** | anoda (kaki panjang) | 1 atau 17 | 3.3V | berbagi pin 3.3V (pakai percabangan) |
-| | katoda R | 31 | PI15 (line 271) | lewat resistor; LOW = nyala |
-| | katoda G | 35 | PI2 (line 258) | lewat resistor |
-| | katoda B | 37 | PI16 (line 272) | lewat resistor |
+| **MAX98357A** (VERIFIKASI) | VIN / GND | 2 atau 4 / 9 | 5V / GND | di punggung; 2 kabel speaker ke dada |
+| | BCLK | 12 | PI1 | |
+| | LRC | 35 | PI2 | |
+| | DIN | 40 | PI3 | |
 | **Daya** | regulator 5V 3A | port USB-C daya | — | bukan lewat header |
-| **Hub USB-C** | modem 4G, sound card DIINAMI | port USB-C data | — | PAM8403 VCC dari 5V (pin 2/4 atau rel 5V regulator), audio dari jack sound card |
+| **Hub USB-C** | modem 4G, Tenda U11, XIAO kamera | port USB-C data | — | cadangan suara: sound card USB + PAM8403 |
 
-Resistor LED (3.3V − Vf, arus ≈ 5 mA): R ≈ 220–330 Ω, G/B ≈ 68–100 Ω (Vf ≈ 2.9–3.0V; jika terlalu redup kurangi,
-G/B pada 3.3V memang redup karena Vf mendekati 3.3V).
+Overlay I2S bisa ikut mengambil PI0. Bila tombol panic mati setelah overlay aktif, pindahkan ke pin 32 (PI11) dan
+isi `panic.line: 267`.
+
+**Band (ESP32-C3 Super Mini):** MAX30102 SDA → GPIO5, SCL → GPIO6, 3V3, GND (VERIFIKASI).
 
 Pin yang **tidak boleh** dipakai: 8/10 (PH0/PH1 UART0 = console debug `ttyS0`).
-Pin cadangan bebas: 7 (PI13), 12 (PI1), 15/22 (PI5/PI6, TWI0/UART2), 16 (PI14), 18 (PH4), 27/28 (PI10/PI9, TWI2),
-32 (PI11), 33 (PI12), 36 (PC12), 38 (PI4), 40 (PI3), SPI1 19/21/23/24/26.
+Pin cadangan bebas: 7 (PI13), 15/22 (PI5/PI6, TWI0/UART2), 16 (PI14), 18 (PH4), 27/28 (PI10/PI9, TWI2),
+32 (PI11), 31 (PI15), 33 (PI12), 36 (PC12), 37 (PI16), 38 (PI4), SPI1 19/21/23/24/26.
 
 ## Overlay (sekali, butuh sudo)
 
@@ -49,6 +53,6 @@ i2cdetect -y 2                         # harus ada 40 (INA219 terpasang)
 ls -l /sys/class/tty/ttyS5/device      # harus -> .../5001400.serial (UART5 asli, bukan serial8250)
 stty -F /dev/ttyS5 9600 raw -echo && timeout 5 cat /dev/ttyS5   # NMEA; tanpa -echo tty memantulkan data ke GPS → banjir "$GPTXT NMEA unknown msg"
 gpioget -c gpiochip0 256               # panic: 1 = lepas, 0 = ditekan
-gpioset -c gpiochip0 271=0             # LED merah nyala (Ctrl+C untuk lepas); ulangi 258 (G), 272 (B)
+bash deploy/check_i2s.sh               # dari folder sbc/: kartu suara MAX98357A
 ```
 User harus di grup `gpio`, `i2c`, `uucp` (untuk `/dev/ttyS5`).
