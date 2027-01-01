@@ -17,10 +17,14 @@ import id.guideo.core.CallAudio
 import id.guideo.core.Ulaw
 import kotlin.concurrent.thread
 
-/** Mikrofon dan speaker HP anak selama panggilan darurat: 16 kHz mono, speaker keras, peredam gema bawaan HP. */
-class PhoneAudio(private val context: Context) : CallAudio {
+/**
+ * Mikrofon dan speaker HP anak selama panggilan darurat: 16 kHz mono, speaker keras, peredam gema bawaan HP.
+ * [onMuted]: Android membisukan mikrofon, misalnya karena aplikasi hidup lagi dari latar belakang dan belum dibuka.
+ */
+class PhoneAudio(private val context: Context, private val onMuted: (Boolean) -> Unit) : CallAudio {
     private val am = context.getSystemService(AudioManager::class.java)
-    private var record: AudioRecord? = null
+    private var listening = false
+    private var muted = false               // hanya disentuh thread mikrofon
     private var track: AudioTrack? = null
     private var inCall = false
     @Volatile private var send: ((ByteArray) -> Unit)? = null
@@ -28,33 +32,60 @@ class PhoneAudio(private val context: Context) : CallAudio {
     @Synchronized
     override fun mic(send: ((ByteArray) -> Unit)?) {
         this.send = send
-        if (send == null) {
-            record?.let { it.stop() }          // thread pembacanya melepaskannya
-            record = null
-        } else if (record == null && context.has(Manifest.permission.RECORD_AUDIO)) startMic()
+        if (send == null || listening) return           // thread-nya berhenti sendiri paling lama satu potongan lagi
+        listening = true
+        thread(name = "mikrofon") { listen() }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun startMic() {
-        enterCall()
-        val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val r = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FRAME * 2 * 10))
-        if (r.state != AudioRecord.STATE_INITIALIZED) { r.release(); Log.w(TAG, "mikrofon tidak bisa dibuka"); return }
-        val echo = if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(r.audioSessionId)?.apply { enabled = true } else null
-        r.startRecording()
-        record = r
-        thread(name = "mikrofon") {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
-            val buf = ShortArray(FRAME)
-            while (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                val n = r.read(buf, 0, FRAME)
-                if (n <= 0) break
-                send?.invoke(Ulaw.encode(buf, n))
+    private fun listen() {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+        while (true) {
+            openMic()?.let(::read)
+            synchronized(this) {
+                if (send == null) { listening = false; mute(false); return }
             }
+            Thread.sleep(500)           // dibisukan, sedang dipakai aplikasi lain, atau izinnya belum ada: coba lagi
+        }
+    }
+
+    private fun mute(on: Boolean) {
+        if (on != muted) { muted = on; onMuted(on) }
+    }
+
+    /** Sampai panggilan selesai, atau mikrofonnya dibisukan: rekaman yang dimulai bisu tetap bisu, jadi harus dibuka ulang. */
+    private fun read(r: AudioRecord) {
+        val echo = if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(r.audioSessionId)?.apply { enabled = true } else null
+        try {
+            r.startRecording()
+            val buf = ShortArray(FRAME)
+            var frames = 0
+            while (true) {
+                val n = r.read(buf, 0, FRAME)
+                val send = send
+                if (n <= 0 || send == null) return
+                if (Build.VERSION.SDK_INT >= 29 && ++frames % CHECK == 0) r.activeRecordingConfiguration?.let { mute(it.isClientSilenced) }
+                if (!muted) send(Ulaw.encode(buf, n))       // hening tidak dikirim, supaya vest memakai mikrofonnya sendiri
+                else if (frames >= REOPEN) return
+            }
+        } finally {
             echo?.release()
             r.release()
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openMic(): AudioRecord? {
+        synchronized(this) {
+            if (send == null || !context.has(Manifest.permission.RECORD_AUDIO)) return null
+            enterCall()
+        }
+        val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val r = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FRAME * 2 * 10))
+        if (r.state == AudioRecord.STATE_INITIALIZED) return r
+        r.release()
+        Log.w(TAG, "mikrofon tidak bisa dibuka")
+        return null
     }
 
     @Synchronized
@@ -98,5 +129,9 @@ class PhoneAudio(private val context: Context) : CallAudio {
         am.mode = AudioManager.MODE_NORMAL
     }
 
-    private companion object { const val TAG = "guideo-suara"; const val RATE = 16_000; const val FRAME = 320 }
+    private companion object { const val TAG = "guideo-suara"; const val RATE = 16_000
+        const val FRAME = 320       // 20 ms
+        const val CHECK = 25        // tiap 0,5 detik
+        const val REOPEN = 150      // 3 detik
+    }
 }

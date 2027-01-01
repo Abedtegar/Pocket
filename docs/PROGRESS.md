@@ -35,6 +35,8 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > setelah 10 detik; tombol panic jenis **NO**. Yang berubah: kontrak `/ws/alarm` (`after`/`seq`) dan panggilan (`ring`, `why`, ping), event
 > `fault` dan `child_battery`, pengawas systemd, batas login, antrean Telegram dan notifikasi yang tidak macet, dan skrip pemasangan.
 > Kontrak: SMART_VEST.md 7.2 dan 7.2b. Panduan pasang utuh: **[PASANG.md](PASANG.md)**. **Belum diuji di perangkat.**
+> 267 unit test vest + 16 test inti APK lulus; dashboard dicoba di Chromium dengan vest simulasi; skrip hotspot dicoba dengan NetworkManager.
+> Emulator Android 14: sirene, diamkan, berdering lagi, dan panggilan HP anak yang dilanjutkan setelah aplikasinya dimatikan paksa.
 > Urusan hardware yang tersisa: shunt INA219 (PASANG.md bagian 0).
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 

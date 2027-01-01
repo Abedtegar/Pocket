@@ -59,7 +59,7 @@ class ChildService : Service(), ChildListener, ChildSource {
         val prefs = Prefs(this)
         val http = VestHttp(prefs.vest)
         networks = PhoneNetworks(this, prefs) { client.kick() }
-        client = ChildClient(ChildApi(prefs.vest, http), RouteKeeper(networks, http::probe), prefs.childToken, this, this, PhoneAudio(this))
+        client = ChildClient(ChildApi(prefs.vest, http), RouteKeeper(networks, http::probe), prefs.childToken, this, this, PhoneAudio(this, ::onMuted))
         networks.start()
         thread(name = "anak") { client.run() }
         // sistem mematikan aplikasi di tengah panggilan darurat: lanjutkan. Yang belum sempat terkirim hanya selama masih baru
@@ -218,9 +218,15 @@ class ChildService : Service(), ChildListener, ChildSource {
         val wasOn = panic?.isOn == true
         panic = state
         main.post {
-            notifier.panic(state)
-            if (wasOn && !state.isOn) foreground(lastText)      // lepaskan jenis mikrofon
+            notifier.panic(state, muted)
+            if (wasOn != state.isOn) foreground(lastText)       // minta atau lepaskan jenis mikrofon, juga saat panggilan dilanjutkan
         }
+    }
+
+    /** Membuka aplikasinya cukup: layanan ini lalu boleh memakai mikrofon, dan PhoneAudio membukanya lagi. */
+    private fun onMuted(on: Boolean) {
+        muted = on
+        main.post { panic?.takeIf { it is PanicState.Live }?.let { notifier.panic(it, on) } }
     }
 
     override fun onPanicId(id: String?) { Prefs(this).panicId = id }
@@ -241,6 +247,8 @@ class ChildService : Service(), ChildListener, ChildSource {
         @Volatile var state: ChildState? = null
             private set
         @Volatile var panic: PanicState? = null
+        @Volatile var muted = false         // mikrofon dibisukan Android
+            private set
 
         fun canScan(c: Context) = c.has(Manifest.permission.ACCESS_FINE_LOCATION) &&
             (Build.VERSION.SDK_INT < 31 || c.has(Manifest.permission.BLUETOOTH_SCAN))

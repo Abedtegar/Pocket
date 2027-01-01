@@ -83,17 +83,19 @@ class Notifier(private val context: Context) {
     fun updateService(text: String) = nm.notify(ID_SERVICE, service(text))
 
     /** HP anak: keadaan panggilan darurat, supaya terlihat walau aplikasi lain sedang dibuka. */
-    fun panic(s: PanicState) {
+    /** [muted]: panggilannya jalan, tetapi Android membisukan mikrofon sampai aplikasinya dibuka. */
+    fun panic(s: PanicState, muted: Boolean) {
         val (title, text) = when (s) {
             PanicState.Sending -> return
             is PanicState.Retrying -> "Panggilan darurat BELUM terkirim" to "Mencoba lagi… Telepon orang tua atau cari orang dewasa."
-            is PanicState.Live -> "Darurat menyala" to (s.answeredBy?.let { "$it sedang mendengarkan." } ?: "Orang tua sedang dipanggil, suaramu direkam.")
+            is PanicState.Live -> if (muted) "Ketuk supaya suaramu terdengar" to "Panggilan darurat masih menyala, tetapi mikrofon HP ini mati."
+                else "Darurat menyala" to (s.answeredBy?.let { "$it sedang mendengarkan." } ?: "Orang tua sedang dipanggil, suaramu direkam.")
             is PanicState.Failed -> "Panggilan darurat GAGAL" to "Telepon orang tua atau cari orang dewasa."
             PanicState.Off -> return nm.cancel(ID_PANIC)
             is PanicState.Ended -> if (s.safe) "Ditandai aman" to "Orang tua sudah menandai kejadian ini aman."
                 else "Tidak ada yang menjawab" to "Panggilan darurat berhenti. Telepon orang tua atau cari orang dewasa."
         }
-        nm.notify(ID_PANIC, builder(LINK, title, text).setOnlyAlertOnce(s.isOn).setOngoing(s is PanicState.Live).setAutoCancel(true).build())
+        nm.notify(ID_PANIC, builder(LINK, title, text).setOnlyAlertOnce(s.isOn && !muted).setOngoing(s is PanicState.Live).setAutoCancel(true).build())
     }
 
     fun linkLost(text: String) = nm.notify(ID_LINK, builder(LINK, "Alarm tidak bisa diterima", text).build())

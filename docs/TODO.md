@@ -86,7 +86,8 @@ Vest, firmware kamera (3.2.0), dan semua HP diperbarui **bersama**. Semua HP log
       "mendengarmu". Nyalakan lagi: HP penjawab tersambung sendiri.
    b. Jawab, lalu Tutup telepon: HP berbunyi lagi setelah 10 detik sampai ditandai aman.
    c. Pengaturan → Simulasikan kejadian → "Teriakan + tanda bahaya", lalu tekan tombol vest: harus ada Telegram kedua dengan lokasi baru.
-   d. Di tengah panggilan, tutup paksa aplikasi HP anak lalu buka lagi: suaranya tersambung lagi.
+   d. Di tengah panggilan, geser aplikasi HP anak dari daftar aplikasi: suaranya tersambung lagi dalam ±15 detik. Bila muncul notifikasi
+      "Ketuk supaya suaramu terdengar", ketuk, lalu pastikan suaranya kembali. Perilakunya berbeda tiap merek HP.
 6. Matikan vest: HP anak menampilkan "Telepon orang tua". Dashboard menjadi merah dalam ±8 detik. Hidupkan lagi, alarm yang terlewat menyusul.
 7. Band: menu Perangkat → Cari band → Pasangkan. Restart guardian, band tersambung sendiri.
 8. YOLO: buka aplikasi di hotspot, kartu Kamera menampilkan "oleh HP ...". Catat ms, suhu vest, dan suhu HP 15 menit dengan dan tanpa

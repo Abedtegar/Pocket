@@ -133,6 +133,7 @@ class ChildActivity : Activity() {
             is PanicState.Retrying -> "BELUM TERKIRIM, mencoba lagi… Telepon orang tua atau cari orang dewasa di dekatmu."
             is PanicState.Live -> when {
                 !p.connected -> "Orang tua sudah diberi tahu. Suara sedang disambungkan…"
+                ChildService.muted -> "Orang tua sudah diberi tahu. Mikrofon sedang dinyalakan…"
                 p.answeredBy != null -> "${p.answeredBy} mendengarmu. Bicara saja."
                 else -> "Orang tua sedang dipanggil. Suaramu direkam."
             } + "\nTahan tombol 2 detik untuk mematikan."

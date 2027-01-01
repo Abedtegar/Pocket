@@ -58,6 +58,8 @@ butuh password. Vest tidak terjangkau atau tidak ada yang menjawab → muncul to
 - Izin yang diminta: lokasi tepat, **lokasi sepanjang waktu**, perangkat di sekitar (Bluetooth), notifikasi, dan baterai. Layar HP anak
   menampilkan satu per satu yang masih kurang. Xiaomi/Oppo/Vivo/Realme: nyalakan juga Autostart.
 - Tombol darurat butuh sambungan ke vest (hotspot, atau internet di kedua sisi). Bila gagal, layar mengatakannya dan terus mencoba 10 menit.
+- Aplikasi yang mati di tengah panggilan melanjutkannya sendiri. Bila Android membisukan mikrofonnya, muncul notifikasi **Ketuk supaya
+  suaramu terdengar**; selama itu vest memakai mikrofonnya sendiri bila HP di dekatnya.
 - Hanya satu HP anak aktif. Memasangkan HP baru melepas yang lama; orang tua juga bisa melepasnya dari dashboard.
 
 ## Mencoba dengan vest simulasi
