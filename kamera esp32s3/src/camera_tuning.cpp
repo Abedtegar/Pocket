@@ -4,7 +4,8 @@
 #include <Preferences.h>
 #include <esp_camera.h>
 
-#include "camera_server.h"
+#include "camera.h"
+#include "usb_link.h"
 
 // Nama parameter dan rentang mengikuti plan.md 5.6 (driver esp32-camera, OV2640).
 // Kunci JSON = kunci NVS (maks 15 karakter).
@@ -87,13 +88,12 @@ void camera_tuning::begin() {
   }
   sensor_t *s = esp_camera_sensor_get();
   if (!s) return;
-  camera_server::lock();
+  camera::lock();
   for (size_t i = 0; i < N_SPECS; i++) {
     if (applyOne(s, i, g_values[i]) != 0)
-      Serial.printf("[tuning] %s=%d tidak didukung sensor ini\n", SPECS[i].key, g_values[i]);
+      usb_link::log("%s=%d tidak didukung sensor ini", SPECS[i].key, g_values[i]);
   }
-  camera_server::unlock();
-  Serial.printf("[tuning] parameter dimuat dari NVS (framesize %s)\n", FRAMESIZE_NAMES[g_values[0]]);
+  camera::unlock();
 }
 
 // Validasi satu nilai JSON. Return true + out bila valid, false + pesan bila ditolak.
@@ -134,8 +134,7 @@ static bool parseValue(const Spec &sp, JsonVariantConst v, int &out, const char 
   return true;
 }
 
-bool camera_tuning::applyJson(const char *json, size_t len, bool &framesizeChanged) {
-  framesizeChanged = false;
+bool camera_tuning::applyJson(const char *json, size_t len) {
   JsonDocument doc;
   if (deserializeJson(doc, json, len) || !doc.is<JsonObject>()) {
     g_errors = "{\"_\":\"JSON tidak valid\"}";
@@ -162,17 +161,15 @@ bool camera_tuning::applyJson(const char *json, size_t len, bool &framesizeChang
     }
     if (v == g_values[i]) continue;
 
-    camera_server::lock();
+    camera::lock();
     int rc = s ? applyOne(s, i, v) : -1;
-    camera_server::unlock();
+    camera::unlock();
     if (rc != 0) {
       eo[key] = "tidak didukung sensor";
       continue;
     }
-    if (SPECS[i].kind == K_FRAMESIZE) framesizeChanged = true;
     g_values[i] = v;
     g_prefs.putShort(SPECS[i].key, v);
-    Serial.printf("[tuning] %s = %d\n", key, v);
   }
 
   g_errors = "";
@@ -188,7 +185,7 @@ String camera_tuning::stateJson() {
     else
       doc[SPECS[i].key] = g_values[i];
   }
-  doc["sensor"] = camera_server::sensorName();
+  doc["sensor"] = camera::sensorName();
   JsonDocument errs;
   deserializeJson(errs, g_errors);
   doc["errors"] = errs;

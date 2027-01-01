@@ -1,0 +1,6 @@
+# Akses GPIO/I2C untuk service guardian
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"
+SUBSYSTEM=="i2c-dev", GROUP="i2c", MODE="0660"
+# Kamera vest (XIAO ESP32S3, USB Espressif) -> /dev/guardian-cam; ModemManager jangan menyentuhnya.
+# Jangan colokkan band (ESP32-C3, VID/PID sama) ke Orange Pi bersamaan: nama ini bisa menunjuk ke band.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", SYMLINK+="guardian-cam", ENV{ID_MM_DEVICE_IGNORE}="1"

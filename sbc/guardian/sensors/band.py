@@ -122,7 +122,7 @@ class BandClient:
         client = await self._make_client(lambda _c: gone.set())
         try:
             await client.connect()
-            # karakteristik detak wajib terenkripsi: gagal di sini biasanya berarti belum pairing
+            # band baru mengirim data setelah sambungan terenkripsi; belum pairing -> tidak ada data / diputus band
             await client.start_notify(HR_UUID, self._on_hr)
             self._last_data = time.monotonic()
             self.state.update("band", connected=True)
