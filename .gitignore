@@ -19,3 +19,8 @@ model/local/*.log
 model/local/*_upload.zip
 dataset_raw/
 *.yolov5pytorch.zip
+
+# rekaman suara orang untuk model "tolong": jangan pernah masuk repo publik
+model/suara/rekaman/
+model/suara/*.wav
+model/suara/work/

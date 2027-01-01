@@ -26,5 +26,9 @@ class AppContext:
     sounds: Any = None
     automation: Any = None
     talk: Any = None
+    audio: Any = None      # AudioStore
+    mic: Any = None
+    listen: Any = None
+    child: Any = None
     speedtest: Any = None
     extra: dict = field(default_factory=dict)

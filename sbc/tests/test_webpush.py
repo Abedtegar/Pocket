@@ -58,7 +58,7 @@ def test_payload():
     p = build_payload(EV)
     assert p["title"] == "⚠️ [SENJATA] Terdeteksi senjata tajam" and p["url"] == "/?alarm=abc123"
     assert "Objek: pisau (87%)" in p["body"] and "Detak jantung: 96 bpm" in p["body"]
-    assert "Lokasi: -7.28000, 112.79000 (GPS)" in p["body"] and "17-12-2026 01:02:03" in p["body"]
+    assert "Lokasi: -7.28000, 112.79000 (GPS vest)" in p["body"] and "17-12-2026 01:02:03" in p["body"]
     t = build_payload({**EV, "type": "custom", "data": {"title": "Pulang telat", "test": True}, "lat": None})
     assert t["title"] == "📝 [ATURAN] Pulang telat (uji)" and "Lokasi tidak tersedia" in t["body"]
     assert len(json.dumps(p, ensure_ascii=False).encode()) < 3000

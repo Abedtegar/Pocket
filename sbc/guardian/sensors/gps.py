@@ -38,16 +38,16 @@ class GpsReader(threading.Thread):
             sats = int(msg.num_sats or 0)
             hdop = float(msg.horizontal_dil) if msg.horizontal_dil else None
             if qual > 0 and msg.latitude and msg.longitude:
-                self.state.update("gps", fix=True, lat=round(msg.latitude, 6), lon=round(msg.longitude, 6),
+                self.state.update("gps_vest", fix=True, lat=round(msg.latitude, 6), lon=round(msg.longitude, 6),
                                   sats=sats, hdop=hdop, fix_ts=now, last_sentence=now)
             else:
-                self.state.update("gps", fix=False, sats=sats, hdop=hdop, last_sentence=now)
+                self.state.update("gps_vest", fix=False, sats=sats, hdop=hdop, last_sentence=now)
         elif st == "RMC":
             if msg.status == "A" and msg.latitude and msg.longitude:
-                self.state.update("gps", fix=True, lat=round(msg.latitude, 6), lon=round(msg.longitude, 6),
+                self.state.update("gps_vest", fix=True, lat=round(msg.latitude, 6), lon=round(msg.longitude, 6),
                                   fix_ts=now, last_sentence=now)
             else:
-                self.state.update("gps", last_sentence=now)
+                self.state.update("gps_vest", last_sentence=now)
 
     def run(self) -> None:
         while not self._stop.is_set():
@@ -62,5 +62,5 @@ class GpsReader(threading.Thread):
                 log.warning("GPS error (%s): %s", self.port, e)
                 self.state.update("raw", gps={"port": self.port, "baud": self.baud, "error": str(e),
                                               "ts": time.time()})
-                self.state.update("gps", fix=False)
+                self.state.update("gps_vest", fix=False)
                 self._stop.wait(3)

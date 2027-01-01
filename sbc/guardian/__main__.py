@@ -14,10 +14,16 @@ import uvicorn
 
 from .bus import Bus
 from .config import load_config
+from .child import ChildLink
 from .context import AppContext
+from .audio.clips import ClipRecorder
+from .audio.listen import ListenManager
+from .audio.mic import MicHub
+from .audio.monitor import SoundMonitor
 from .engine.event_engine import EventEngine
 from .engine.rules import RuleRunner
 from .ingest.usb_camera import UsbCamera
+from .location import LocationPicker
 from .automation.runner import AutomationRunner
 from .outputs.sound_library import SoundLibrary
 from .outputs.talk import TalkManager
@@ -27,11 +33,12 @@ from .outputs.webpush import WebPush
 from .recorder import DatasetRecorder
 from .sensors import modem, netcheck
 from .sensors.band import BandClient
+from .sensors.beacon import Beacon
 from .sensors.speedtest import SpeedTest
 from . import sysinfo
 from .state import State
 from .storage.db import Database
-from .storage.snapshots import SnapshotStore
+from .storage.snapshots import AudioStore, SnapshotStore
 from .vision.camera_presets import CameraManager
 from .vision.pipeline import VisionPipeline
 from .vision.preprocess import PreprocessConfig, Preprocessor
@@ -59,7 +66,8 @@ async def retention_task(ctx: AppContext) -> None:
     while True:
         days = int(ctx.cfg.get("storage.retention_days", 7))
         try:
-            await asyncio.to_thread(ctx.snapshots.purge, days, ctx.cfg.now())
+            for store in (ctx.snapshots, ctx.audio):
+                await asyncio.to_thread(store.purge, days, ctx.cfg.now())
             await ctx.db.purge_samples(days)
         except Exception:
             log.exception("retensi gagal")
@@ -74,7 +82,7 @@ async def status_log_task(ctx: AppContext) -> None:
         p, g, h, v = st["power"], st["gps"], st["hr"], st["vision"]
         log.info("stream %.1f fps | vision %.1f fps | bpm %s%s | gps %s | batt %s V %s A %s W %s%% | net %s | kamera %s | band %s",
                  st["stream"]["fps"], v["fps"], h["bpm"], "" if h["finger"] else " (no finger)",
-                 f"{g['lat']},{g['lon']} sats={g['sats']}" if g["fix"] else "no-fix",
+                 f"{g['lat']},{g['lon']} ({g['src']}) sats={g['sats']}" if g["fix"] else "no-fix",
                  p["voltage"], p["current_a"], p["power_w"], p["pct"],
                  "ok" if st["net"]["internet"] else "down",
                  "ok" if st["camera"]["online"] else st["camera"]["offline_reason"],
@@ -102,7 +110,8 @@ async def amain() -> None:
         cfg.merge(cfg.validate_overrides(overrides))
         log.info("pengaturan dari web dimuat: %s", list(overrides))
     snapshots = SnapshotStore(cfg.path(cfg.get("storage.snapshot_dir", "data/snapshots")))
-    ctx = AppContext(cfg=cfg, state=state, bus=bus, db=db, snapshots=snapshots)
+    audio = AudioStore(cfg.path(cfg.get("storage.audio_dir", "data/audio")))
+    ctx = AppContext(cfg=cfg, state=state, bus=bus, db=db, snapshots=snapshots, audio=audio)
     tasks: list[asyncio.Task] = []
 
     # ---- output ----
@@ -121,7 +130,7 @@ async def amain() -> None:
                           card=cfg.get("speaker.card") or None)
     ctx.speaker.start()
     ctx.talk = TalkManager(cfg, state, ctx.speaker)
-    ctx.telegram = Telegram(cfg, db, snapshots)
+    ctx.telegram = Telegram(cfg, db, snapshots, audio)
     # notifikasi HP: setiap event yang memunculkan pop-up alarm di aplikasi (lihat outputs/webpush.py)
     ctx.webpush = WebPush(cfg, db, cfg.path(cfg.get("webpush.key_file", "data/vapid_private.pem")))
     bus.on("event", ctx.webpush.on_event)
@@ -162,12 +171,23 @@ async def amain() -> None:
     ctx.camera = CameraManager(cfg, db, ctx.preprocessor, ctx.reader)
     await ctx.camera.load()
     bus.on("camera_online", lambda _msg: ctx.camera.resend_sensor())
+
+    # ---- mikrofon (lewat USB kamera) ----
+    ctx.mic = MicHub(cfg, state, ctx.reader.send_cmd, lambda: ctx.speaker.sounding or ctx.talk.active)
+    ctx.reader.on_audio = ctx.mic.push
+    ctx.listen = ListenManager(cfg, state, ctx.mic, ctx.speaker)
+    clips = ClipRecorder(cfg, ctx.mic, audio, db, bus, ctx.telegram, ctx.engine.sent_to_telegram)
+    bus.on("event", clips.on_event)
+    bus.on("camera_online", lambda _msg: ctx.mic.apply())
+    tasks.append(asyncio.create_task(ctx.mic.watch(), name="mic"))
+    sound = SoundMonitor(cfg, state, ctx.mic, ctx.engine.emit_threadsafe, lambda: ctx.pipeline.candidate_at)
+    bus.on("event", sound.on_event)
+    sound.start()
     ctx.reader.start()  # setelah handler terpasang, supaya sambungan pertama tidak terlewat
 
     # ---- sensor lain ----
     if cfg.get("gps.enabled", True):
         from .sensors.gps import GpsReader
-        state.update("gps", enabled=True)
         gps = GpsReader(cfg.get("gps.port"), int(cfg.get("gps.baud", 9600)), state)
         gps.start()
     if cfg.get("panic.enabled", True):
@@ -186,8 +206,18 @@ async def amain() -> None:
     else:
         log.warning("band detak jantung nonaktif (band.enabled / band.address di config.yaml)")
 
+    # ---- HP anak + lokasi terpilih ----
+    ctx.child = ChildLink(cfg, state, db)
+    tasks.append(asyncio.create_task(Beacon(cfg, state, ctx.child).run(), name="beacon"))
+    await ctx.child.load()
+    picker = LocationPicker(cfg, state)
+
+    def update_location() -> None:
+        ctx.child.expire()
+        picker.update()
+
     # ---- aturan + tugas berkala ----
-    ctx.rules = RuleRunner(cfg, state, bus, ctx.engine, db)
+    ctx.rules = RuleRunner(cfg, state, bus, ctx.engine, db, before_tick=update_location)
     await ctx.rules.start()
     await ctx.engine.refresh_alarm()
     ctx.automation = AutomationRunner(cfg, state, ctx.engine, ctx.speaker, ctx.telegram, ctx.sounds, db,

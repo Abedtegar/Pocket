@@ -94,7 +94,11 @@ class AutomationRunner:
 
     async def load(self) -> None:
         saved = await self.db.get_setting(SETTING_KEY, None) or {}
-        warnings, errors = self.apply(bool(saved.get("enabled")), saved.get("workspace"))
+        ws, notes = saved.get("workspace"), []
+        if isinstance(ws, dict) and isinstance((ws.get("blocks") or {}).get("blocks"), list):
+            ws, notes = B.add_new_events(ws, saved.get("events"))
+        warnings, errors = self.apply(bool(saved.get("enabled")), ws)
+        self.warnings = warnings = notes + warnings
         if errors:
             # workspace tersimpan rusak -> jangan diam-diam mematikan alarm: pakai default
             log.error("aturan otomasi tersimpan tidak valid (%s) -> sistem default", "; ".join(errors))
@@ -106,7 +110,7 @@ class AutomationRunner:
         warnings, errors = self.apply(enabled, workspace)
         if errors:
             return warnings, errors
-        await self.db.set_setting(SETTING_KEY, {"enabled": self.enabled, "workspace": self.workspace,
+        await self.db.set_setting(SETTING_KEY, {"enabled": self.enabled, "workspace": self.workspace, "events": list(B.EVENT_LABELS),
                                                 "updated": self.cfg.now_iso()})
         log.info("aturan otomasi disimpan: %s, %d aturan", "aktif" if self.enabled else "nonaktif", len(self.rules))
         return warnings, []

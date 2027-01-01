@@ -171,6 +171,10 @@ class Speaker(threading.Thread):
                 self._proc.terminate()  # sela suara yang lebih rendah
         return None
 
+    @property
+    def sounding(self) -> bool:
+        return self._cur_priority >= 0
+
     def play(self, name: str, priority: int = 1) -> None:
         if not self.enabled:
             log.info("speaker nonaktif, lewati %s", name)

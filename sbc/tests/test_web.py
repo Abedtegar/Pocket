@@ -11,7 +11,7 @@ from guardian.engine.event_engine import SEVERITY
 from guardian.state import State
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-SCRIPTS = ["app.js", "automation.js", "talk.js"]
+SCRIPTS = ["app.js", "automation.js", "talk.js", "listen.js"]
 
 
 def read(name):

@@ -17,6 +17,8 @@ EVENT_LABELS = {
     "hr_low": "Detak jantung rendah", "zone_enter": "Masuk zona rawan", "camera_offline": "Kamera terputus",
     "band_offline": "Band terputus",
     "gps_lost": "GPS hilang", "battery_low": "Baterai rendah", "battery_critical": "Baterai kritis",
+    "scream": "Teriakan atau tangisan terdengar", "help_call": "Teriakan minta tolong",
+    "distress": "Teriakan + tanda bahaya lain", "listen": "Dengar langsung dipakai",
 }
 SENSOR_NUMBERS = {
     "bpm": "detak jantung (bpm)", "battery_pct": "baterai vest (%)", "battery_v": "baterai vest (V)",
@@ -84,24 +86,47 @@ def _chain(blocks: list[dict]) -> dict | None:
     return head
 
 
+def _default_rule(ev: str, x: int, y: int) -> dict | None:
+    body = []
+    if ev in SOUNDS:
+        body.append({"type": "guardian_play_sound", "id": f"d_{ev}_snd",
+                     "fields": {"SOUND": SOUNDS[ev], "PRIORITY": str(SEVERITY.get(ev, 1))}})
+    if ev in ALARM_TYPES:
+        body.append({"type": "guardian_set_alarm", "id": f"d_{ev}_alarm"})
+    if ev not in NO_TELEGRAM:
+        body.append({"type": "guardian_notify_event", "id": f"d_{ev}_tg"})
+    if not body:
+        return None  # default tidak melakukan apa pun untuk event ini (mis. gps_lost: hanya di web)
+    return {"type": "guardian_when_event", "id": f"d_{ev}", "x": x, "y": y,
+            "fields": {"EVENT": ev}, "inputs": {"DO": {"block": _chain(body)}}}
+
+
 def default_workspace() -> dict:
     """Workspace yang meniru persis aksi default EventEngine (_default_actions)."""
-    tops = []
+    tops: list[dict] = []
     for ev in EVENT_LABELS:
-        body = []
-        if ev in SOUNDS:
-            body.append({"type": "guardian_play_sound", "id": f"d_{ev}_snd",
-                         "fields": {"SOUND": SOUNDS[ev], "PRIORITY": str(SEVERITY.get(ev, 1))}})
-        if ev in ALARM_TYPES:
-            body.append({"type": "guardian_set_alarm", "id": f"d_{ev}_alarm"})
-        if ev not in NO_TELEGRAM:
-            body.append({"type": "guardian_notify_event", "id": f"d_{ev}_tg"})
-        if not body:
-            continue  # default tidak melakukan apa pun untuk event ini (mis. gps_lost: hanya di web)
-        hat = {"type": "guardian_when_event", "id": f"d_{ev}", "x": 20, "y": 20 + len(tops) * 150,
-               "fields": {"EVENT": ev}, "inputs": {"DO": {"block": _chain(body)}}}
-        tops.append(hat)
+        rule = _default_rule(ev, 20, 20 + len(tops) * 150)
+        if rule:
+            tops.append(rule)
     return {"blocks": {"languageVersion": 0, "blocks": tops}}
+
+
+# event yang belum ada saat aturan disimpan oleh versi sebelum kunci "events" ikut disimpan
+ADDED_LATER = ("scream", "help_call", "distress", "listen")
+
+
+def add_new_events(ws: dict, known: list[str] | None) -> tuple[dict, list[str]]:
+    """Aturan tersimpan menggantikan aksi default, jadi event yang lahir sesudahnya tidak akan berbunyi atau
+    mengirim Telegram. Tambahkan aturan bawaannya sekali; `known` = event yang sudah ada saat aturan disimpan."""
+    known = [e for e in EVENT_LABELS if e not in ADDED_LATER] if known is None else known
+    tops = ws["blocks"]["blocks"]
+    used = {fieldv(t, "EVENT") for t in tops if isinstance(t, dict)}
+    added = [r for i, e in enumerate(EVENT_LABELS) if e not in known and e not in used
+             and (r := _default_rule(e, 860, 20 + i * 150))]
+    if not added:
+        return ws, []
+    return ({**ws, "blocks": {**ws["blocks"], "blocks": tops + added}},
+            [f"aturan bawaan ditambahkan untuk event baru: {EVENT_LABELS[fieldv(r, 'EVENT')]}" for r in added])
 
 
 # ---------------- aturan dari sebelum smart vest ----------------

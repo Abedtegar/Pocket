@@ -414,3 +414,21 @@ def test_migrate_glasses_workspace():
 def test_default_workspace_needs_no_migration():
     ws = B.default_workspace()
     assert B.migrate(ws) == (ws, [])
+
+
+def test_rules_saved_by_old_version_get_defaults_for_new_events(tmp_path):
+    """Tanpa ini teriakan minta tolong diam saja bila aturan kustom aktif dan disimpan sebelum event itu ada."""
+    async def go():
+        *_, run, _sp, _tg, _state, db = await make(tmp_path)
+        old = ws(when_event("panic", snd("a.wav")), when_event("scream", snd("b.wav"), bid="r2"))
+        await db.set_setting("automation", {"enabled": True, "workspace": old})
+        await run.load()
+        ours = [t["fields"]["EVENT"] for t in run.workspace["blocks"]["blocks"]]
+        assert ours == ["panic", "scream", "help_call", "distress"]         # milik user tidak diubah, listen tanpa aksi
+        assert any("minta tolong" in w for w in run.warnings)
+        # disimpan lagi tanpa aturan itu = keputusan user, jangan ditambahkan terus
+        await run.save(True, ws(when_event("panic", snd("a.wav"))))
+        await run.load()
+        assert len(run.workspace["blocks"]["blocks"]) == 1
+        await db.close()
+    asyncio.run(go())

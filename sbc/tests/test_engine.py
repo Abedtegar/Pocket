@@ -90,7 +90,7 @@ def test_telegram_format():
     msg = format_message(ev, ZoneInfo("Asia/Jakarta"))
     assert "Tombol darurat" in msg
     assert "22-11-2026 09:30:12" in msg
-    assert "q=-7.2800,112.7900 (GPS, 3 dtk lalu)" in msg
+    assert "q=-7.2800,112.7900 (GPS vest, 3 dtk lalu)" in msg
     assert "128 bpm" in msg
 
 

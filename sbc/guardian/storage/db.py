@@ -13,12 +13,12 @@ CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, ts TEXT NOT NULL, type TEXT NOT NULL,
   severity INTEGER NOT NULL, data TEXT, lat REAL, lon REAL,
   loc_src TEXT, snapshot TEXT, notified INTEGER DEFAULT 0,
-  acknowledged INTEGER DEFAULT 0
+  acknowledged INTEGER DEFAULT 0, audio TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS hr_samples (ts TEXT, bpm INTEGER, finger INTEGER);
 CREATE INDEX IF NOT EXISTS idx_hr_ts ON hr_samples(ts);
-CREATE TABLE IF NOT EXISTS gps_track (ts TEXT, lat REAL, lon REAL, sats INTEGER, hdop REAL);
+CREATE TABLE IF NOT EXISTS gps_track (ts TEXT, lat REAL, lon REAL, sats INTEGER, hdop REAL, src TEXT, acc_m REAL);
 CREATE INDEX IF NOT EXISTS idx_gps_ts ON gps_track(ts);
 CREATE TABLE IF NOT EXISTS power_samples (ts TEXT, voltage REAL, current_a REAL, power_w REAL, pct INTEGER);
 CREATE INDEX IF NOT EXISTS idx_power_ts ON power_samples(ts);
@@ -39,7 +39,10 @@ CREATE TABLE IF NOT EXISTS push_subs (
 );
 """
 
-ALARM_TYPES = ("panic", "weapon", "hr_high", "hr_low")
+# kolom yang ditambahkan setelah database di lapangan dibuat: (tabel, kolom, tipe)
+NEW_COLUMNS = (("events", "audio", "TEXT"), ("gps_track", "src", "TEXT"), ("gps_track", "acc_m", "REAL"))
+
+ALARM_TYPES = ("panic", "weapon", "hr_high", "hr_low", "help_call", "distress")
 
 
 def _event_row(row: aiosqlite.Row) -> dict:
@@ -63,6 +66,10 @@ class Database:
         await self.conn.execute("PRAGMA journal_mode=WAL")
         await self.conn.execute("PRAGMA synchronous=NORMAL")
         await self.conn.executescript(SCHEMA)
+        for table, col, type_ in NEW_COLUMNS:
+            async with self.conn.execute(f"PRAGMA table_info({table})") as cur:
+                if col not in [r["name"] for r in await cur.fetchall()]:
+                    await self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {type_}")
         await self.conn.commit()
 
     async def close(self) -> None:
@@ -124,6 +131,10 @@ class Database:
         await self.conn.execute("UPDATE events SET notified = 1 WHERE id = ?", (ev_id,))
         await self.conn.commit()
 
+    async def set_event_audio(self, ev_id: str, rel: str) -> None:
+        await self.conn.execute("UPDATE events SET audio = ? WHERE id = ?", (rel, ev_id))
+        await self.conn.commit()
+
     async def unacked_alarms(self, hours: float = 24) -> int:
         q = ",".join("?" * len(ALARM_TYPES))
         async with self.conn.execute(
@@ -140,12 +151,14 @@ class Database:
         return await self._all("SELECT ts, bpm, finger FROM hr_samples WHERE ts >= ? ORDER BY ts",
                                (self._since(minutes),))
 
-    async def add_gps(self, ts: str, lat: float, lon: float, sats: int, hdop: float | None) -> None:
-        await self.conn.execute("INSERT INTO gps_track VALUES (?,?,?,?,?)", (ts, lat, lon, sats, hdop))
+    async def add_gps(self, ts: str, lat: float, lon: float, sats: int, hdop: float | None,
+                      src: str = "gps", acc_m: float | None = None) -> None:
+        await self.conn.execute("INSERT INTO gps_track (ts, lat, lon, sats, hdop, src, acc_m) VALUES (?,?,?,?,?,?,?)",
+                                (ts, lat, lon, sats, hdop, src, acc_m))
         await self.conn.commit()
 
     async def track_since(self, minutes: float) -> list[dict]:
-        return await self._all("SELECT ts, lat, lon, sats, hdop FROM gps_track WHERE ts >= ? ORDER BY ts",
+        return await self._all("SELECT ts, lat, lon, sats, hdop, src, acc_m FROM gps_track WHERE ts >= ? ORDER BY ts",
                                (self._since(minutes),))
 
     async def add_power(self, ts: str, v: float, a: float, w: float, pct: int | None) -> None:

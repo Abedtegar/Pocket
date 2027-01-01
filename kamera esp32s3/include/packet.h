@@ -10,8 +10,8 @@
 namespace packet {
 
 enum Type : uint8_t {
-  T_FRAME = 0x01, T_STATUS = 0x02, T_CAMERA_STATE = 0x03, T_LOG = 0x04,  // XIAO -> Pi
-  T_CAMERA_SET = 0x10, T_CMD = 0x11,                                     // Pi -> XIAO
+  T_FRAME = 0x01, T_STATUS = 0x02, T_CAMERA_STATE = 0x03, T_LOG = 0x04, T_AUDIO = 0x05,  // XIAO -> Pi
+  T_CAMERA_SET = 0x10, T_CMD = 0x11,                                                     // Pi -> XIAO
 };
 
 static const size_t HEADER_SIZE = 16;
@@ -39,6 +39,14 @@ inline void writeHeader(uint8_t out[HEADER_SIZE], uint8_t type, uint16_t seq, co
   uint32_t crc = crc32(crc32(0, out + 4, 8), payload, len);
   memcpy(out + 12, &crc, 4);
 }
+
+// Isi paket T_AUDIO: nomor sampel pertama u32 + PCM16 mono 16 kHz.
+static const size_t AUDIO_SAMPLES = 512;  // 32 ms
+struct Audio {
+  uint32_t first;
+  int16_t pcm[AUDIO_SAMPLES];
+};
+static_assert(sizeof(Audio) == 4 + AUDIO_SAMPLES * 2, "isi paket audio harus rapat");
 
 // Penerima untuk perintah dari Pi (isi kecil). Paket rusak / terlalu besar dilewati.
 template <size_t MAX>

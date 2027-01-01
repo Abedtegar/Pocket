@@ -12,9 +12,18 @@ MAGIC = b"GDV1"
 HEADER = struct.Struct("<4sBBHII")
 MAX_PAYLOAD = 262144
 
-T_FRAME, T_STATUS, T_CAMERA_STATE, T_LOG = 0x01, 0x02, 0x03, 0x04   # XIAO -> Pi
+T_FRAME, T_STATUS, T_CAMERA_STATE, T_LOG, T_AUDIO = 0x01, 0x02, 0x03, 0x04, 0x05   # XIAO -> Pi
 T_CAMERA_SET, T_CMD = 0x10, 0x11                                    # Pi -> XIAO
-TYPES = {T_FRAME, T_STATUS, T_CAMERA_STATE, T_LOG, T_CAMERA_SET, T_CMD}
+TYPES = {T_FRAME, T_STATUS, T_CAMERA_STATE, T_LOG, T_AUDIO, T_CAMERA_SET, T_CMD}
+
+
+def encode_audio(first_sample: int, pcm: bytes) -> bytes:
+    """Isi paket T_AUDIO: nomor sampel pertama u32 + PCM16 mono 16 kHz."""
+    return struct.pack("<I", first_sample & 0xFFFFFFFF) + pcm
+
+
+def decode_audio(payload: bytes) -> tuple[int, bytes]:
+    return struct.unpack_from("<I", payload)[0], payload[4:]
 
 
 def encode(type_: int, payload: bytes, seq: int = 0) -> bytes:

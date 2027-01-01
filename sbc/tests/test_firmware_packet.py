@@ -22,6 +22,14 @@ int main(int argc, char **argv) {
     packet::writeHeader(h, 0x01, 0xBEEF, in.data(), in.size());
     fwrite(h, 1, 16, stdout);
     fwrite(in.data(), 1, in.size(), stdout);
+  } else if (argv[1][0] == 'a') {
+    packet::Audio a;
+    a.first = 0x01020304;
+    for (size_t i = 0; i < packet::AUDIO_SAMPLES; i++) a.pcm[i] = (int16_t)(i * 50 - 9000);
+    uint8_t h[16];
+    packet::writeHeader(h, packet::T_AUDIO, 1, (const uint8_t *)&a, sizeof(a));
+    fwrite(h, 1, 16, stdout);
+    fwrite(&a, 1, sizeof(a), stdout);
   } else {
     static packet::Parser<1024> p;
     for (uint8_t b : in)
@@ -61,3 +69,13 @@ def test_python_commands_are_read_by_firmware(exe):
     # a[:18] = paket terpotong: paket berikutnya tertelan dulu, tetapi tetap keluar
     for junk in (b"", b"GDGDV", bytes(bad), P.encode(P.T_CMD, b"x" * 1025), a[:18]):
         assert run(exe, "d", junk + a + b) == want, junk
+
+
+def test_firmware_audio_is_read_by_python(exe):
+    (typ, payload), = P.Decoder().feed(run(exe, "a", b""))
+    first, pcm = P.decode_audio(payload)
+    assert (typ, first, len(pcm)) == (P.T_AUDIO, 0x01020304, 1024)
+    assert int.from_bytes(pcm[2:4], "little", signed=True) == 50 - 9000
+    import re
+    from guardian.audio.mic import RATE
+    assert int(re.search(r"#define MIC_RATE (\d+)", (INC / "config.h").read_text())[1]) == RATE

@@ -1,6 +1,7 @@
 """WebSocket /ws (dashboard): `status` 1 Hz, `event` / `event_update`, dan `dets` (kotak deteksi, real-time).
 
 /ws/alarm: hanya alarm, untuk layanan latar belakang APK (hemat kuota dan baterai). /ws/talk: bicara langsung.
+/ws/listen: dengar langsung (docs/RANCANGAN_HP_ANAK_DAN_SUARA.md bagian 4.2).
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import time
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from ..audio.listen import RATE, ListenBusy, ListenUnavailable, is_local, ulaw8k
 from ..outputs.talk import TalkBusy, TalkUnavailable
 from ..outputs.webpush import build_payload, shows_popup
 from .auth import ws_authorized
@@ -141,3 +143,57 @@ async def talk_endpoint(ws: WebSocket):
                 await ws.close()
             except Exception:
                 pass
+
+
+@router.websocket("/ws/listen")
+async def listen_endpoint(ws: WebSocket):
+    """Server: {"type":"ready","rate","codec"} lalu potongan biner; {"type":"done","seconds"}. Klien: "stop"."""
+    if not ws_authorized(ws):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    ctx = ws.app.state.ctx
+    listen = ctx.listen
+    try:
+        if listen is None:
+            raise ListenUnavailable("mikrofon tidak tersedia")
+        listen.start()
+    except ListenBusy as e:
+        await ws.close(code=4409, reason=str(e))
+        return
+    except ListenUnavailable as e:
+        await ws.close(code=4503, reason=str(e))
+        return
+    local = is_local(ws.scope)
+    gone = asyncio.ensure_future(_until_stop(ws))
+    try:
+        await ctx.engine.emit("listen", {"via": "hotspot" if local else "internet"}, force=True)
+        await ws.send_json({"type": "ready", "codec": "pcm" if local else "ulaw", "rate": RATE if local else RATE // 2,
+                            "max_s": listen.max_s})
+        while not gone.done():
+            pcm = await listen.read(2 if local else 4)   # 64 / 128 ms per pesan
+            if pcm is None:
+                break
+            await asyncio.wait_for(ws.send_bytes(pcm if local else ulaw8k(pcm)), 10)
+    except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+        pass
+    except Exception:
+        log.exception("websocket listen error")
+    finally:
+        gone.cancel()
+        seconds = round(listen.stop())
+        try:
+            await ws.send_json({"type": "done", "seconds": seconds})
+            await ws.close()
+        except Exception:
+            pass
+
+
+async def _until_stop(ws: WebSocket) -> None:
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg.get("type") == "websocket.disconnect" or msg.get("text") == "stop":
+                return
+    except RuntimeError:
+        return

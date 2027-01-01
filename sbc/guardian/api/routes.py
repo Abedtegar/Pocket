@@ -180,6 +180,8 @@ async def put_settings(request: Request, body: dict = Body(...)):
     ctx.cfg.merge(clean)
     if "speaker" in clean and ctx.speaker is not None and ctx.cfg.get("speaker.volume_pct") is not None:
         await asyncio.to_thread(ctx.speaker.set_volume, int(ctx.cfg.get("speaker.volume_pct")))
+    if "mic" in clean and ctx.mic is not None:
+        ctx.mic.apply()
     overrides = await ctx.db.get_setting("config_overrides", {}) or {}
     await ctx.db.set_setting("config_overrides", deep_merge(overrides, clean))
     return ctx.cfg.editable_view()
@@ -355,6 +357,14 @@ async def snapshot_file(path: str, request: Request):
     if p is None:
         raise HTTPException(404, "snapshot tidak ditemukan")
     return FileResponse(p, media_type="image/jpeg")
+
+
+@router.get("/audio/{path:path}")
+async def audio_file(path: str, request: Request):
+    p = ctx_of(request).audio.resolve(path)
+    if p is None:
+        raise HTTPException(404, "rekaman tidak ditemukan (dihapus setelah beberapa hari)")
+    return FileResponse(p, media_type="audio/ogg")
 
 
 # ---------------- uji ----------------

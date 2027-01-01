@@ -91,6 +91,25 @@ camera:
     denoise: false
     roi: null              # [x, y, w, h] fraksi 0-1, null = seluruh frame
 
+mic:                       # mikrofon XIAO lewat USB kamera (docs/RANCANGAN_HP_ANAK_DAN_SUARA.md bagian 4)
+  enabled: true            # false = mikrofon mati total (juga bisa dari web)
+  mute_tail_s: 0.3         # selama speaker berbunyi + sekian detik: dengar langsung hening, deteksi diabaikan
+  listen_max_s: 300        # batas satu sesi dengar langsung
+  listen_sound: listen.wav # bunyi pendek di vest saat mulai didengarkan
+  clip_before_s: 10        # rekaman kejadian: sebelum dan sesudah. Selain itu suara hanya ada di RAM
+  clip_after_s: 10
+  telegram: true           # rekaman ikut dikirim ke Telegram (salinan di sana TIDAK terhapus setelah retention_days)
+  sensitivity: normal      # deteksi teriakan: normal | ramai | mati (bisa dari web)
+  model: ../model/suara/yamnet.onnx       # teriakan dan tangisan (dibuat model/suara/build_yamnet.py)
+  word_model: ../model/suara/tolong.onnx  # kata "tolong"; belum ada -> bagian itu dilewati (tools/train_tolong.py)
+  min_db: -40              # di bawah kekerasan ini (dBFS) tidak diperiksa walau sekitarnya hening. VERIFIKASI
+  distress_window_s: 30    # teriakan + detak tinggi / benda tajam dalam sekian detik = alarm
+  help_count: 2            # "tolong" sebanyak ini ...
+  help_window_s: 5         # ... dalam sekian detik = alarm
+  nice: 5                  # prioritas proses suara (vision: 10)
+  cpus: []                 # [] = semua core
+  threads: 1
+
 heart_rate:
   high_bpm: 120            # K5: tebakan awal
   low_bpm: 45
@@ -104,6 +123,15 @@ gps:
   port: /dev/ttyS5         # UART5 PH2/PH3 (pin 11/13), overlay ph-uart5
   baud: 9600
   stale_s: 30
+
+child:                     # HP anak: lokasinya didahulukan selama dekat vest (RANCANGAN_HP_ANAK_DAN_SUARA.md bagian 3)
+  beacon: true             # pancarkan kode BLE selama ada HP anak yang dipasangkan. VERIFIKASI bersama band
+  code_s: 60               # kode dan alamat BLE berganti tiap sekian detik
+  near_s: 60               # tanpa kode sah / hotspot selama ini, HP dianggap jauh
+  max_acc_m: 100           # HP lebih buruk dari ini -> GPS vest bila ada; juga tidak memicu zona
+  move_s: 10               # jarak laporan HP saat bergerak
+  idle_s: 20               # dan saat diam
+  stale_s: 45              # lokasi HP lebih tua dari ini tidak dipakai (harus > 2 x idle_s)
 
 panic:
   enabled: true
@@ -152,6 +180,10 @@ alerts:
     gps_lost: 300
     battery_low: 600
     battery_critical: 300
+    scream: 60             # teriakan / tangisan saja: dashboard + rekaman
+    help_call: 30          # "tolong" diteriakkan berulang
+    distress: 60           # teriakan + detak tinggi atau benda tajam
+    listen: 0              # catatan dengar langsung dipakai
     custom: 10             # event dari blok 'catat event' (per judul)
 
 telegram:
@@ -210,6 +242,7 @@ network:
 storage:
   db: data/guardian.db
   snapshot_dir: data/snapshots
+  audio_dir: data/audio    # rekaman kejadian (Ogg Opus), dihapus bersama foto
   retention_days: 7        # K8
 
 recorder:

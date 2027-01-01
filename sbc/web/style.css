@@ -136,6 +136,10 @@ main { position: relative; flex: 1 1 auto; min-height: 0; }
 .voice__side { flex: 1; padding-top: 30px; min-width: 0; }
 .voice__bar { height: 6px; border-radius: 10px; background: var(--muted); overflow: hidden; }
 .voice__fill { width: 0; height: 100%; border-radius: 10px; background: var(--record); transition: width .08s linear; }
+.listen { display: flex; align-items: center; gap: 12px; } .listen__text { flex: 1; min-width: 0; }
+.listen__title { margin: 0; font-size: 13px; font-weight: 600; color: var(--neutral-800); } .listen .note { margin: 2px 0 6px; }
+#listen-btn.live { background: var(--record); color: #fff; } #listen-btn.wait { opacity: .6; }
+.clip { display: block; width: 100%; max-width: 320px; height: 36px; margin: 6px 0; }
 /* DESAIN SEMENTARA: pengingat alarm di Live */
 .alarm-strip { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-card); background: var(--red); color: #fff; font-size: 13px; font-weight: 600; text-align: left; }
 .alarm-strip span { flex: 1; } .alarm-strip b { text-decoration: underline; }

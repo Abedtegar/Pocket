@@ -38,6 +38,16 @@ def _stamp(cert, key):
         return None
 
 
+def mark_local(app):
+    """Tandai permintaan yang masuk lewat HTTPS hotspot (`scope["guideo_local"]`).
+
+    Dipakai untuk memutuskan HP anak dekat vest. Alamat IP tidak bisa dipakai: port 8000 percaya X-Forwarded-For.
+    """
+    async def local(scope, receive, send):
+        await app({**scope, "guideo_local": True}, receive, send)
+    return local
+
+
 async def run(cfg, app) -> None:
     """Menunggu sertifikat ada, melayani HTTPS, dan memuat ulang sertifikat yang diperpanjang tanpa restart."""
     cert, key = cfg.path(cfg.get("api.https.cert")), cfg.path(cfg.get("api.https.key"))
@@ -49,7 +59,7 @@ async def run(cfg, app) -> None:
         seen = _stamp(cert, key)
         if seen is not None:
             try:
-                conf = uvicorn.Config(app, log_level="warning", lifespan="off",
+                conf = uvicorn.Config(mark_local(app), log_level="warning", lifespan="off",
                                       ssl_certfile=str(cert), ssl_keyfile=str(key))
                 conf.load()
                 sock = _bind(host, port)

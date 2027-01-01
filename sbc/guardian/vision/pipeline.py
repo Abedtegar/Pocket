@@ -101,6 +101,7 @@ class VisionPipeline(threading.Thread):
         self._fps = 0.0
         self._last_done = 0.0
         self._dets_at: float | None = None  # monotonic; hasil deteksi terakhir yang masih tercatat di state
+        self.candidate_at = 0.0  # time.time(); kandidat benda tajam terakhir (dipakai alarm suara)
         self._last_view = 0.0  # monotonic; terakhir kali ada yang mengambil JPEG
         self.thermal = ThermalGovernor()
         self.rate = AdaptiveRate()
@@ -212,6 +213,7 @@ class VisionPipeline(threading.Thread):
             return
         dets = res["dets"]
         if res["candidate"]:
+            self.candidate_at = time.time()
             self.rate.saw_candidate(self.cfg, time.monotonic())
         passed, best = False, None
         if detect:

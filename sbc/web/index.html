@@ -9,7 +9,7 @@
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
-  <link rel="stylesheet" href="/style.css?v=12">
+  <link rel="stylesheet" href="/style.css?v=13">
 </head>
 <body>
 <!-- Pustaka ikon: dipakai lewat elemen use di bawah -->
@@ -84,6 +84,12 @@
           <p id="talk-msg" class="note">Tahan tombol lalu bicara: suara Anda keluar di speaker anak (jeda ±0,5 detik).</p>
         </div>
       </div>
+      <!-- DESAIN SEMENTARA: dengar langsung -->
+      <div class="listen">
+        <div class="listen__text"><p class="listen__title">Dengar sekitar anak</p><p id="listen-msg" class="note"></p>
+          <div class="voice__bar"><div class="voice__fill" id="listen-level"></div></div></div>
+        <button id="listen-btn" class="btn btn--sm" type="button">Dengarkan</button>
+      </div>
     </section>
 
     <!-- ======================= PETA ======================= -->
@@ -101,6 +107,7 @@
           <span class="loc-card__meta"><svg class="ic ic-13"><use href="#i-reload"/></svg><span id="map-updated">–</span></span>
           <a class="link-btn hidden" id="map-open" target="_blank" rel="noopener"><svg class="ic ic-13"><use href="#i-open"/></svg>Buka Maps</a>
         </div>
+        <p class="note" id="map-src"></p>
       </div>
     </section>
 
@@ -134,6 +141,8 @@
           <option value="">Semua jenis</option>
           <option value="panic">Panic</option>
           <option value="weapon">Senjata</option>
+          <option value="distress">Teriakan + tanda bahaya</option><option value="help_call">Minta tolong</option>
+          <option value="scream">Teriakan / tangisan</option><option value="listen">Dengar langsung</option>
           <option value="hr_high">Detak tinggi</option>
           <option value="hr_low">Detak rendah</option>
           <option value="zone_enter">Zona rawan</option>
@@ -154,6 +163,8 @@
       <div class="stat-grid">
         <div class="card stat"><p class="stat__label">Kamera vest</p><p class="stat__value" id="s-camera">–</p><p class="note" id="s-camera-sub"></p></div>
         <div class="card stat"><p class="stat__label">Band detak jantung</p><p class="stat__value" id="s-band">–</p><p class="note" id="s-band-sub"></p></div>
+        <div class="card stat"><p class="stat__label">Mikrofon vest</p><p class="stat__value" id="s-mic">–</p><p class="note" id="s-mic-sub"></p></div>
+        <div class="card stat"><p class="stat__label">HP anak</p><p class="stat__value" id="s-child">–</p><p class="note" id="s-child-sub"></p></div>
         <div class="card stat"><p class="stat__label">Baterai vest</p><p class="stat__value"><span id="s-pct">–</span><small>%</small></p><p class="note" id="s-power"></p></div>
         <div class="card stat"><p class="stat__label">Sinyal modem 4G</p>
           <p class="stat__value"><span id="s-bars" class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="s-signal">–</span><small>dBm</small></p><p class="note" id="s-signal-sub"></p></div>
@@ -270,6 +281,14 @@
           <div class="field"><label>Shutdown (%)</label><input type="number" name="power.shutdown_pct" min="0" max="30"></div>
           <div class="field"><label>Kapasitas (mAh)</label><input type="number" name="power.capacity_mah" min="0" max="100000"></div>
         </div>
+        <div class="card"><h3 class="card__title">Mikrofon vest</h3>
+          <label class="check"><input type="checkbox" name="mic.enabled"> aktifkan mikrofon</label>
+          <div class="field"><label>Deteksi teriakan dan tangisan</label><select name="mic.sensitivity">
+            <option value="normal">Normal</option><option value="ramai">Tempat ramai (lebih jarang salah)</option>
+            <option value="mati">Mati</option></select></div>
+          <p class="note">Suara hanya disimpan saat ada kejadian: ±10 detik sebelum dan sesudahnya, dihapus otomatis setelah 7 hari.
+            Rekaman yang sudah dikirim ke Telegram tidak ikut terhapus. Mikrofon juga menangkap suara orang lain di sekitar anak.</p>
+        </div>
         <div class="card"><h3 class="card__title">Lain-lain</h3>
           <div class="field"><label>Kamera dianggap offline setelah (s)</label><input type="number" name="camera.offline_timeout_s" min="3" max="300"></div>
           <div class="field"><label>Band dianggap offline setelah (s)</label><input type="number" name="band.offline_timeout_s" min="5" max="300"></div>
@@ -280,6 +299,14 @@
         <button type="submit" class="btn btn--save">Simpan pengaturan</button>
         <p id="settings-msg" class="note"></p>
       </form>
+
+      <!-- DESAIN SEMENTARA: HP anak -->
+      <div class="card"><h3 class="card__title">HP anak</h3>
+        <p class="note" id="child-state">Memeriksa…</p>
+        <div class="btn-row"><button class="btn btn--danger btn--sm hidden" id="child-remove" type="button">Lepas HP anak</button></div>
+        <p class="note">Pasangkan dari HP anak: pasang aplikasi GUIDEO di sana, buka Pengaturan, lalu pilih peran "HP anak".
+          Selama HP itu di dekat vest, lokasinya dipakai menggantikan GPS vest.</p>
+      </div>
 
       <!-- DESAIN SEMENTARA: kartu notifikasi HP -->
       <div class="card"><h3 class="card__title">Notifikasi HP</h3>
@@ -298,6 +325,8 @@
         <div class="field field--gap"><label for="test-event">Kejadian</label>
           <select id="test-event">
             <option value="panic">Panic</option><option value="weapon">Senjata</option>
+            <option value="distress">Teriakan + tanda bahaya</option><option value="help_call">Minta tolong</option>
+            <option value="scream">Teriakan / tangisan</option>
             <option value="hr_high">Detak tinggi</option><option value="hr_low">Detak rendah</option>
             <option value="zone_enter">Zona rawan</option><option value="camera_offline">Kamera terputus</option><option value="band_offline">Band terputus</option>
             <option value="gps_lost">GPS hilang</option><option value="battery_low">Baterai rendah</option>
@@ -366,6 +395,7 @@
         <div><h2 class="alarm__title" id="alarm-title">Alarm</h2><p class="alarm__time" id="alarm-time"></p></div></div>
       <img id="alarm-photo" class="alarm__photo hidden" alt="Foto saat kejadian">
       <p class="alarm__detail" id="alarm-detail"></p>
+      <audio id="alarm-audio" class="clip hidden" controls preload="none"></audio>
       <button class="btn btn--block alarm__ack" id="alarm-ack" type="button">Tandai ditangani</button>
       <div class="btn-row"><a class="btn btn--ghost btn--grow hidden" id="alarm-maps" target="_blank" rel="noopener">Buka Maps</a>
         <button class="btn btn--ghost btn--grow" id="alarm-close" type="button">Tutup</button></div>
@@ -377,8 +407,9 @@
 </div>
 
   <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
-  <script src="/app.js?v=15"></script>
+  <script src="/app.js?v=16"></script>
   <script src="/automation.js?v=11"></script>
   <script src="/talk.js?v=9"></script>
+  <script src="/listen.js?v=1"></script>
 </body>
 </html>

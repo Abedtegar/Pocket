@@ -21,12 +21,17 @@ TITLES = {
     "battery_low": "🔋 [BATERAI] Baterai vest rendah",
     "battery_critical": "🪫 [BATERAI] Baterai vest kritis",
     "gps_lost": "🛰️ [GPS] Sinyal GPS hilang",
+    "scream": "🔊 [SUARA] Terdengar teriakan atau tangisan",
+    "help_call": "🆘 [SUARA] Terdengar teriakan minta tolong",
+    "distress": "🆘 [BAHAYA] Teriakan disertai tanda bahaya lain",
+    "listen": "👂 [DENGAR] Dengar langsung dipakai",
     "test": "✅ [UJI] Pesan uji Guardian",
     "custom": "📝 [ATURAN]",
 }
 OFFLINE_REASON = {"usb": "kabel USB kamera terputus", "sensor": "sensor kamera rusak", "no_frame": "tidak ada gambar",
                   "ble": "di luar jangkauan atau mati", "no_data": "tidak mengirim data"}
-LOC_SRC = {"gps": "GPS", "last_known": "lokasi terakhir", "none": "tidak ada"}
+DISTRESS_WITH = {"hr": "detak jantung tinggi", "weapon": "benda tajam terlihat"}
+LOC_SRC = {"gps": "GPS vest", "phone": "HP anak", "last_known": "lokasi terakhir", "none": "tidak ada"}
 
 
 def format_message(ev: dict, now_tz) -> str:
@@ -41,6 +46,10 @@ def format_message(ev: dict, now_tz) -> str:
     lines = [title, f"Waktu: {t}"]
     if ev["type"] == "weapon" and data.get("label"):
         lines.append(f"Objek: {data['label']} ({float(data.get('conf', 0)) * 100:.0f}%)")
+    if ev["type"] == "panic" and data.get("source") == "phone":
+        lines.append("Dari: HP anak")
+    if ev["type"] == "distress" and data.get("with"):
+        lines.append(f"Bersama: {DISTRESS_WITH.get(data['with'], data['with'])}")
     if ev["type"] == "zone_enter" and data.get("zone"):
         lines.append(f"Zona: {data['zone']} (radius {data.get('radius_m')} m)")
     if ev["type"] in ("battery_low", "battery_critical") and data.get("pct") is not None:
@@ -60,10 +69,11 @@ def format_message(ev: dict, now_tz) -> str:
 
 
 class Telegram:
-    def __init__(self, cfg, db, snapshots):
+    def __init__(self, cfg, db, snapshots, audio=None):
         self.cfg = cfg
         self.db = db
         self.snapshots = snapshots
+        self.audio = audio  # AudioStore: rekaman kejadian
         self.token = cfg.env["TELEGRAM_TOKEN"]
         self.chat_id = cfg.env["TELEGRAM_CHAT_ID"]
         self.enabled = bool(cfg.get("telegram.enabled", True) and self.token and self.chat_id)
@@ -111,7 +121,7 @@ class Telegram:
         else:
             await self.send_text(text)
         if ev.get("lat") is not None and ev["type"] in ("panic", "weapon", "hr_high", "hr_low",
-                                                         "battery_critical", "zone_enter"):
+                                                         "battery_critical", "zone_enter", "help_call", "distress"):
             await self._call("sendLocation", {"chat_id": self.chat_id, "latitude": ev["lat"],
                                               "longitude": ev["lon"]})
 
@@ -124,6 +134,24 @@ class Telegram:
         except Exception as e:
             log.warning("Telegram gagal, masuk outbox: %s", e)
             await self.db.outbox_add(self.cfg.now_iso(), {"event": ev})
+            return False
+
+    async def _send_audio(self, rel: str, caption: str) -> None:
+        path = self.audio.resolve(rel) if self.audio else None
+        if path is None:  # sudah dihapus retensi
+            return
+        await self._call("sendVoice", {"chat_id": self.chat_id, "caption": caption[:1024]},
+                         files={"voice": (path.name, path.read_bytes(), "audio/ogg")})
+
+    async def send_clip(self, rel: str, caption: str) -> bool:
+        """Kirim rekaman kejadian (Ogg Opus); gagal -> outbox."""
+        try:
+            async with self._lock:
+                await self._send_audio(rel, caption)
+            return True
+        except Exception as e:
+            log.warning("rekaman gagal dikirim ke Telegram, masuk outbox: %s", e)
+            await self.db.outbox_add(self.cfg.now_iso(), {"audio": rel, "text": caption})
             return False
 
     async def outbox_worker(self, bus=None) -> None:
@@ -141,6 +169,8 @@ class Telegram:
                     async with self._lock:
                         if ev:
                             await self._send_event(ev)
+                        elif row["payload"].get("audio"):
+                            await self._send_audio(row["payload"]["audio"], row["payload"].get("text", ""))
                         else:
                             await self.send_text(row["payload"].get("text", ""))
                 except Exception as e:

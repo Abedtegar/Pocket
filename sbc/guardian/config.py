@@ -28,7 +28,9 @@ EDITABLE: dict[str, list[str] | None] = {
     "band": ["offline_timeout_s"],
     "gps": ["stale_s"],
     "speaker": ["volume_pct"],
+    "mic": ["enabled", "sensitivity"],
 }
+CHOICES = {"mic.sensitivity": ("normal", "ramai", "mati")}
 
 
 def deep_merge(base: dict, extra: dict) -> dict:
@@ -129,7 +131,7 @@ class Config:
             allowed = EDITABLE[sec]
             current = self.section(sec)
             for k, v in values.items():
-                if allowed is not None and k not in allowed:
+                if (allowed is not None and k not in allowed) or v not in CHOICES.get(f"{sec}.{k}", (v,)):
                     continue
                 old = current.get(k)
                 if isinstance(old, dict) and isinstance(v, dict):

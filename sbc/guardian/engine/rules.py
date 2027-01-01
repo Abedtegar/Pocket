@@ -5,6 +5,7 @@ import asyncio
 import logging
 import time
 
+from ..location import stale_s
 from .zones import ZoneTracker
 
 log = logging.getLogger(__name__)
@@ -108,7 +109,8 @@ def band_offline_reason(st: dict, now: float, timeout: float, started: float, gr
 
 
 class RuleRunner:
-    def __init__(self, cfg, state, bus, engine, db):
+    def __init__(self, cfg, state, bus, engine, db, before_tick=lambda: None):
+        self.before_tick = before_tick      # memperbarui lokasi terpilih (location.py) sebelum aturan dibaca
         self.cfg = cfg
         self.state = state
         self.bus = bus
@@ -122,6 +124,10 @@ class RuleRunner:
         self.zones = ZoneTracker()
         self._last_hr_store = 0.0
         self._last_gps_store = 0.0
+        self._stored_fix = None
+        self._zone_src: str | None = None
+        self._zone_fix = None
+        self._zone_points = 2
         self._last_power_store = 0.0
         self._shutdown_started = False
 
@@ -186,31 +192,44 @@ class RuleRunner:
 
     async def _tick(self) -> None:
         now = time.time()
+        self.before_tick()
         st = self.state.snapshot()
         await self._check_link("camera", camera_offline_reason, self.camera_offline, st, now)
         if st["band"].get("enabled"):
             await self._check_link("band", band_offline_reason, self.band_offline, st, now)
 
         # GPS
-        if self.cfg.get("gps.enabled", True):
-            gps = st["gps"]
-            stale = float(self.cfg.get("gps.stale_s", 30))
+        gps = st["gps"]
+        if self.cfg.get("gps.enabled", True) or gps.get("enabled"):
+            stale = stale_s(self.cfg, gps.get("src"))
             fix_ts = gps.get("fix_ts")
             fresh = fix_ts is not None and now - fix_ts <= stale and gps.get("fix")
             in_grace = now - self.state.started < stale
             if self.gps_lost.update(not fresh and not in_grace):
                 age = None if fix_ts is None else int(now - fix_ts)
                 await self.engine.emit("gps_lost", {"last_fix_age_s": age})
-            if fresh:
+            if fresh and self._zone_ready(gps):
                 for z in self.zones.update(gps["lat"], gps["lon"]):
                     await self.engine.emit("zone_enter", {"zone_id": z["id"], "zone": z["name"],
                                                           "radius_m": z["radius_m"],
                                                           "distance_m": z["distance_m"]},
                                            cooldown_key=f"zone_enter:{z['id']}")
-                if now - self._last_gps_store >= 10:
-                    self._last_gps_store = now
-                    await self.db.add_gps(self.cfg.now_iso(), gps["lat"], gps["lon"],
-                                          gps.get("sats") or 0, gps.get("hdop"))
+            if fresh and now - self._last_gps_store >= 10 and fix_ts != self._stored_fix:
+                self._last_gps_store, self._stored_fix = now, fix_ts
+                await self.db.add_gps(self.cfg.now_iso(), gps["lat"], gps["lon"], gps.get("sats") or 0,
+                                      gps.get("hdop"), gps.get("src") or "gps", gps.get("acc_m"))
+
+    def _zone_ready(self, gps: dict) -> bool:
+        """Zona tidak diperiksa dengan lokasi yang terlalu kasar, dan setelah sumber berganti (HP anak <-> GPS vest)
+        baru diperiksa pada titik kedua dari sumber yang sama: selisih dua alat bukan perpindahan anak."""
+        src, fix = gps.get("src"), gps.get("fix_ts")
+        if src != self._zone_src:
+            self._zone_points = 0 if self._zone_src else 2
+            self._zone_src, self._zone_fix = src, None
+        if fix != self._zone_fix:
+            self._zone_fix = fix
+            self._zone_points += 1
+        return self._zone_points >= 2 and (gps.get("acc_m") or 0) <= float(self.cfg.get("child.max_acc_m", 100))
 
     async def _check_link(self, name: str, reason_of, rule: TransitionRule, st: dict, now: float) -> None:
         c = self.cfg.section(name)

@@ -21,8 +21,14 @@ def build_status(ctx) -> dict:
         | {"data_age_s": _age(band["last_data"])},
         "stream": {"connected": s["connected"], "fps": s["fps"], "frame_age_s": _age(s["last_frame"])},
         "hr": {"bpm": hr["bpm"], "finger": hr["finger"], "age_s": _age(hr["ts"])},
-        "gps": {"enabled": ctx.cfg.get("gps.enabled", True), "fix": gps["fix"], "lat": gps["lat"],
-                "lon": gps["lon"], "sats": gps["sats"], "hdop": gps["hdop"], "fix_age_s": _age(gps["fix_ts"])},
+        "gps": {"enabled": ctx.cfg.get("gps.enabled", True) or gps["enabled"], "fix": gps["fix"], "lat": gps["lat"],
+                "lon": gps["lon"], "sats": gps["sats"], "hdop": gps["hdop"], "fix_age_s": _age(gps["fix_ts"]),
+                "src": gps["src"], "acc_m": gps["acc_m"]},
+        "child": {k: st["child"][k] for k in ("paired", "name", "near", "near_via", "acc_m", "battery", "beacon")}
+        | {"seen_age_s": _age(st["child"]["last_seen"])},
+        "mic": {k: st["mic"][k] for k in ("enabled", "live", "hw_ok", "dropped", "lost_ms", "listening", "model_ok",
+                                          "word_ok", "error", "level_db", "noise_db")}
+        | {"sensitivity": ctx.cfg.get("mic.sensitivity", "normal")},
         "power": {k: pw.get(k) for k in ("enabled", "voltage", "current_a", "power_w", "pct", "level",
                                          "remaining_h", "fake")},
         "vision": {"enabled": v["enabled"], "model_ok": v["model_ok"], "fps": v["fps"],

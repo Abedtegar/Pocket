@@ -5,6 +5,7 @@
 #include "camera.h"
 #include "camera_tuning.h"
 #include "config.h"
+#include "mic.h"
 #include "packet.h"
 
 static SemaphoreHandle_t g_tx_lock = nullptr;
@@ -60,8 +61,10 @@ static void sendStatus() {
   doc["cam_ok"] = camera::ok();
   doc["fps"] = roundf(camera::fps() * 10) / 10;
   doc["dropped"] = camera::dropped();
+  doc["mic_ok"] = mic::ok();
+  doc["mic_dropped"] = mic::dropped();
   doc["fw"] = FW_VERSION;
-  char buf[192];
+  char buf[256];
   size_t n = serializeJson(doc, buf, sizeof(buf));
   usb_link::send(packet::T_STATUS, (const uint8_t *)buf, n);
 }
@@ -83,6 +86,7 @@ static void handle(uint8_t type, const uint8_t *data, size_t len) {
       sendState();
     }
     if (doc["stream"].is<bool>()) camera::setEnabled(doc["stream"].as<bool>());
+    if (doc["mic"].is<bool>()) mic::setEnabled(doc["mic"].as<bool>());
     if (doc["reboot"] | false) {
       usb_link::log("perintah reboot");
       delay(200);

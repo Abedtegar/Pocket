@@ -1,7 +1,7 @@
 # Rancangan: lokasi dari HP anak dan deteksi suara
 
 Status: **rancangan, belum ada kode** (01-01-2027). Angka bertanda (awal) adalah nilai mulai yang bisa diatur di
-`config.yaml` dan harus disesuaikan setelah uji di perangkat. Yang belum diputuskan ada di bagian 6.
+`config.yaml` dan harus disesuaikan setelah uji di perangkat. Keputusan lanjutan ada di bagian 6.
 
 ## 1. Keputusan user (01-01-2027)
 
@@ -36,14 +36,14 @@ Vest tetap pusat keputusan. Tanpa HP anak, tanpa mikrofon, atau tanpa model suar
 ### 3.1 Peran HP
 | | HP orang tua | HP anak |
 |---|---|---|
-| Tampilan | Dashboard seperti sekarang | Layar status kecil: dekat/jauh dari vest, lokasi aktif, izin yang kurang |
+| Tampilan | Dashboard seperti sekarang | Layar status: dekat/jauh dari vest, lokasi aktif, izin yang kurang, dan **tombol darurat** |
 | Alarm, suara, pengaturan, zona | Ya | Tidak |
 | Mengirim lokasi | Tidak | Ya, hanya saat dekat vest |
 | Ganti peran | Langsung | Perlu password dashboard |
 
 - Mengaktifkan: Pengaturan → Peran HP → HP anak → password dashboard. Vest memberi **token khusus**, lalu sesi login
   orang tua dihapus dari HP itu.
-- Token hanya berlaku untuk `/api/child/location`. Pembatasan dilakukan di vest, jadi mengutak-atik aplikasi tidak
+- Token hanya berlaku untuk `/api/child/location` dan `/api/child/panic`. Pembatasan dilakukan di vest, jadi mengutak-atik aplikasi tidak
   membuka dashboard. Vest hanya menyimpan hash token.
 - Satu HP anak aktif. Mengaktifkan HP baru mencabut yang lama. Orang tua juga bisa melepasnya dari dashboard.
 - Pemasangan lama tanpa pilihan dianggap HP orang tua.
@@ -181,17 +181,18 @@ Lubang mikrofon menghadap depan, sejauh mungkin dari speaker, dengan busa tipis 
 Target awal untuk disepakati: teriakan dari pemakai terdeteksi ≥ 80%, alarm palsu tingkat 2 ≤ 1 per hari pemakaian.
 Deteksi suara **tidak menggantikan tombol panic**.
 
-## 6. Belum diputuskan
+## 6. Keputusan lanjutan (user, 01-01-2027)
 
-Diisi setelah diskusi:
-1. Apakah HP anak punya data seluler?
-2. Apa yang terjadi bila HP anak tertinggal atau menjauh dari vest?
-3. Apakah rekaman alarm juga dikirim ke Telegram?
-4. Apakah vest berbunyi keras saat `help_call` dan `distress`?
-5. Apakah layar HP anak diberi tombol darurat?
-6. Urutan kerja.
+| Hal | Keputusan |
+|---|---|
+| Data seluler HP anak | Selalu aktif |
+| HP anak menjauh dari vest | Tampil di dashboard saja, tanpa notifikasi |
+| Rekaman alarm | Dashboard **dan** Telegram. Salinan di Telegram tidak ikut terhapus setelah 7 hari |
+| Bunyi vest saat `help_call` / `distress` | Berbunyi seperti tombol panic |
+| Layar HP anak | Ditambah **tombol darurat** (tahan 2 detik, memicu `panic` dengan sumber `phone`) |
+| Urutan | Semua dikerjakan sekarang, diuji setelahnya |
 
-## 7. Langkah kerja (urutan mengikuti bagian 6)
+## 7. Langkah kerja
 
 | Langkah | Isi | Selesai bila |
 |---|---|---|

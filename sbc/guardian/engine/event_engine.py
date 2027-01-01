@@ -5,8 +5,10 @@ import asyncio
 import logging
 import time
 import uuid
+from collections import deque
 from typing import Callable
 
+from ..location import stale_s
 from ..state import HR_STALE_S
 
 log = logging.getLogger(__name__)
@@ -15,6 +17,8 @@ SEVERITY = {
     "panic": 3,
     "weapon": 2, "hr_high": 2, "hr_low": 2, "camera_offline": 2, "band_offline": 2,
     "battery_critical": 2,
+    "help_call": 2, "distress": 2,   # suara: "tolong" berulang / teriakan + tanda bahaya lain
+    "scream": 1, "listen": 1,        # suara: teriakan atau tangisan saja; catatan dengar langsung dipakai
     "zone_enter": 1, "gps_lost": 1, "battery_low": 1,
     "custom": 1,  # dicatat oleh aturan otomasi (blok "catat event"); tingkat bisa diatur per blok
 }
@@ -22,10 +26,11 @@ SOUNDS = {
     "panic": "panic.wav", "weapon": "weapon.wav", "hr_high": "hr.wav", "hr_low": "hr.wav",
     "zone_enter": "zone.wav", "camera_offline": "offline.wav", "band_offline": "offline.wav",
     "battery_low": "battery.wav", "battery_critical": "battery.wav",
+    "help_call": "panic.wav", "distress": "panic.wav",
 }
-NO_TELEGRAM = {"gps_lost"}            # status di web saja
-SNAPSHOT_TYPES = {"panic", "weapon"}  # snapshot diambil dari kamera
-ALARM_TYPES = {"panic", "weapon", "hr_high", "hr_low"}  # alarm aktif sampai ditandai ditangani
+NO_TELEGRAM = {"gps_lost", "scream", "listen"}  # di web saja
+SNAPSHOT_TYPES = {"panic", "weapon", "scream", "help_call", "distress"}  # foto diambil dari kamera
+ALARM_TYPES = {"panic", "weapon", "hr_high", "hr_low", "help_call", "distress"}  # alarm aktif sampai ditandai ditangani
 
 
 class EventEngine:
@@ -42,6 +47,7 @@ class EventEngine:
         self.automation = None  # AutomationRunner: bila aktif, menggantikan _default_actions
         self._last: dict[str, float] = {}
         self._tasks: set[asyncio.Task] = set()
+        self._to_telegram: deque[str] = deque(maxlen=50)  # id event yang dikirim ke Telegram (rekaman ikut menyusul)
 
     # ---- pemicu dari thread lain ----
     def trigger_panic_threadsafe(self) -> None:
@@ -57,6 +63,11 @@ class EventEngine:
             data = {"label": det["label"], "conf": det["conf"], "box": det["box"]}
             loop.call_soon_threadsafe(self._spawn, self.emit("weapon", data, snapshot=jpeg))
 
+    def emit_threadsafe(self, type_: str, data: dict) -> None:
+        loop = self.bus.loop
+        if loop and not loop.is_closed():
+            loop.call_soon_threadsafe(self._spawn, self.emit(type_, data))
+
     def _spawn(self, coro) -> None:
         task = asyncio.ensure_future(coro)
         self._tasks.add(task)
@@ -69,13 +80,17 @@ class EventEngine:
         if fix_ts is None or gps.get("lat") is None:
             return {"lat": None, "lon": None, "loc_src": "none", "loc_age_s": None}
         age = time.time() - fix_ts
-        src = "gps" if age <= float(self.cfg.get("gps.stale_s", 30)) else "last_known"
+        src = (gps.get("src") or "gps") if age <= stale_s(self.cfg, gps.get("src")) else "last_known"
         return {"lat": gps["lat"], "lon": gps["lon"], "loc_src": src, "loc_age_s": int(age)}
+
+    def sent_to_telegram(self, ev_id: str) -> bool:
+        return ev_id in self._to_telegram
 
     # ---- inti ----
     async def emit(self, type_: str, data: dict | None = None, snapshot: bytes | None = None,
                    cooldown_key: str | None = None, force: bool = False, severity: int | None = None,
-                   run_actions: bool = True) -> dict | None:
+                   run_actions: bool = True, loc: dict | None = None) -> dict | None:
+        """`loc` = lokasi khusus event ini (tombol darurat HP anak); default lokasi vest."""
         key = cooldown_key or type_
         cooldown = float(self.cfg.get(f"alerts.cooldown_s.{type_}", 60) or 0)
         now = time.monotonic()
@@ -86,7 +101,7 @@ class EventEngine:
 
         when = self.cfg.now()
         ev_id = uuid.uuid4().hex[:12]
-        loc = self.location()
+        loc = loc or self.location()
         data = dict(data or {})
         hr = self.state.live_hr(float(self.cfg.get("heart_rate.stale_s", HR_STALE_S)))
         if hr and hr.get("finger") and hr.get("bpm"):
@@ -97,7 +112,7 @@ class EventEngine:
             "id": ev_id, "ts": when.isoformat(timespec="seconds"), "type": type_,
             "severity": severity if severity is not None else SEVERITY.get(type_, 1), "data": data,
             "lat": loc["lat"], "lon": loc["lon"], "loc_src": loc["loc_src"],
-            "snapshot": None, "notified": False, "acknowledged": False,
+            "snapshot": None, "audio": None, "notified": False, "acknowledged": False,
         }
         if snapshot is None and type_ in SNAPSHOT_TYPES:
             snapshot = self.frame_source()
@@ -137,6 +152,7 @@ class EventEngine:
             self._spawn(self._notify(ev))
 
     async def _notify(self, ev: dict) -> None:
+        self._to_telegram.append(ev["id"])
         if await self.telegram.notify(ev):
             ev["notified"] = True
             await self.db.mark_notified(ev["id"])

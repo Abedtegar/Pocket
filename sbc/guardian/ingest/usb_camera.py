@@ -36,6 +36,7 @@ class UsbCamera(threading.Thread):
         self._seq = 0
         self._fps = 0.0
         self._callbacks: list[Callable[[bytes, float], None]] = []
+        self.on_audio: Callable[[int, bytes], None] | None = None  # (nomor sampel pertama, PCM16)
         self._tx: queue.Queue[bytes] = queue.Queue(maxsize=50)
         self._tx_seq = 0
         self._linked = False         # XIAO sudah menjawab sejak port dibuka
@@ -118,6 +119,10 @@ class UsbCamera(threading.Thread):
             if payload[:2] == b"\xff\xd8":
                 self._publish(payload)
             return
+        if type_ == P.T_AUDIO:
+            if self.on_audio and len(payload) > 4:
+                self.on_audio(*P.decode_audio(payload))
+            return
         text = payload.decode("utf-8", errors="replace")
         if type_ == P.T_LOG:
             log.info("kamera: %s", text.strip())
@@ -133,6 +138,7 @@ class UsbCamera(threading.Thread):
         if type_ == P.T_STATUS:
             self.state.update("camera", last_status=now,
                               **{k: data.get(k) for k in ("uptime", "heap", "cam_ok", "dropped", "fw")})
+            self.state.update("mic", hw_ok=data.get("mic_ok"), dropped=data.get("mic_dropped"))
             self.state.update("raw", camera_status={"payload": data, "ts": now})
             up = data.get("uptime")
             restarted = isinstance(up, (int, float)) and self._uptime is not None and up < self._uptime

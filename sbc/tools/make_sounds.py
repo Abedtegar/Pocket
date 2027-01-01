@@ -91,6 +91,7 @@ def main() -> None:
     write("battery.wav", tone(400, 0.15) + silence(0.1) + tone(400, 0.15))
     write("test.wav", tone(880, 0.3))
     write("ready.wav", ready_chime())
+    write("listen.wav", bell(880, 0.25) + bell(1175, 0.4))  # orang tua mulai mendengarkan
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ const TYPE_LABEL = {
   hr_low: "Detak jantung rendah", zone_enter: "Masuk zona rawan", camera_offline: "Kamera terputus",
   band_offline: "Band terputus", glasses_offline: "Kacamata terputus (lama)",
   gps_lost: "GPS hilang", battery_low: "Baterai rendah", battery_critical: "Baterai kritis",
-  custom: "Aturan kustom",
+  scream: "Teriakan atau tangisan terdengar", help_call: "Teriakan minta tolong", distress: "Teriakan + tanda bahaya lain",
+  listen: "Dengar langsung dipakai", custom: "Aturan kustom",
 };
 const evLabel = (ev) => (ev.type === "custom" && ev.data && ev.data.title) ? ev.data.title : (TYPE_LABEL[ev.type] || ev.type);
 // alasan offline dari server (engine/rules.py)
@@ -242,7 +243,9 @@ function connectWs() {
     else if (msg.type === "event") onEvent(msg.data);
     else if (msg.type === "event_update") {
       if (msg.data.acknowledged) dropAlarm(msg.data.id); // ditangani, mungkin dari HP lain
-      if (currentTab === "history") loadHistory();
+      if (msg.data.audio) onClip(msg.data.id, msg.data.audio);
+      // jangan memuat ulang daftar saat orang tua sedang memutar rekaman di sana
+      if (currentTab === "history" && !$$("#hist-list audio").some((a) => !a.paused)) loadHistory();
     }
   };
 }
@@ -326,6 +329,8 @@ function renderStatus(s) {
   link("#s-camera", cam, true, `${s.stream.fps} fps` + (cam.dropped ? ` · ${cam.dropped} frame dibuang` : ""));
   link("#s-band", band, band.enabled, !band.enabled ? "belum dipasangkan (band.address)"
     : [band.batt_pct != null ? `baterai ${band.batt_pct}%` : "", band.rssi != null ? `sinyal ${band.rssi} dBm` : ""].filter(Boolean).join(" · "));
+  renderMic(s.mic);
+  renderChild(s.child);
   const p = s.power;
   $("#s-pct").textContent = p.pct ?? "–";
   $("#s-pct").style.color = p.level === "critical" ? "var(--bad)" : p.level === "low" ? "var(--warn)" : "";
@@ -350,7 +355,8 @@ function renderStatus(s) {
     chip(cam.online ? "kamera online" : "kamera offline", cam.online ? "ok" : "bad"),
     band.enabled ? chip(band.online ? "band online" : "band offline", band.online ? "ok" : "bad") : chip("band belum dipasangkan", "warn"),
     chip(s.internet ? "internet ok" : "internet putus", s.internet ? "ok" : "warn"),
-    s.gps.enabled ? chip(s.gps.fix ? `GPS fix (${s.gps.sats} sat)` : "GPS belum fix", s.gps.fix ? "ok" : "warn") : "",
+    s.gps.enabled ? chip(s.gps.fix ? (s.gps.src === "phone" ? "lokasi dari HP anak" : `GPS fix (${s.gps.sats} sat)`) : "lokasi belum ada", s.gps.fix ? "ok" : "warn") : "",
+    s.mic.listening ? chip("sedang didengarkan", "warn") : "",
     panicChip(s.panic),
     s.alarm.active ? chip("ALARM belum ditangani", "bad") : "",
     s.vision.thermal_throttled ? chip("vision diperlambat: CPU panas", "warn") : "",
@@ -358,7 +364,7 @@ function renderStatus(s) {
     s.talk && s.talk.active ? chip(`🎙 orang tua bicara ${Math.round(s.talk.seconds || 0)} s`, "warn") : "",
   ].join("");
   $("#s-gps").textContent = s.gps.lat != null
-    ? `Lokasi: ${s.gps.lat.toFixed(5)}, ${s.gps.lon.toFixed(5)} (${s.gps.fix_age_s}s lalu, HDOP ${s.gps.hdop ?? "?"})` : "Lokasi: belum ada fix GPS";
+    ? `Lokasi: ${s.gps.lat.toFixed(5)}, ${s.gps.lon.toFixed(5)} (${s.gps.fix_age_s}s lalu, ${locSource(s.gps)})` : "Lokasi: belum ada";
   updateMapPosition();
   if (currentTab === "camera") {
     const lat = v.latency_ms || {};
@@ -367,6 +373,35 @@ function renderStatus(s) {
     renderRecStatus(s.recorder);
   }
 }
+
+const locSource = (g) => g.src === "phone" ? "HP anak" + (g.acc_m != null ? ` ±${Math.round(g.acc_m)} m` : "")
+  : "GPS vest" + (g.hdop != null ? `, HDOP ${g.hdop}` : "");
+function renderMic(m) {
+  const ok = m.enabled && m.live;
+  $("#s-mic").textContent = !m.enabled ? "Nonaktif" : ok ? "Aktif" : "Tidak ada suara";
+  $("#s-mic").style.color = !m.enabled ? "" : ok ? "var(--ok)" : "var(--bad)";
+  $("#s-mic-sub").textContent = !m.enabled ? "dimatikan di Pengaturan"
+    : m.hw_ok === false ? "mikrofon kamera gagal dinyalakan" : !ok ? "menunggu suara dari kamera"
+    : m.sensitivity === "mati" ? "deteksi teriakan dimatikan"
+    : !m.model_ok ? "deteksi teriakan tidak jalan" + (m.error ? ": " + m.error : "")
+    : "deteksi teriakan aktif" + (m.noise_db != null ? ` · sekitar ${Math.round(m.noise_db)} dB` : "");
+}
+function renderChild(c) {
+  const seen = c.seen_age_s != null && c.seen_age_s < 120;
+  const where = !seen ? "tidak melapor" + (c.seen_age_s != null ? ` sejak ${fmtAge(c.seen_age_s)}` : "")
+    : c.near ? "di dekat vest" : "tidak di dekat vest";
+  $("#s-child").textContent = !c.paired ? "Belum ada" : !seen ? "Tidak melapor" : c.near ? "Dekat vest" : "Jauh";
+  $("#s-child").style.color = !c.paired ? "" : seen && c.near ? "var(--ok)" : "var(--warn)";
+  const beacon = c.paired && c.beacon && c.beacon !== "ok" ? "pancaran Bluetooth vest gagal: " + c.beacon : "";
+  $("#s-child-sub").textContent = !c.paired ? "pasangkan dari aplikasi di HP anak"
+    : [c.name, seen && c.battery != null ? `baterai ${c.battery}%` : "", beacon].filter(Boolean).join(" · ");
+  $("#child-state").textContent = c.paired ? `${c.name} dipasangkan, ${where}.` : "Belum ada HP anak yang dipasangkan.";
+  $("#child-remove").classList.toggle("hidden", !c.paired);
+}
+$("#child-remove").addEventListener("click", async () => {
+  if (!confirm("Lepas HP anak? HP itu tidak bisa lagi mengirim lokasi dan tombol daruratnya tidak berfungsi.")) return;
+  await act(() => api("/api/child", { method: "DELETE" }), "HP anak dilepas");
+});
 
 // ---------------- Alarm ----------------
 let audioCtx = null;
@@ -393,6 +428,9 @@ function onEvent(ev) {
 function evInfo(ev) {
   const d = ev.data || {}, out = [];
   if (d.label) out.push(`${d.label}${d.conf != null ? ` ${(d.conf * 100).toFixed(0)}%` : ""}`);
+  if (d.with) out.push(d.with === "hr" ? "detak jantung tinggi" : "benda tajam terlihat");
+  if (d.source === "phone") out.push("dari HP anak" + (d.near === false ? ", tidak di dekat vest" : ""));
+  if (d.via) out.push("lewat " + d.via);
   if (d.bpm) out.push(`${d.bpm} bpm`);
   if (d.zone) out.push(`Zona ${d.zone}`);
   if (d.pct != null) out.push(`Baterai ${d.pct}%`);
@@ -408,11 +446,23 @@ function pushAlarm(ev) {
   alarms.sort((a, b) => b.severity - a.severity || Date.parse(b.ts) - Date.parse(a.ts));
   renderAlarm();
 }
+// rekaman kejadian selesai ±10 detik setelah alarm
+function setClip(el, path) {
+  el.classList.toggle("hidden", !path);
+  if (path) { if (!el.src.endsWith("/" + path)) el.src = "/" + path; }
+  else { el.pause(); el.removeAttribute("src"); }
+}
+function onClip(id, path) {
+  const ev = alarms.find((a) => a.id === id);
+  if (!ev) return;
+  ev.audio = path;
+  if (alarms[0] === ev) setClip($("#alarm-audio"), path);
+}
 function dropAlarm(id) { alarms = id === "*" ? [] : alarms.filter((a) => a.id !== id); renderAlarm(); }
 function renderAlarm() {
   const ev = alarms[0], box = $("#alarm");
   box.classList.toggle("hidden", !ev);
-  if (!ev) { box.dataset.id = ""; return; }
+  if (!ev) { box.dataset.id = ""; setClip($("#alarm-audio"), null); return; }
   $("#alarm-more").classList.toggle("hidden", alarms.length < 2);
   $("#alarm-more").textContent = `${alarms.length - 1} kejadian lain menunggu`;
   if (box.dataset.id === ev.id) return;
@@ -428,6 +478,7 @@ function renderAlarm() {
   const img = $("#alarm-photo");
   img.classList.toggle("hidden", !ev.snapshot);
   if (ev.snapshot) img.src = "/" + ev.snapshot; else img.removeAttribute("src");
+  setClip($("#alarm-audio"), ev.audio);
   $("#alarm-maps").classList.toggle("hidden", !hasLoc);
   if (hasLoc) $("#alarm-maps").href = mapsUrl(ev.lat, ev.lon);
   $("#alarm-ack").focus({ preventScroll: true });
@@ -475,10 +526,12 @@ function updateMapPosition(center) {
   if (!lastStatus) return;
   const g = lastStatus.gps, has = g.lat != null, badge = $("#map-badge");
   setDot("#map-dot", g.fix);
-  badge.textContent = g.fix ? "Live" : has ? "Posisi terakhir" : "Tanpa GPS";
+  badge.textContent = g.fix ? "Live" : has ? "Posisi terakhir" : "Tanpa lokasi";
+  const c = lastStatus.child, far = c.paired && !c.near;
+  $("#map-src").textContent = [has ? "Sumber: " + locSource(g) : "", far ? "HP anak tidak di dekat vest" : ""].filter(Boolean).join(" · ");
   badge.className = "pill " + (g.fix ? "pill--green" : "pill--grey");
   $("#map-info").textContent = has ? `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}` : "Posisi belum tersedia";
-  $("#map-updated").textContent = has && g.fix_age_s != null ? `Diperbarui ${fmtAge(g.fix_age_s)} yang lalu` : "Menunggu sinyal GPS";
+  $("#map-updated").textContent = has && g.fix_age_s != null ? `Diperbarui ${fmtAge(g.fix_age_s)} yang lalu` : "Menunggu lokasi";
   $("#map-open").classList.toggle("hidden", !has);
   if (!has) return;
   $("#map-open").href = mapsUrl(g.lat, g.lon);
@@ -595,6 +648,7 @@ async function loadHistory() {
               <span class="pill ${ev.acknowledged ? "pill--green" : "pill--grey"}">${ev.acknowledged ? "Ditangani" : "Belum ditangani"}</span></div>
             <p class="event__date">${new Date(ev.ts).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}</p>
             <p class="event__key">${esc(evInfo(ev).join(" · "))}</p>
+            ${ev.audio ? `<audio class="clip" controls preload="none" src="/${esc(ev.audio)}"></audio>` : ""}
             <p class="event__coord">${hasLoc ? `${ev.lat.toFixed(5)}, ${ev.lon.toFixed(5)} (${esc(ev.loc_src)})` : "lokasi tidak ada"}</p>
           </div>
         </div>

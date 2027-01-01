@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
 from .auth import Auth
+from .child import router as child_router
 from .routes import public, router
 from .ws import router as ws_router
 
@@ -29,6 +30,7 @@ def create_app(ctx) -> FastAPI:
     app.state.auth = Auth(ctx.cfg.env["WEB_PASSWORD_HASH"], ctx.cfg.env["SESSION_SECRET"],
                           ctx.cfg.path(ctx.cfg.get("storage.db", "data/guardian.db")).parent)
     app.include_router(public)
+    app.include_router(child_router)
     app.include_router(router)
     app.include_router(ws_router)
 
