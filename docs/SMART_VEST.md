@@ -76,9 +76,10 @@ Nama iklan `GUIDEO-Band`. Orange Pi sebagai central (`bleak` di atas BlueZ).
 | Device Information `180A` / `2A26` | versi firmware |
 | Diagnostik `6e1d0002-5d1c-4f0a-9a53-47554944454f`, notify 1 s | `ir` (u32) untuk kalibrasi + RSSI (i8, 0 = tidak diketahui) |
 
-- Pairing sekali lewat `sbc/tools/pair_band.py`. Band yang sudah punya pasangan menolak perangkat lain; hapus pasangan
+- Pairing sekali dari aplikasi: menu Perangkat → Cari band (hanya HP pengelola). Vest yang mencari dan memasangkan, lalu menunggu satu
+  kiriman detak sebagai bukti. Cadangan: `sbc/tools/pair_band.py`. Band yang sudah punya pasangan menolak perangkat lain; hapus pasangan
   dengan menahan tombol BOOT 5 detik. Pairing tanpa PIN, jadi lakukan di tempat aman, bukan di pameran.
-- Alamat band disimpan di `band.address`. Hanya alamat itu yang disambung, supaya band lain di pameran tidak terbaca.
+- Alamat hasil pairing tersimpan di database dan mengalahkan `band.address`. Hanya alamat itu yang disambung, supaya band lain di pameran tidak terbaca.
 - Pairing dengan enkripsi, karena datanya detak jantung anak.
 - Putus → sambung ulang otomatis. Data > `heart_rate.stale_s` tidak dipakai.
 - Hitungan "harus bertahan N detik" (`hr_high`/`hr_low`) **direset** bila jeda data > `heart_rate.max_gap_s` (5 s).
@@ -129,7 +130,37 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 - **Belum pasti:** driver Linux komunitas untuk Tenda U11 (AIC8800D80) ada, tetapi mode AP-nya belum terbukti.
   Cadangan: AP dari Wi-Fi internal, dengan risiko mengganggu BLE karena antenanya sama.
 
-## 7. Perubahan di aplikasi
+## 7. Aplikasi
+### 7.1 Perangkat dan peran
+Setiap HP login sendiri dengan nama dan bisa dicabut di menu **Perangkat** (`guardian/devices.py`).
+| | Pengelola | Pemantau | HP anak |
+|---|---|---|---|
+| Masuk dengan | password dashboard | kode undangan | password pengelola, sekali |
+| Melihat, menerima alarm, menjawab panggilan | ya | ya | tidak |
+| Mengubah pengaturan, mencabut HP, pairing, membantu YOLO | ya | tidak | tidak |
+
+Mencabut HP pengelola tidak mengganti password: bila HP itu hilang, ganti juga `WEB_PASSWORD_HASH`.
+
+### 7.2 Panggilan darurat (`guardian/emergency.py`, `api/call.py`)
+- Darurat = keadaan yang menyala sampai dimatikan: tahan 2 detik di HP anak atau tombol vest, tahan 2 detik lagi untuk mematikan.
+- Sirene berbunyi di HP orang tua sampai dijawab; **vest diam** kecuali ada aturan Otomasi yang membunyikannya. Selama vest berbunyi,
+  mikrofonnya hening.
+- Suara lewat vest: HP anak dua arah, tombol vest bergantian. Yang pertama menjawab yang berbicara, HP lain ikut mendengar.
+- `/ws/child/call` (HP anak) dan `/ws/call` (orang tua): suara µ-law 16 kHz mono, biner; keadaan dikirim sebagai JSON.
+- Vest merekam sejak tombol ditekan (`emergency.record_max_s`). Tidak dijawab → rekaman tersimpan otomatis di HP orang tua.
+
+### 7.3 YOLO dibantu HP (`vision/assist.py`, `/ws/assist`)
+```
+VEST PENUH --HP pengelola siap di hotspot--> UJI COBA --5 hasil bagus--> HP MEMBANTU (HP 3 fps, vest 0,5 fps)
+    ^------------------- ada masalah -----------------------------------------'
+```
+- HP mengunduh model vest (`GET /api/model`, dikenali dari hash), menerima JPEG, dan membalas kotak deteksi. Filter temporal dan alarm tetap
+  di vest.
+- Kembali ke vest penuh: langsung saat aplikasi ditutup, baterai HP < 20 % tanpa dicas, atau HP panas; paling lama ±3 s saat HP hilang atau terus
+  terlambat; langsung saat vest melihat benda yang tidak dilaporkan HP (diuji lagi setelah 60 s).
+- Tidak dipakai lewat internet (kuota 4G), atau saat preset kamera memakai pengolahan gambar yang tidak ditiru HP.
+
+### 7.4 Perubahan dari sistem kacamata
 
 - Status `glasses` dipecah menjadi `camera` dan `band`.
 - Event baru `camera_offline` dan `band_offline`. Label `glasses_offline` tetap ada supaya riwayat lama terbaca,
@@ -151,16 +182,17 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 | 7 | Event, otomasi, dashboard; LED, HW-BT, MQTT dihapus | **Selesai**, unit test + Chromium |
 | 8 | Skrip AP, audio, udev | Ditulis, belum pernah dijalankan di Orange Pi. Overlay I2S belum (bagian 5) |
 | 9 | Mikrofon, deteksi teriakan, lokasi HP anak ([rancangan](RANCANGAN_HP_ANAK_DAN_SUARA.md), fw kamera 3.1.0) | Kode jadi, diuji dengan simulator |
-| 10 | Uji hardware | Menunggu hardware |
+| 10 | Aplikasi 1.0.3: offline penuh, login per HP, panggilan darurat, pairing band, YOLO dibantu HP (bagian 7) | Kode jadi, diuji dengan simulator |
+| 11 | Uji hardware | Menunggu hardware |
 
 ## 9. Urutan uji hardware
 
 1. `bash deploy/setup_arch.sh` (juga mematikan Mosquitto lama dan memasang izin batas CPU), reboot.
 2. `bash deploy/check_i2s.sh`. Ini risiko terbesar, jadi dahulukan. Setelah kartu suara muncul: `setup_audio.sh`, `tools/check_speaker.py`.
 3. Upload firmware kamera, colok ke hub, cek `/dev/guardian-cam`, fps dan `dropped` di layar Detail Perangkat.
-4. Upload firmware band, `tools/pair_band.py`, isi `band.address`, kalibrasi IR di pergelangan.
+4. Upload firmware band, pasangkan dari aplikasi (menu Perangkat), kalibrasi IR di pergelangan.
 5. `setup_ap.sh`, uji internet dari HP di hotspot, baru `--matikan-wifi-internal`. Lalu `setup_https.sh`, dan uji bicara langsung dengan 4G dimatikan.
-6. Mikrofon dan HP anak: daftar uji di [TODO.md](TODO.md) bagian E.
+6. Mikrofon dan HP anak: daftar uji di [TODO.md](TODO.md) bagian E. Aplikasi 1.0.3: bagian H.
 7. Cabut-colok kamera, matikan band, tekan panic, lalu uji 1 jam.
 
 Kembali ke sistem lama: pakai branch `final` dan jalankan ulang `deploy/setup_arch.sh` miliknya (memasang Mosquitto lagi).

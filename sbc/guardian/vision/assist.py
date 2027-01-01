@@ -61,7 +61,7 @@ class PhoneAssist:
         if (mode, reason) == (self.mode, self._reason):
             return
         if ACTIVE in (mode, self.mode) and mode != self.mode:
-            log.info("YOLO sekarang dikerjakan %s%s", f"HP {self._name}" if mode == ACTIVE else "vest", f" ({reason})" if reason else "")
+            log.info("YOLO sekarang dikerjakan %s%s", self._name if mode == ACTIVE else "vest", f" ({reason})" if reason else "")
         self.mode, self._reason = mode, reason
         if mode != ACTIVE:
             self._good = 0

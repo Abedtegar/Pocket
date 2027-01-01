@@ -16,7 +16,8 @@ pio device monitor    # log: alamat BLE, status sensor, pairing
 ```
 
 ## Pairing
-1. Nyalakan band, lalu di Orange Pi: `.venv/bin/python tools/pair_band.py` untuk melihat alamatnya.
+1. Nyalakan band, lalu di aplikasi GUIDEO (HP pengelola): menu Perangkat → Cari band → Pasangkan. Selesai.
+   Tanpa aplikasi, di Orange Pi: `.venv/bin/python tools/pair_band.py` untuk melihat alamatnya.
 2. `.venv/bin/python tools/pair_band.py ALAMAT`, lalu isi `band.address` di `config.yaml`.
 
 Setelah berpasangan, band menolak perangkat lain. Menghapus pasangan: tahan tombol BOOT 5 detik saat band menyala, lalu

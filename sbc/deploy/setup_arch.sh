@@ -68,5 +68,5 @@ echo
 echo "Selesai. Langkah berikutnya:"
 echo "  1. Logout/login ulang (atau reboot) agar keanggotaan grup berlaku."
 echo "  2. Isi .env, verifikasi nilai VERIFIKASI di config.yaml."
-echo "  3. Speaker: deploy/check_i2s.sh lalu deploy/setup_audio.sh; hotspot: deploy/setup_ap.sh; band: tools/pair_band.py."
+echo "  3. Speaker: deploy/check_i2s.sh lalu deploy/setup_audio.sh; hotspot: deploy/setup_ap.sh; band: aplikasi, menu Perangkat."
 echo "  4. sudo systemctl enable --now guardian ; journalctl -u guardian -f"

@@ -17,7 +17,7 @@ Lalu **verifikasi** nilai bertanda `VERIFIKASI` di `config.yaml`:
 | `gps.port` | aktifkan overlay UART (`orangepi-config`/`/boot/orangepiEnv.txt`), `ls /dev/ttyS*`, `cat /dev/ttyS5` |
 | `panic.gpio_chip`, `panic.line` | `gpioinfo`, pinout resmi Zero 2W |
 | `camera.port` | colok XIAO, `ls -l /dev/guardian-cam` |
-| `band.address` | `.venv/bin/python tools/pair_band.py` |
+| band | tidak perlu diisi: pasangkan dari aplikasi, menu Perangkat (cadangan: `tools/pair_band.py` lalu isi `band.address`) |
 | `power.i2c_bus` | aktifkan overlay I2C, `ls /dev/i2c-*`, `i2cdetect -y <bus>` harus menemukan `40` |
 | `speaker.card` | `bash deploy/check_i2s.sh`, lalu `bash deploy/setup_audio.sh NAMA_KARTU` |
 

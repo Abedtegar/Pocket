@@ -11,7 +11,10 @@ dokumen lain, `SMART_VEST.md` yang berlaku. Kontrak ada di dua sisi dan harus di
 `kamera esp32s3/include/packet.h` ↔ `sbc/guardian/ingest/usb_protocol.py`, dan
 `band esp32c3/src/main.cpp` ↔ `sbc/guardian/sensors/band.py`, dan
 `/ws/alarm` di `sbc/guardian/api/ws.py` ↔ `android/core/.../AlarmClient.kt`, dan
-`/api/child/*` di `api/child.py` + `COMPANY`/`MAGIC` di `sensors/beacon.py` ↔ `android/core/.../ChildClient.kt`.
+`/api/child/*` di `api/child.py` + `COMPANY`/`MAGIC` di `sensors/beacon.py` ↔ `android/core/.../ChildClient.kt`, dan
+`/ws/child/call` di `api/call.py` ↔ `PanicLine.kt`, `TYPES` di `emergency.py` ↔ `Alarm.isCall`, dan
+`/ws/assist` di `api/assist.py` ↔ `AssistClient.kt`, `vision/detector.py` ↔ `Yolo.kt` (dicek `YoloTest`), dan
+`App.send` di `web/app.js` ↔ `MainActivity.command`.
 `audio/mel.py` adalah masukan model di `model/suara/`: mengubahnya berarti model dibuat ulang.
 
 Sistem lama (kacamata, MQTT, LED, speaker Bluetooth) ada di branch `final`. **Jangan mengubah `final`.**
@@ -50,6 +53,9 @@ Kamera memakai USB dan band memakai BLE, jadi keduanya tidak butuh jaringan.
   + `worker.py` (proses terpisah; jangan diimpor di proses utama), `monitor.py` (event `scream`/`help_call`/`distress`).
 - `location.py` memilih lokasi: HP anak (`gps_phone`) selama dekat vest, selain itu GPS vest (`gps_vest`) → state `gps`.
   `child.py` token dan bukti dekat HP anak; `sensors/beacon.py` memancarkan kode BLE acak.
+- `devices.py` login per HP (pengelola/pemantau, undangan, cabut); `api/devices.py`. Rute yang mengubah data hanya untuk pengelola.
+- `emergency.py` panggilan darurat (toggle, suara dua arah, rekaman, `unanswered`) + `api/call.py`. Vest diam saat darurat; sirene di HP.
+- `vision/assist.py` YOLO dibantu HP di hotspot + `api/assist.py`. `sensors/band.py` `BandClient` juga mencari/memasangkan band (`api/band.py`).
 - `engine/` rules (HR sustain, baterai, offline, GPS), zones, event_engine (cooldown, simpan, dispatch).
 - `outputs/` telegram (+outbox), speaker (aplay prioritas), sound_library (WAV bawaan +
   kustom `data/sounds/`, konversi ffmpeg + penguatan ke `sound_target_lufs`), talk (bicara langsung: WebSocket
@@ -59,6 +65,8 @@ Kamera memakai USB dan band memakai BLE, jadi keduanya tidak butuh jaringan.
 - `automation/` aturan kustom Blockly: `blocks.py` (katalog, template default, validasi), `runner.py` (interpreter).
   Aktif → `EventEngine.emit()` memanggil `automation.on_event` alih-alih `_default_actions`. Web: `web/automation.js`
   (definisi blok; nama tipe/field HARUS sama dengan `blocks.py`).
+- `web/voice.js` suara µ-law, `web/call.js` kartu panggilan darurat, `web/devices.js` menu Perangkat. Dashboard disalin ke dalam APK saat
+  build; naikkan `guideo-web` di `index.html` setiap kali aset berubah supaya APK memilih versi yang lebih baru.
 - `web/vendor/` pustaka pihak ketiga (versi baru = folder baru, di-cache selamanya).
 - `web/` dashboard **GUIDEO** (GSM acuan: `docs/guideo-prototype.html`). JS hanya bergantung pada `id`/`data-*`; bagian tanpa desain
   resmi ditandai `DESAIN SEMENTARA`. Ubah aset → naikkan `?v=` di `index.html` + `sw.js` (dicek `tests/test_web.py`).
@@ -70,7 +78,7 @@ Kamera memakai USB dan band memakai BLE, jadi keduanya tidak butuh jaringan.
 cd sbc && .venv/bin/pytest -q              # unit test (tanpa hardware)
 .venv/bin/python -m guardian               # jalankan
 .venv/bin/python tools/fake_vest.py        # simulator kamera USB + band (set camera.port dan band.address)
-.venv/bin/python tools/pair_band.py        # pairing band BLE (sekali)
+.venv/bin/python tools/pair_band.py        # pairing band BLE tanpa aplikasi (cadangan)
 .venv/bin/python tools/fake_gps.py         # simulator GPS (/tmp/fake_gps)
 .venv/bin/python tools/bench_detector.py --model models/yolov5n.onnx
 .venv/bin/python tools/check_speaker.py      # uji speaker + volume tanpa guardian

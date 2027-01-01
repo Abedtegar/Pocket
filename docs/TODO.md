@@ -28,7 +28,8 @@ Diperbarui 01-01-2027. B, C1–C4, D1, D2, dan E1–E3 sudah ditulis dan lulus t
 ## D. Satu aplikasi untuk lokal dan internet
 - [x] D1. HTTPS lokal dengan alamat Tailscale yang sama (`deploy/setup_https.sh`). Butuh hotspot Tenda.
 - [x] D2. APK Android (`android/`, tahap A dan B): dashboard, tombol jalur, mikrofon, alarm latar belakang. **Belum diuji di HP.**
-- [ ] D3. Deteksi dibantu HP selama aplikasi terbuka di jaringan lokal. Vest tetap mendeteksi sendiri.
+- [x] D3. Deteksi dibantu HP pengelola selama aplikasi terbuka di hotspot (`vision/assist.py`, SMART_VEST.md bagian 7.3). Vest tetap
+  mengawasi 0,5 fps dan memutuskan alarm. **Belum diukur di Orange Pi dan HP asli.**
 
 ## E. Lokasi HP anak dan deteksi suara
 Rancangan: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md). **Belum diuji di perangkat.**
@@ -45,26 +46,40 @@ Urutan uji di perangkat:
 5. Kunci HP anak 2 jam, periksa jeda laporan di dashboard. Coba tombol darurat dari dekat dan dari jauh.
 
 ## F. Aplikasi: beranda saat offline dan menu Pairing
-Keputusan user 01-01-2027, **belum ada kode** (menunggu persetujuan mulai).
-- [ ] F1. Beranda tiap peran langsung tampil walau vest mati. File dashboard ikut di APK, diganti versi dari vest bila tersambung.
-- [ ] F2. Titik hijau/merah di atas = HP tersambung ke vest atau tidak; diketuk → sebabnya. Fitur yang butuh vest abu-abu saat merah.
-- [ ] F2b. HP orang tua, offline: **semua halaman tetap bisa dibuka**, hanya datanya kosong. Simpan, bicara, dan dengar → pesan "Vest
+Keputusan user 01-01-2027. **Kode jadi, belum diuji di perangkat.**
+- [x] F1. Beranda tiap peran langsung tampil walau vest mati. File dashboard ikut di APK, diganti versi dari vest bila tersambung.
+- [x] F2. Titik hijau/merah di atas = HP tersambung ke vest atau tidak; diketuk → sebabnya. Semua halaman tetap bisa dibuka (F2b).
+- [x] F2b. HP orang tua, offline: **semua halaman tetap bisa dibuka**, hanya datanya kosong. Simpan, bicara, dan dengar → pesan "Vest
   offline, belum tersimpan" (tidak diantre di HP). Belum pernah login → password baru diminta saat vest tersambung.
-- [ ] F3. HP orang tua, offline: lokasi dan riwayat **terakhir** beserta jamnya. Disimpan di HP, hanya bila sudah login, dihapus saat keluar.
-- [ ] F4. Pilihan jaringan (Otomatis/Lokal/Internet) pindah ke sidebar dan titik status; bilah biru dihapus. HP anak: **otomatis saja**.
-- [ ] F5. Menu Pairing di sidebar. HP orang tua: vest, peran HP, HP anak, dan **band**. HP anak: hanya memasangkan HP itu ke vest.
-- [ ] F6. Vest: cari dan pasangkan band dari aplikasi (pengganti `tools/pair_band.py` + mengisi `band.address`). Perlu band asli untuk diuji.
-- [ ] F7. HP anak: tombol darurat tampil abu-abu "belum dipasangkan" sebelum pairing.
+- [x] F3. HP orang tua, offline: lokasi dan riwayat **terakhir** beserta jamnya. Disimpan di HP, hanya bila sudah login, dihapus saat keluar.
+- [x] F4. Pilihan jaringan (Otomatis/Lokal/Internet) pindah ke sidebar dan titik status; bilah biru dihapus. HP anak: **otomatis saja**.
+- [x] F5. Menu Pairing di sidebar. HP orang tua: vest, peran HP, HP anak, dan **band**. HP anak: hanya memasangkan HP itu ke vest.
+- [x] F6. Vest: cari dan pasangkan band dari aplikasi (pengganti `tools/pair_band.py` + mengisi `band.address`). Perlu band asli untuk diuji.
+- [x] F7. HP anak: tombol darurat tampil abu-abu "belum dipasangkan" sebelum pairing.
 
 ## G. Panggilan suara darurat dan daftar perangkat
-Keputusan user 01-01-2027, **belum ada kode** (menunggu persetujuan mulai).
-- [ ] G1. Darurat = keadaan yang menyala sampai dimatikan. HP anak: tahan 2 s menyalakan, tahan 2 s mematikan. Tombol fisik vest sama.
+Keputusan user 01-01-2027. **Kode jadi, belum diuji di perangkat.**
+- [x] G1. Darurat = keadaan yang menyala sampai dimatikan. HP anak: tahan 2 s menyalakan, tahan 2 s mematikan. Tombol fisik vest sama.
   Dimatikan dari sisi anak → mikrofon berhenti, alarm di HP orang tua tetap sampai ditandai aman.
-- [ ] G2. **Sirene di HP orang tua** sampai dijawab, juga saat dashboard sedang terbuka. **Vest diam** secara bawaan untuk `panic`,
+- [x] G2. **Sirene di HP orang tua** sampai dijawab, juga saat dashboard sedang terbuka. **Vest diam** secara bawaan untuk `panic`,
   `help_call`, `distress`; bunyi di vest hanya lewat aturan Otomasi. Aturan yang sudah tersimpan tidak diubah.
-- [ ] G3. Suara mengikuti tombol: HP anak → mikrofon HP anak (dua arah), tombol vest → mikrofon vest (bergantian). Lewat vest.
+- [x] G3. Suara mengikuti tombol: HP anak → mikrofon HP anak (dua arah), tombol vest → mikrofon vest (bergantian). Lewat vest.
   Orang tua menekan **Jawab** dulu. Yang pertama menjawab yang berbicara, HP lain bisa ikut mendengar.
-- [ ] G4. Vest merekam sejak tombol ditekan; bila tidak dijawab, rekaman disimpan otomatis di HP orang tua (menyusul bila HP itu mati).
-- [ ] G5. Vest tidak terjangkau → tombol besar "Telepon orang tua" di HP anak. Nomor diisi saat pairing.
-- [ ] G6. Menu **Perangkat** (menggantikan Pairing di F5): HP yang memantau, HP anak, perangkat vest. Login per HP dengan nama,
+- [x] G4. Vest merekam sejak tombol ditekan; bila tidak dijawab, rekaman disimpan otomatis di HP orang tua (menyusul bila HP itu mati).
+- [x] G5. Vest tidak terjangkau → tombol besar "Telepon orang tua" di HP anak. Nomor diisi saat pairing.
+- [x] G6. Menu **Perangkat** (menggantikan Pairing di F5): HP yang memantau, HP anak, perangkat vest. Login per HP dengan nama,
   bisa dicabut satu per satu. Dua tingkat: **pengelola** dan **pemantau** (melihat, menerima alarm, menjawab). Semua HP login ulang sekali.
+
+## H. Urutan uji APK 1.0.3 di perangkat
+Vest dan semua HP diperbarui **bersama**. Semua HP login ulang sekali; yang memakai password dashboard menjadi pengelola.
+1. Tanpa vest: pilih "HP orang tua", buka semua halaman. Titik merah, tidak ada permintaan password.
+2. Dengan vest: login, titik hijau. Menu Perangkat → undang pemantau dengan kode di HP kedua, lalu cabut.
+3. HP anak: pasangkan, tahan tombol darurat 2 s. HP orang tua berbunyi sirene walau terkunci, Jawab, bicara dua arah. Dengarkan gema:
+   coba berjauhan dan berdekatan. Tahan 2 s lagi untuk mematikan.
+4. Jangan dijawab 1 menit, matikan dari HP anak: rekaman muncul di HP orang tua.
+5. Tombol vest: sirene di HP, suara dari mikrofon vest, tahan untuk bicara ke speaker vest. Vest sendiri harus diam.
+   Bila vest berbunyi, ada aturan Otomasi tersimpan yang membunyikannya.
+6. Matikan vest: HP anak menampilkan "Telepon orang tua".
+7. Band: menu Perangkat → Cari band → Pasangkan. Restart guardian, band tersambung sendiri.
+8. YOLO: buka aplikasi di hotspot, kartu Kamera menampilkan "oleh HP ...". Catat ms, suhu vest, dan suhu HP 15 menit dengan dan tanpa
+   bantuan HP. Tunjukkan gunting, lalu matikan layar HP: deteksi harus lanjut di vest.
