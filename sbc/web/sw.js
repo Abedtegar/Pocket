@@ -1,6 +1,6 @@
 /* Service worker: cache aset statis + notifikasi HP (Web Push). Data (/api, /ws, /snapshots) selalu live. */
-const CACHE = "guideo-v18";
-const ASSETS = ["/", "/index.html", "/app.js?v=14", "/style.css?v=12", "/manifest.webmanifest", "/automation.js?v=11", "/talk.js?v=9", "/talk-worklet.js",
+const CACHE = "guideo-v19";
+const ASSETS = ["/", "/index.html", "/app.js?v=15", "/style.css?v=12", "/manifest.webmanifest", "/automation.js?v=11", "/talk.js?v=9", "/talk-worklet.js",
   "/vendor/leaflet-1.9.4/leaflet.js", "/vendor/leaflet-1.9.4/leaflet.css", "/fonts/inter-latin.woff2",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 

@@ -4,11 +4,13 @@ Isi folder:
 - `sbc/` — program **vest** (Orange Pi Zero 2W, Python).
 - `kamera esp32s3/` — **firmware kamera** (PlatformIO, XIAO ESP32S3 Sense): JPEG + status lewat USB serial.
 - `band esp32c3/` — **firmware band** detak jantung (ESP32-C3 + MAX30102): BLE.
+- `android/` — **aplikasi HP** (Kotlin): dashboard + pemilih jalur + alarm latar belakang. Baca `android/README.md`.
 
 **Baca `docs/SMART_VEST.md` dulu**: keputusan, kontrak data, status tiap langkah. Bila bertentangan dengan `plan.md` atau
 dokumen lain, `SMART_VEST.md` yang berlaku. Kontrak ada di dua sisi dan harus diubah bersama:
 `kamera esp32s3/include/packet.h` ↔ `sbc/guardian/ingest/usb_protocol.py`, dan
-`band esp32c3/src/main.cpp` ↔ `sbc/guardian/sensors/band.py`.
+`band esp32c3/src/main.cpp` ↔ `sbc/guardian/sensors/band.py`, dan
+`/ws/alarm` di `sbc/guardian/api/ws.py` ↔ `android/core/.../AlarmClient.kt`.
 
 Sistem lama (kacamata, MQTT, LED, speaker Bluetooth) ada di branch `final`. **Jangan mengubah `final`.**
 
@@ -33,6 +35,9 @@ Kamera memakai USB dan band memakai BLE, jadi keduanya tidak butuh jaringan.
   `TYPE_LABEL` di `web/app.js`, cooldown di `config.yaml`, dan `EVENT_LABELS` di `automation/blocks.py`
   (template default dicek setara dengan aksi default oleh `tests/test_automation.py`).
   Notifikasi HP ikut otomatis (judul dari `TITLES`) bila severity ≥ 2, sama dengan pop-up alarm.
+
+- Aplikasi Android bergantung pada `#talk-btn` (kelas `live`/`wait`), `#topbar.is-sub #nav-back`, cookie `guardian_session`,
+  dan `/api/auth`. Mengubahnya berarti mengubah `android/` juga. Repo publik: kunci tanda tangan hanya di GitHub Secrets.
 
 ## Peta kode (`sbc/guardian/`)
 - `__main__.py` merakit semua komponen; `context.py` wadah komponen untuk API.

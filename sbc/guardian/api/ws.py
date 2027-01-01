@@ -1,4 +1,7 @@
-"""WebSocket /ws: push `status` (1 Hz), `event` / `event_update` dan `dets` (kotak deteksi, real-time)."""
+"""WebSocket /ws (dashboard): `status` 1 Hz, `event` / `event_update`, dan `dets` (kotak deteksi, real-time).
+
+/ws/alarm: hanya alarm, untuk layanan latar belakang APK (hemat kuota dan baterai). /ws/talk: bicara langsung.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +11,7 @@ import time
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ..outputs.talk import TalkBusy, TalkUnavailable
+from ..outputs.webpush import build_payload, shows_popup
 from .auth import ws_authorized
 from .status import build_status
 
@@ -41,6 +45,53 @@ async def websocket_endpoint(ws: WebSocket):
     except Exception:
         log.exception("websocket error")
     finally:
+        ctx.bus.unsubscribe_tagged(q)
+
+
+@router.websocket("/ws/alarm")
+async def alarm_endpoint(ws: WebSocket, since: str = ""):
+    """Alarm yang sama dengan notifikasi HP (severity >= 2), teksnya sudah jadi.
+
+    `since` = `ts` alarm terakhir yang diterima HP: yang terlewat dan belum ditangani dikirim ulang (`missed`).
+    Pesan: {"type": "hello"}, {"type": "alarm", "missed", ...payload}, {"type": "ack", "id"} (id "*" = semua).
+    Sambungan putus diketahui dari ping WebSocket, jadi tidak ada pesan berkala.
+    """
+    if not ws_authorized(ws):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    ctx = ws.app.state.ctx
+    q = ctx.bus.subscribe_tagged(["event", "event_update"])  # sebelum membaca DB supaya tidak ada celah
+    recv = asyncio.ensure_future(ws.receive())  # hanya untuk tahu klien pergi
+    get = None
+    sent: set[str] = set()
+    try:
+        await ws.send_json({"type": "hello", "now": ctx.cfg.now_iso()})
+        for ev in (await ctx.db.missed_events(since) if since else []):
+            sent.add(ev["id"])
+            await ws.send_json({**build_payload(ev), "event": ev["type"], "type": "alarm", "missed": True})
+        while True:
+            get = get or asyncio.ensure_future(q.get())
+            await asyncio.wait({get, recv}, return_when=asyncio.FIRST_COMPLETED)
+            if recv.done():
+                if recv.result().get("type") == "websocket.disconnect":
+                    break
+                recv = asyncio.ensure_future(ws.receive())
+            if get.done():
+                (topic, msg), get = get.result(), None
+                if topic == "event_update":
+                    if msg.get("acknowledged"):
+                        await ws.send_json({"type": "ack", "id": msg.get("id")})
+                elif shows_popup(msg) and msg["id"] not in sent:
+                    await ws.send_json({**build_payload(msg), "event": msg["type"], "type": "alarm", "missed": False})
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    except Exception:
+        log.exception("websocket alarm error")
+    finally:
+        recv.cancel()
+        if get:
+            get.cancel()
         ctx.bus.unsubscribe_tagged(q)
 
 

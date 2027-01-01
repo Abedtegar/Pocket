@@ -802,7 +802,9 @@ function b64uBytes(s) {
   const b = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(b, (c) => c.charCodeAt(0));
 }
+const IN_APK = /GUIDEO-APK/.test(navigator.userAgent); // aplikasi Android menerima alarm sendiri (/ws/alarm), tanpa Web Push
 function pushSupport() {
+  if (IN_APK) return "Alarm diterima langsung oleh aplikasi GUIDEO. Atur lewat tombol jalur di atas → Pengaturan. Bila dulu memakai GUIDEO di browser HP ini, matikan notifikasinya di sana supaya alarm tidak muncul dua kali.";
   if (!window.isSecureContext) return "Buka aplikasi lewat alamat https (Tailscale Funnel) agar notifikasi bisa diaktifkan.";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
     return /iPhone|iPad/.test(navigator.userAgent)

@@ -98,6 +98,13 @@ class Database:
         async with self.conn.execute(sql, args) as cur:
             return [_event_row(r) for r in await cur.fetchall()]
 
+    async def missed_events(self, since: str, min_severity: int = 2, limit: int = 20) -> list[dict]:
+        """Alarm sejak `since` (ISO, zona waktu sama) yang belum ditangani, terlama lebih dulu."""
+        sql = ("SELECT * FROM (SELECT * FROM events WHERE ts >= ? AND severity >= ? AND acknowledged = 0"
+               " ORDER BY ts DESC LIMIT ?) ORDER BY ts")
+        async with self.conn.execute(sql, (since, min_severity, limit)) as cur:
+            return [_event_row(r) for r in await cur.fetchall()]
+
     async def get_event(self, ev_id: str) -> dict | None:
         async with self.conn.execute("SELECT * FROM events WHERE id = ?", (ev_id,)) as cur:
             row = await cur.fetchone()
