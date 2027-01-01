@@ -48,8 +48,23 @@ Urutan uji di perangkat:
 Keputusan user 01-01-2027, **belum ada kode** (menunggu persetujuan mulai).
 - [ ] F1. Beranda tiap peran langsung tampil walau vest mati. File dashboard ikut di APK, diganti versi dari vest bila tersambung.
 - [ ] F2. Titik hijau/merah di atas = HP tersambung ke vest atau tidak; diketuk → sebabnya. Fitur yang butuh vest abu-abu saat merah.
+- [ ] F2b. HP orang tua, offline: **semua halaman tetap bisa dibuka**, hanya datanya kosong. Simpan, bicara, dan dengar → pesan "Vest
+  offline, belum tersimpan" (tidak diantre di HP). Belum pernah login → password baru diminta saat vest tersambung.
 - [ ] F3. HP orang tua, offline: lokasi dan riwayat **terakhir** beserta jamnya. Disimpan di HP, hanya bila sudah login, dihapus saat keluar.
 - [ ] F4. Pilihan jaringan (Otomatis/Lokal/Internet) pindah ke sidebar dan titik status; bilah biru dihapus. HP anak: **otomatis saja**.
 - [ ] F5. Menu Pairing di sidebar. HP orang tua: vest, peran HP, HP anak, dan **band**. HP anak: hanya memasangkan HP itu ke vest.
 - [ ] F6. Vest: cari dan pasangkan band dari aplikasi (pengganti `tools/pair_band.py` + mengisi `band.address`). Perlu band asli untuk diuji.
 - [ ] F7. HP anak: tombol darurat tampil abu-abu "belum dipasangkan" sebelum pairing.
+
+## G. Panggilan suara darurat dan daftar perangkat
+Keputusan user 01-01-2027, **belum ada kode** (menunggu persetujuan mulai).
+- [ ] G1. Darurat = keadaan yang menyala sampai dimatikan. HP anak: tahan 2 s menyalakan, tahan 2 s mematikan. Tombol fisik vest sama.
+  Dimatikan dari sisi anak → mikrofon berhenti, alarm di HP orang tua tetap sampai ditandai aman.
+- [ ] G2. **Sirene di HP orang tua** sampai dijawab, juga saat dashboard sedang terbuka. **Vest diam** secara bawaan untuk `panic`,
+  `help_call`, `distress`; bunyi di vest hanya lewat aturan Otomasi. Aturan yang sudah tersimpan tidak diubah.
+- [ ] G3. Suara mengikuti tombol: HP anak → mikrofon HP anak (dua arah), tombol vest → mikrofon vest (bergantian). Lewat vest.
+  Orang tua menekan **Jawab** dulu. Yang pertama menjawab yang berbicara, HP lain bisa ikut mendengar.
+- [ ] G4. Vest merekam sejak tombol ditekan; bila tidak dijawab, rekaman disimpan otomatis di HP orang tua (menyusul bila HP itu mati).
+- [ ] G5. Vest tidak terjangkau → tombol besar "Telepon orang tua" di HP anak. Nomor diisi saat pairing.
+- [ ] G6. Menu **Perangkat** (menggantikan Pairing di F5): HP yang memantau, HP anak, perangkat vest. Login per HP dengan nama,
+  bisa dicabut satu per satu. Dua tingkat: **pengelola** dan **pemantau** (melihat, menerima alarm, menjawab). Semua HP login ulang sekali.

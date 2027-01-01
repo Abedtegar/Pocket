@@ -201,7 +201,7 @@ Deteksi suara **tidak menggantikan tombol panic**.
 | Data seluler HP anak | Selalu aktif |
 | HP anak menjauh dari vest | Tampil di dashboard saja, tanpa notifikasi |
 | Rekaman alarm | Dashboard **dan** Telegram. Salinan di Telegram tidak ikut terhapus setelah 7 hari |
-| Bunyi vest saat `help_call` / `distress` | Berbunyi seperti tombol panic |
+| Bunyi vest saat `help_call` / `distress` | ~~Berbunyi seperti tombol panic~~ **Diganti 01-01-2027:** vest tidak berbunyi secara bawaan, diatur di Otomasi (TODO.md bagian G) |
 | Layar HP anak | Ditambah **tombol darurat** (tahan 2 detik, memicu `panic` dengan sumber `phone`) |
 | Urutan | Semua dikerjakan sekarang, diuji setelahnya |
 

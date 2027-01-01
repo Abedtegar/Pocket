@@ -18,7 +18,8 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > tombol darurat (termasuk saat vest mati lalu hidup lagi), dilepas dari dashboard. Pemindaian BLE tidak bisa dicoba di emulator.
 > Diperbaiki juga: HP menganggap vest hilang saat sambungan diam ditutup server (ada sejak APK 1.0.1; `KEEP_ALIVE_S` di `api/tls.py`).
 > Rancangan dan hasil ukur: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md).
-> 01-01-2027: keputusan tampilan aplikasi saat vest offline dan menu Pairing dicatat di TODO.md bagian F, belum ada kode.
+> 01-01-2027: keputusan tampilan aplikasi saat vest offline menu Perangkat, dan panggilan suara darurat
+> dicatat di TODO.md bagian F dan G, belum ada kode.
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
 ---
