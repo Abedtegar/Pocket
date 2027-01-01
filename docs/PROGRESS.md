@@ -27,6 +27,8 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > 01-01-2027: APK 1.0.4, vest, dan firmware kamera 3.2.0: semua HP bisa membantu YOLO (HP anak didahulukan, atau dipilih manual) dengan
 > pengaturan per HP di menu Perangkat, termasuk saat layar mati; fps dan resolusi stream XIAO diatur dari halaman Tuning Kamera.
 > 232 unit test vest + 16 test inti APK lulus, firmware berhasil di-build, dashboard dicoba di Chromium dengan vest simulasi.
+> Emulator Android 14 (model mini, batas waktu vest simulasi dilonggarkan): HP anak membantu saat layar mati, berhenti dan mulai lagi sesuai
+> baterai, suhu, dicas, dan panggilan darurat; HP orang tua membantu dari layanan alarm tanpa aplikasi terbuka.
 > **Belum diuji di perangkat**, urutannya di TODO.md bagian H.
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
