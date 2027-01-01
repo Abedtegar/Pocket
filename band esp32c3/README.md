@@ -20,8 +20,8 @@ pio device monitor    # log: alamat BLE, status sensor, pairing
    Tanpa aplikasi, di Orange Pi: `.venv/bin/python tools/pair_band.py` untuk melihat alamatnya.
 2. `.venv/bin/python tools/pair_band.py ALAMAT`, lalu isi `band.address` di `config.yaml`.
 
-Setelah berpasangan, band menolak perangkat lain. Menghapus pasangan: tahan tombol BOOT 5 detik saat band menyala, lalu
-di Orange Pi `bluetoothctl remove ALAMAT`. Pairing tidak memakai PIN, jadi lakukan di tempat aman.
+Setelah berpasangan, band menolak perangkat lain. Menghapus pasangan: tahan tombol BOOT 5 detik saat band menyala, lalu pasangkan lagi
+dari aplikasi; kunci lama di vest dihapus sendiri. Pairing tidak memakai PIN, jadi lakukan di tempat aman.
 
 ## Kalibrasi
 Lihat `ir` di Pengaturan → Diagnostik. Tidak dipakai: harus di bawah `HR_AMBANG_IR` (50000). Dipakai: jauh di atas ambang

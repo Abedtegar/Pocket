@@ -20,7 +20,7 @@ dokumen lain, `SMART_VEST.md` yang berlaku. Kontrak ada di dua sisi dan harus di
 
 Sistem lama (kacamata, MQTT, LED, speaker Bluetooth) ada di branch `final`. **Jangan mengubah `final`.**
 
-**Baca `docs/PROGRESS.md` dulu**: status terkini, keputusan yang menyimpang dari plan, dan langkah berikutnya.
+Memasang dari awal: `docs/PASANG.md`. **Baca `docs/PROGRESS.md` dulu**: status terkini, keputusan yang menyimpang dari plan, dan langkah berikutnya.
 Pengembangan `sbc/` kini dilakukan langsung di Orange Pi (SSH). Firmware tetap di-build/upload dari laptop.
 Perbarui `docs/PROGRESS.md` setiap kali milestone maju atau keputusan baru diambil.
 
@@ -54,10 +54,11 @@ Kamera memakai USB dan band memakai BLE, jadi keduanya tidak butuh jaringan.
   + `worker.py` (proses terpisah; jangan diimpor di proses utama), `monitor.py` (event `scream`/`help_call`/`distress`).
 - `location.py` memilih lokasi: HP anak (`gps_phone`) selama dekat vest, selain itu GPS vest (`gps_vest`) → state `gps`.
   `child.py` token dan bukti dekat HP anak; `sensors/beacon.py` memancarkan kode BLE acak.
+- `api/guard.py` batas percobaan login dan ukuran kiriman. Kejadian diurutkan dengan `seq` (rowid), bukan jam: jam vest bisa mundur.
 - `devices.py` login per HP (pengelola/pemantau, undangan, cabut); `api/devices.py`. Rute yang mengubah data hanya untuk pengelola.
-- `emergency.py` panggilan darurat (toggle, suara dua arah, rekaman, `unanswered`) + `api/call.py`. Vest diam saat darurat; sirene di HP.
+- `emergency.py` panggilan darurat (toggle, suara dua arah, rekaman, berdering lagi = `ring` naik, sebab selesai = `why`) + `api/call.py`. Vest diam saat darurat; sirene di HP.
 - `vision/assist.py` YOLO dibantu HP di hotspot (satu HP dipakai: pilihan pengelola → HP anak → urutan) + `api/assist.py` (pengaturan per HP). `sensors/band.py` `BandClient` juga mencari/memasangkan band (`api/band.py`).
-- `engine/` rules (HR sustain, baterai, offline, GPS), zones, event_engine (cooldown, simpan, dispatch).
+- `engine/` rules (HR sustain, baterai, offline, GPS, `faults()` = bagian yang rusak), zones, event_engine (cooldown, simpan, dispatch).
 - `outputs/` telegram (+outbox), speaker (aplay prioritas), sound_library (WAV bawaan +
   kustom `data/sounds/`, konversi ffmpeg + penguatan ke `sound_target_lufs`), talk (bicara langsung: WebSocket
   `/ws/talk` PCM16 → stdin `aplay`; web `talk.js` + `talk-worklet.js`).

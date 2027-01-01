@@ -4,9 +4,10 @@ Kamera USB, band BLE, GPS, tombol panic, dan INA219 → deteksi YOLOv5n dan atur
 dan dashboard. Kontrak data dan urutan uji hardware: `../docs/SMART_VEST.md`.
 
 ## 1. Instalasi di Orange Pi
+Dari awal sampai HP menerima alarm: **[../docs/PASANG.md](../docs/PASANG.md)**. Ringkasnya:
 ```bash
-cd /home/orangepi/guardian/sbc
-bash deploy/setup_arch.sh          # Arch (dipakai sekarang); Debian: deploy/setup_pi.sh
+cd ~/guardian/sbc
+bash deploy/setup_arch.sh          # tanpa sudo. Arch (dipakai sekarang); Debian: deploy/setup_pi.sh
 .venv/bin/python tools/hash_password.py   # salin hasilnya ke .env
 nano .env                          # TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, WEB_PASSWORD_HASH
 ```

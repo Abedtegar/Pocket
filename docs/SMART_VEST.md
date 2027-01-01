@@ -124,8 +124,9 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
   - Android "DNS pribadi" harus Otomatis/Nonaktif. Bila 4G vest mati, HP bisa memilih data selulernya sendiri: pilih
     "tetap tersambung" pada Wi-Fi GUIDEO atau matikan data seluler.
 - **Aplikasi Android (`android/`, belum diuji di HP):** jalur lokal langsung ke gateway Wi-Fi tanpa DNS, dipastikan lewat
-  sertifikat di atas, jadi tidak terpengaruh "DNS pribadi". Alarm latar belakang lewat `/ws/alarm?since=<ts>`, tanpa
-  Firebase: alarm yang terlewat dan belum ditangani dikirim ulang saat HP tersambung lagi.
+  sertifikat di atas, jadi tidak terpengaruh "DNS pribadi". Alarm latar belakang lewat `/ws/alarm?after=<seq>`, tanpa
+  Firebase: alarm yang terlewat dan belum ditangani dikirim ulang saat HP tersambung lagi. `seq` = nomor urut kejadian, bukan jam,
+  karena jam vest mundur setelah mati listrik. `seq` vest lebih kecil daripada milik HP = database baru, mulai lagi dari 0.
 - Perangkat yang tersambung ikut memakai kuota 4G.
 - **Belum pasti:** driver Linux komunitas untuk Tenda U11 (AIC8800D80) ada, tetapi mode AP-nya belum terbukti.
   Cadangan: AP dari Wi-Fi internal, dengan risiko mengganggu BLE karena antenanya sama.
@@ -143,12 +144,27 @@ Setiap HP login sendiri dengan nama dan bisa dicabut di menu **Perangkat** (`gua
 Mencabut HP pengelola tidak mengganti password: bila HP itu hilang, ganti juga `WEB_PASSWORD_HASH`.
 
 ### 7.2 Panggilan darurat (`guardian/emergency.py`, `api/call.py`)
-- Darurat = keadaan yang menyala sampai dimatikan: tahan 2 detik di HP anak atau tombol vest, tahan 2 detik lagi untuk mematikan.
+- Darurat = keadaan yang menyala sampai dimatikan. HP anak: tahan 2 detik untuk menyalakan dan mematikan. Tombol vest: tahan 0,5 detik
+  (`panic.confirm_ms`) untuk menyalakan, 2 detik untuk mematikan, dan **hanya mematikan panggilan yang dinyalakan tombol itu sendiri**.
+- Setiap tekanan saat panggilan mati, atau saat panggilan dibuka oleh suara, menjadi kejadian baru: Telegram, notifikasi, dan lokasi baru.
+- Penjawab pergi tanpa menandai aman → setelah 10 detik (`emergency.reanswer_s`) semua HP orang tua berdering dan suara anak direkam lagi.
+  `ring` di pesan `call` naik setiap kali, supaya HP yang tadi didiamkan ikut berbunyi. Dashboard mengirim `{"do":"ping"}` tiap 3 detik di
+  `/ws/call`; diam 15 detik = penjawab dianggap hilang.
+- HP anak menulis keadaan sebenarnya: `answered_by` hanya terisi selama penjawabnya masih tersambung, dan `why` membedakan "ditandai aman"
+  (`ack`) dari "tidak ada yang menjawab" (`timeout`, `emergency.max_s`).
+- Vest atau aplikasi HP anak yang mati di tengah panggilan melanjutkan panggilan yang sama setelah hidup lagi.
 - Sirene berbunyi di HP orang tua sampai dijawab; **vest diam** kecuali ada aturan Otomasi yang membunyikannya. Selama vest berbunyi,
   mikrofonnya hening.
 - Suara lewat vest: HP anak dua arah, tombol vest bergantian. Yang pertama menjawab yang berbicara, HP lain ikut mendengar.
 - `/ws/child/call` (HP anak) dan `/ws/call` (orang tua): suara µ-law 16 kHz mono, biner; keadaan dikirim sebagai JSON.
 - Vest merekam sejak tombol ditekan (`emergency.record_max_s`). Tidak dijawab → rekaman tersimpan otomatis di HP orang tua.
+
+### 7.2b Gangguan dan akses
+- Event `fault`: tombol, deteksi senjata, mikrofon, ffmpeg, atau pembaca baterai tidak bekerja selama 2 menit. Event `child_battery`:
+  baterai HP anak di bawah 15%.
+- Program vest yang macet dihidupkan ulang systemd (`WatchdogSec`). Database yang rusak disisihkan (`guardian.db.rusak-<waktu>`) dan dibuat baru;
+  pengaturan, zona, dan login HP diselamatkan bila masih terbaca.
+- Percobaan login dibatasi, kiriman besar tanpa login ditolak, dan tanpa `WEB_PASSWORD_HASH` tidak ada yang bisa masuk.
 
 ### 7.3 YOLO dibantu HP (`vision/assist.py`, `/ws/assist`)
 ```
@@ -206,16 +222,18 @@ dalam preset. YOLO selalu memakai 320×256, jadi resolusi lebih besar hanya untu
 | 9 | Mikrofon, deteksi teriakan, lokasi HP anak ([rancangan](RANCANGAN_HP_ANAK_DAN_SUARA.md), fw kamera 3.1.0) | Kode jadi, diuji dengan simulator |
 | 10 | Aplikasi 1.0.3: offline penuh, login per HP, panggilan darurat, pairing band, YOLO dibantu HP (bagian 7) | Kode jadi, diuji dengan simulator |
 | 11 | Aplikasi 1.0.4 dan fw kamera 3.2.0: YOLO di semua HP dengan pengaturan, stream kamera dari aplikasi (7.3, 7.4) | Kode jadi, diuji dengan simulator |
-| 12 | Uji hardware | Menunggu hardware |
+| 12 | Perbaikan hasil pemeriksaan menyeluruh, aplikasi 1.0.5 (7.2, 7.2b) | Kode jadi, diuji dengan simulator |
+| 13 | Uji hardware | Menunggu hardware |
 
 ## 9. Urutan uji hardware
+Perintah lengkapnya di [PASANG.md](PASANG.md).
 
 1. `bash deploy/setup_arch.sh` (juga mematikan Mosquitto lama dan memasang izin batas CPU), reboot.
 2. `bash deploy/check_i2s.sh`. Ini risiko terbesar, jadi dahulukan. Setelah kartu suara muncul: `setup_audio.sh`, `tools/check_speaker.py`.
 3. Upload firmware kamera, colok ke hub, cek `/dev/guardian-cam`, fps dan `dropped` di layar Detail Perangkat.
 4. Upload firmware band, pasangkan dari aplikasi (menu Perangkat), kalibrasi IR di pergelangan.
 5. `setup_ap.sh`, uji internet dari HP di hotspot, baru `--matikan-wifi-internal`. Lalu `setup_https.sh`, dan uji bicara langsung dengan 4G dimatikan.
-6. Mikrofon dan HP anak: daftar uji di [TODO.md](TODO.md) bagian E. Aplikasi 1.0.4: bagian H.
+6. Mikrofon dan HP anak: daftar uji di [TODO.md](TODO.md) bagian E. Aplikasi 1.0.5: bagian H.
 7. Cabut-colok kamera, matikan band, tekan panic, lalu uji 1 jam.
 
 Kembali ke sistem lama: pakai branch `final` dan jalankan ulang `deploy/setup_arch.sh` miliknya (memasang Mosquitto lagi).

@@ -6,8 +6,9 @@ mati; bila milik vest lebih baru (`guideo-web` di `index.html`), versi vest yang
 Android 8 ke atas.
 
 ## Memasang
-1. GitHub → tab **Actions** → **APK Android** → run teratas → **Artifacts** → `GUIDEO-apk` (harus login GitHub).
-2. Ekstrak zip-nya, buka file `.apk` di HP, izinkan "instal aplikasi tidak dikenal".
+1. Ambil `GUIDEO-1.0.x.apk` yang dikirim di obrolan. GitHub → tab **Actions** → **APK Android** → **Artifacts** baru bisa dipakai setelah
+   tagihan akun GitHub beres.
+2. Buka file `.apk` di HP, izinkan "instal aplikasi tidak dikenal".
 3. Buka GUIDEO, pilih **HP orang tua** atau **HP anak**, izinkan notifikasi dan latar belakang (baterai). HP orang tua masuk dengan password
    dashboard (pengelola) atau kode undangan dari menu Perangkat (pemantau). Vest harus menjalankan versi `smart-vest` yang sama barunya.
 4. Xiaomi/Oppo/Vivo/Realme: nyalakan juga **Autostart** dan baterai **Tanpa batasan** di info aplikasi.
@@ -38,6 +39,7 @@ Titik di kanan atas: hijau = tersambung ke vest, merah = tidak. Ketuk titik itu,
 ## Darurat
 - HP orang tua membunyikan sirene sampai dijawab, juga saat terkunci. Volume alarm dinaikkan ke minimal dua pertiga, lalu dikembalikan.
 - **Jawab** = mendengar dan berbicara. **Diamkan** hanya menghentikan sirene di HP itu. **Tandai aman** menutup kejadian di semua HP.
+- Menutup telepon atau terputus tanpa **Tandai aman** → semua HP orang tua berbunyi lagi setelah 10 detik. Yang terputus disambung sendiri.
 - Tidak dijawab siapa pun → rekamannya disimpan di HP orang tua (paling banyak 100, dihapus saat keluar).
 
 ## YOLO di HP
@@ -50,7 +52,7 @@ Membantu saat layar mati butuh **Alarm latar belakang** (HP orang tua) atau HP a
 ## HP anak
 Pilih **HP anak** saat pertama dibuka, lalu menu ☰ → **Pairing ke vest** → password dashboard dan nomor orang tua. Yang ada hanya status dan
 **tombol darurat**: tahan 2 detik menyalakan (mikrofon HP ikut menyala), tahan 2 detik lagi mematikan. Kembali menjadi HP orang tua juga
-butuh password. Vest tidak terjangkau → muncul tombol **Telepon orang tua** (pulsa biasa).
+butuh password. Vest tidak terjangkau atau tidak ada yang menjawab → muncul tombol **Telepon orang tua** (pulsa biasa).
 
 - Lokasi dikirim hanya selama HP dekat vest: kode BLE vest terdengar, atau HP di hotspot GUIDEO. Selain itu dipakai GPS vest.
 - Izin yang diminta: lokasi tepat, **lokasi sepanjang waktu**, perangkat di sekitar (Bluetooth), notifikasi, dan baterai. Layar HP anak

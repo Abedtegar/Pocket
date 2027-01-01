@@ -30,6 +30,12 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > Emulator Android 14 (model mini, batas waktu vest simulasi dilonggarkan): HP anak membantu saat layar mati, berhenti dan mulai lagi sesuai
 > baterai, suhu, dicas, dan panggilan darurat; HP orang tua membantu dari layanan alarm tanpa aplikasi terbuka.
 > **Belum diuji di perangkat**, urutannya di TODO.md bagian H.
+> 01-01-2027: semua kode diperiksa empat pemeriksa tanpa riwayat obrolan, lalu temuan software-nya diperbaiki (APK 1.0.5). Keputusan user:
+> tombol vest hanya mematikan panggilan yang dinyalakannya sendiri; penjawab yang pergi tanpa menandai aman membuat semua HP berdering lagi
+> setelah 10 detik; tombol panic jenis **NO**. Yang berubah: kontrak `/ws/alarm` (`after`/`seq`) dan panggilan (`ring`, `why`, ping), event
+> `fault` dan `child_battery`, pengawas systemd, batas login, antrean Telegram dan notifikasi yang tidak macet, dan skrip pemasangan.
+> Kontrak: SMART_VEST.md 7.2 dan 7.2b. Panduan pasang utuh: **[PASANG.md](PASANG.md)**. **Belum diuji di perangkat.**
+> Urusan hardware yang tersisa: shunt INA219 (PASANG.md bagian 0).
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
 ---
@@ -247,7 +253,7 @@ diisi template yang meniru default persis, diuji setara per event); suara baru d
   antena (`WCN: get_board_ant_num [one_ant]`); A2DP terus-menerus → `sprdwl: tx timeout drop`, SSH/Tailscale putus.
   Modem `SAFE` hanya 2,4 GHz (kanal 3), jadi pindah ke 5 GHz tidak mungkin. Akibat pre-roll: tiap suara telat ±1,2 s.
   Solusi permanen (keputusan user, belum dipilih): dongle BT USB berantena sendiri, atau speaker kabel (USB/I2S).
-- **Tombol panic** (29-11-2026): tombol user ternyata **NC** (diam terhubung GND) → dulu terdeteksi saat dilepas.
+- **Tombol panic**: tombol vest jenis **NO** (keputusan user 01-01-2027, `button_type: no`). Tombol lama (29-11-2026) **NC** → dulu terdeteksi saat dilepas.
   `panic.button_type: nc|no`; kedua tepi dipantau; filter noise: debounce kernel `debounce_ms` (20) + level "ditekan"
   harus stabil `confirm_ms` (100) dicek tiap 5 ms; pulsa lebih pendek dihitung `noise_count`. Status di web (chip
   "tombol panic siap/DITEKAN/error", jumlah noise, tekanan terakhir). Pull-up luar 10 k ke 3V3 sudah dipasang user.
@@ -296,7 +302,7 @@ Laptop tersambung ke Wi-Fi `SAFE`, buka `http://guardian-glasses.local:81/stream
 Sebelumnya stream timeout karena `STATIC_IP 192.168.50.10` tidak cocok dengan subnet modem. Sekarang sudah DHCP
 (`STATIC_IP ""`), perlu **upload ulang** firmware terbaru (dengan mDNS).
 
-### 4.2 Setup Orange Pi (M0) — sudah dijalankan; OS ternyata Arch, pakai `deploy/setup_arch.sh`
+### 4.2 Setup Orange Pi (M0), sistem lama. **Untuk vest pakai [PASANG.md](PASANG.md)**
 ```bash
 git clone https://github.com/Abedtegar/Pocket.git ~/guardian    # path dipakai systemd/guardian.service
 cd ~/guardian/sbc
@@ -355,7 +361,7 @@ Setelah stabil: `sudo systemctl enable --now guardian`.
 - **Jangan jalankan `python -m guardian` manual saat service aktif**: dua proses berebut client ID MQTT (saling tendang, "Unspecified error"), GPIO panic (busy) dan port 8000. Hentikan dulu: `sudo systemctl stop guardian`. Log service: `journalctl -u guardian -f`.
 - Telegram: bila grup "teen guardian" di-upgrade jadi supergroup, chat ID berubah ke `-100…` → ambil ulang lewat `getUpdates` (kirim `/start@teenguardian_bot` di grup; privacy mode bot hanya meneruskan perintah/mention).
 - **28-11-2026: token bot Telegram sempat tercatat di journal** (`httpx` INFO mencetak URL `.../bot<TOKEN>/sendMessage`). Diperbaiki: logger `httpx`/`httpcore` di-set WARNING di `__main__.py`, dan `Telegram._call` menyensor token dari pesan error. Token lama tetap perlu di-**revoke** di @BotFather (`/revoke`) lalu ganti `TELEGRAM_TOKEN` di `.env`.
-- Jika `WEB_PASSWORD_HASH` kosong, web **tanpa login**. Isi sebelum dipakai di lapangan.
+- Jika `WEB_PASSWORD_HASH` kosong, **tidak ada yang bisa masuk** (sejak 01-01-2027). Uji di komputer tanpa login: `GUARDIAN_NO_LOGIN=1`.
 - `hw_gpio.py` mendukung libgpiod Python v2 (`pip install gpiod`) dan v1 (`python3-libgpiod`). Kode hardware
   (gpiod, INA219, GPS UART, aplay) belum pernah dijalankan di perangkat asli, jadi bug di sana paling mungkin muncul.
 - Diagnostik clang di VS Code untuk firmware ("Arduino.h not found") bukan error build; yang menentukan `pio run`.

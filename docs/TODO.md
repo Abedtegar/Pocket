@@ -39,7 +39,7 @@ Rancangan: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md). **B
 - [ ] E4. Deteksi "tolong": alat rekam dan skrip latih jadi, **menunggu rekaman ±30 orang** (`model/suara/README.md`).
 
 Urutan uji di perangkat:
-1. `.venv/bin/python tools/make_sounds.py listen.wav` (bunyi pembuka dengar langsung), upload firmware kamera 3.2.0.
+1. Upload firmware kamera 3.2.0 (bunyi pembuka dengar langsung dibuat oleh `setup_arch.sh`).
 2. Detail Perangkat → kartu Mikrofon: naik saat bertepuk tangan, `mic_dropped` tidak terus bertambah, fps video tidak turun.
 3. Dengar langsung, lalu teriak dari pemakai vest di kelas dan di tempat ramai. Catat yang terdeteksi dan alarm palsu per jam.
 4. Pasangkan HP anak. Lihat "Di dekat vest" dengan Bluetooth saja (di luar hotspot), dan band tidak ikut terputus.
@@ -59,7 +59,8 @@ Keputusan user 01-01-2027. **Kode jadi, belum diuji di perangkat.**
 
 ## G. Panggilan suara darurat dan daftar perangkat
 Keputusan user 01-01-2027. **Kode jadi, belum diuji di perangkat.**
-- [x] G1. Darurat = keadaan yang menyala sampai dimatikan. HP anak: tahan 2 s menyalakan, tahan 2 s mematikan. Tombol fisik vest sama.
+- [x] G1. Darurat = keadaan yang menyala sampai dimatikan. HP anak: tahan 2 s menyalakan, tahan 2 s mematikan. Tombol fisik vest: tahan
+  0,5 s menyalakan, 2 s mematikan, dan hanya panggilan yang dinyalakan tombol itu.
   Dimatikan dari sisi anak → mikrofon berhenti, alarm di HP orang tua tetap sampai ditandai aman.
 - [x] G2. **Sirene di HP orang tua** sampai dijawab, juga saat dashboard sedang terbuka. **Vest diam** secara bawaan untuk `panic`,
   `help_call`, `distress`; bunyi di vest hanya lewat aturan Otomasi. Aturan yang sudah tersimpan tidak diubah.
@@ -70,7 +71,8 @@ Keputusan user 01-01-2027. **Kode jadi, belum diuji di perangkat.**
 - [x] G6. Menu **Perangkat** (menggantikan Pairing di F5): HP yang memantau, HP anak, perangkat vest. Login per HP dengan nama,
   bisa dicabut satu per satu. Dua tingkat: **pengelola** dan **pemantau** (melihat, menerima alarm, menjawab). Semua HP login ulang sekali.
 
-## H. Urutan uji APK 1.0.4 di perangkat
+## H. Urutan uji APK 1.0.5 di perangkat
+Pemasangannya: [PASANG.md](PASANG.md).
 Vest, firmware kamera (3.2.0), dan semua HP diperbarui **bersama**. Semua HP login ulang sekali; yang memakai password dashboard menjadi pengelola.
 1. Tanpa vest: pilih "HP orang tua", buka semua halaman. Titik merah, tidak ada permintaan password.
 2. Dengan vest: login, titik hijau. Menu Perangkat → undang pemantau dengan kode di HP kedua, lalu cabut.
@@ -79,7 +81,13 @@ Vest, firmware kamera (3.2.0), dan semua HP diperbarui **bersama**. Semua HP log
 4. Jangan dijawab 1 menit, matikan dari HP anak: rekaman muncul di HP orang tua.
 5. Tombol vest: sirene di HP, suara dari mikrofon vest, tahan untuk bicara ke speaker vest. Vest sendiri harus diam.
    Bila vest berbunyi, ada aturan Otomasi tersimpan yang membunyikannya.
-6. Matikan vest: HP anak menampilkan "Telepon orang tua".
+   Ukur dulu tombolnya dengan multimeter: NO = tidak tersambung saat dilepas.
+   a. Jawab, lalu matikan Wi-Fi dan data HP penjawab: setelah ±25 detik semua HP orang tua berbunyi lagi, dan HP anak tidak lagi menulis
+      "mendengarmu". Nyalakan lagi: HP penjawab tersambung sendiri.
+   b. Jawab, lalu Tutup telepon: HP berbunyi lagi setelah 10 detik sampai ditandai aman.
+   c. Pengaturan → Simulasikan kejadian → "Teriakan + tanda bahaya", lalu tekan tombol vest: harus ada Telegram kedua dengan lokasi baru.
+   d. Di tengah panggilan, tutup paksa aplikasi HP anak lalu buka lagi: suaranya tersambung lagi.
+6. Matikan vest: HP anak menampilkan "Telepon orang tua". Dashboard menjadi merah dalam ±8 detik. Hidupkan lagi, alarm yang terlewat menyusul.
 7. Band: menu Perangkat → Cari band → Pasangkan. Restart guardian, band tersambung sendiri.
 8. YOLO: buka aplikasi di hotspot, kartu Kamera menampilkan "oleh HP ...". Catat ms, suhu vest, dan suhu HP 15 menit dengan dan tanpa
    bantuan HP. Tunjukkan gunting, lalu matikan layar HP: deteksi harus lanjut di vest.
