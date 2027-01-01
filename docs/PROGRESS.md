@@ -10,6 +10,8 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > berikutnya: SMART_VEST.md bagian 9, mulai dari `deploy/check_i2s.sh`.
 > 01-01-2027: YOLO dipisah ke proses sendiri, batas CPU, fps adaptif, rem termal bertahap, pustaka web lokal, dan HTTPS
 > di hotspot (satu alamat). 146 unit test lulus; **belum diuji di Orange Pi**. Nilai termal di bawah (75/68 °C) sudah lama.
+> 01-01-2027: aplikasi Android (`android/`, tahap A dan B) selesai ditulis, 148 unit test vest + 9 test inti APK lulus.
+> **Belum diuji di HP sungguhan.** Build otomatis di GitHub Actions belum bisa jalan: akun GitHub terkunci karena tagihan.
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
 ---

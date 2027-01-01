@@ -14,10 +14,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
@@ -73,6 +75,7 @@ class MainActivity : Activity() {
     @Volatile private var started = false
     private var loadedBase: String? = null
     private var loadFailed = false
+    private var stopWeb = false
     private var hadSession = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var micRequest: PermissionRequest? = null
@@ -120,6 +123,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         synchronized(this) { worker.shutdown() }
         if (::tunnel.isInitialized) tunnel.close()
+        (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()
         super.onDestroy()
     }
@@ -149,6 +153,7 @@ class MainActivity : Activity() {
         routeButton.text = (if (mode == Mode.AUTO) "Otomatis · $now" else if (state.route == null) "${label(mode)} · terputus" else label(mode)) + plain + "  ▾"
         val path = state.path
         tunnel.use(path)
+        if (stopWeb) return
         if (path == null) {
             showPanel(when (mode) {
                 Mode.LOCAL -> "Vest tidak ditemukan di jaringan lokal.\n${state.reason}\n\nSambungkan HP ke Wi-Fi GUIDEO."
@@ -300,7 +305,14 @@ class MainActivity : Activity() {
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            recreate() // memori habis: mulai bersih, jangan ikut menutup aplikasi
+            // biasanya memori habis: mulai bersih, jangan ikut menutup aplikasi
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastCrash > 60_000) recreate()
+            else {
+                stopWeb = true // berulang: jangan berputar terus tanpa pesan
+                showPanel("Dashboard berhenti mendadak. Tutup lalu buka lagi GUIDEO, atau perbarui Android System WebView di Play Store.\n\nAlarm latar belakang tetap berjalan.")
+            }
+            lastCrash = now
             return true
         }
     }
@@ -435,6 +447,8 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private var lastCrash = -60_000L
+
         /** Dashboard sedang terlihat, jadi pop-up alarmnya sendiri yang muncul. */
         @Volatile var visible = false
             private set

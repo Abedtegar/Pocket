@@ -63,12 +63,17 @@ class RouteKeeper(
             when (val r = probe(p)) {
                 is Probe.Ok -> keep(p)
                 is Probe.Failed ->
-                    if (current?.key == p.key && allowed && ++failures < MAX_FAILURES) state else lost(r.reason)
+                    if (current?.key == p.key && allowed && ++failures < MAX_FAILURES) state else lost(both(mode, reason, r.reason))
             }
         } catch (e: NoPathException) {
-            lost(e.message!!)
+            lost(both(mode, reason, e.message!!))
         }
     }
+
+    /** Di AUTO, sebab jalur lokal (mis. sertifikat kedaluwarsa) jangan tertutup oleh sebab jalur internet. */
+    private fun both(mode: Mode, local: String, internet: String) =
+        if (mode != Mode.AUTO) internet
+        else "Lokal: ${local.ifEmpty { "HP tidak tersambung ke Wi-Fi" }}.\nInternet: $internet"
 
     private fun keep(path: VestPath): RouteState {
         failures = 0

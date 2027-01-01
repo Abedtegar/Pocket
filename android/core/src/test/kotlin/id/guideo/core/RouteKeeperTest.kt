@@ -46,6 +46,7 @@ class RouteKeeperTest {
         assertEquals("mati: wifi", keeper.check(Mode.LOCAL).reason)
         internet = null
         assertEquals("HP tidak punya internet", keeper.check(Mode.INTERNET).reason)
+        assertEquals("Lokal: mati: wifi.\nInternet: HP tidak punya internet", keeper.check(Mode.AUTO).reason)
     }
 
     @Test fun `bicara langsung menunda perpindahan otomatis, bukan tombol`() {

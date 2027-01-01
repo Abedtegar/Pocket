@@ -121,6 +121,9 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
   - Sertifikat diperiksa tiap hari dan diperpanjang bila sisa < 30 hari; ±60 hari tanpa internet sama sekali masih aman.
   - Android "DNS pribadi" harus Otomatis/Nonaktif. Bila 4G vest mati, HP bisa memilih data selulernya sendiri: pilih
     "tetap tersambung" pada Wi-Fi GUIDEO atau matikan data seluler.
+- **Aplikasi Android (`android/`, belum diuji di HP):** jalur lokal langsung ke gateway Wi-Fi tanpa DNS, dipastikan lewat
+  sertifikat di atas, jadi tidak terpengaruh "DNS pribadi". Alarm latar belakang lewat `/ws/alarm?since=<ts>`, tanpa
+  Firebase: alarm yang terlewat dan belum ditangani dikirim ulang saat HP tersambung lagi.
 - Perangkat yang tersambung ikut memakai kuota 4G.
 - **Belum pasti:** driver Linux komunitas untuk Tenda U11 (AIC8800D80) ada, tetapi mode AP-nya belum terbukti.
   Cadangan: AP dari Wi-Fi internal, dengan risiko mengganggu BLE karena antenanya sama.

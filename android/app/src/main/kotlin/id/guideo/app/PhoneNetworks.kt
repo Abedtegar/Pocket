@@ -68,7 +68,7 @@ class PhoneNetworks(context: Context, private val prefs: Prefs, private val onCh
             return through(active!!)
         }
         val cell = (cellular ?: CellularRequest().also { cellular = it }).await()
-            ?: throw NoPathException("HP tidak punya internet. Nyalakan data seluler.")
+            ?: throw NoPathException("HP tidak punya internet, nyalakan data seluler")
         return through(cell)
     }
 
