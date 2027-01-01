@@ -224,10 +224,20 @@ def test_ws_assist_contract(tmp_path):
                 assert e.value.code == 4409 and a.mode == TRIAL                # HP kedua tidak mengganggu yang pertama
             ws.send_text(json.dumps({"seq": int.from_bytes(f[:4], "little"), "w": 320, "h": 240, "ms": 9, "dets": [KNIFE]}))
             assert int.from_bytes(ws.receive_bytes()[:4], "little") == 2
+            me = next(x for x in c.get("/api/devices").json()["devices"] if x["me"])
+            assert me["online"]
             ws.send_json({"bye": "HP panas"})
             with pytest.raises(WebSocketDisconnect):
                 while True:
                     ws.receive_bytes()
         until(lambda: a.mode == OFF)
         assert state.value("vision", "assist")["reason"] == "HP panas"
+        with c.websocket_connect("/ws/assist") as ws:                          # dicabut saat sedang membantu: langsung putus
+            ws.send_json({"ready": ws.receive_json()["model"]})
+            ws.receive_bytes()
+            c.portal.call(app.state.auth.devices.remove, me["id"])
+            with pytest.raises(WebSocketDisconnect):
+                while True:
+                    ws.receive_bytes()
+        until(lambda: a.mode == OFF)
         c.portal.call(db.close)

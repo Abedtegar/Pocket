@@ -62,19 +62,20 @@ async def ws_assist(ws: WebSocket):
             await asyncio.wait_for(ws.send_bytes(frame[0].to_bytes(4, "little") + frame[1]), 5)
             await asyncio.sleep(period)
     try:
-        while True:
-            msg = json.loads(await ws.receive_text())
-            if "bye" in msg:
-                reason = str(msg["bye"])[:80]
-                break
-            if "ready" in msg:
-                if msg["ready"] != a.model["hash"] or not (attached or a.attach(dev["name"])):
-                    await ws.close(code=4409, reason="HP lain sedang membantu")
-                    return
-                attached = True
-                sender = sender or asyncio.ensure_future(send_frames())
-            elif attached:
-                a.result(msg)
+        with ws.app.state.auth.devices.connected(dev, ws, "yolo", True):    # dicabut atau diturunkan -> sambungan ini ditutup
+            while True:
+                msg = json.loads(await ws.receive_text())
+                if "bye" in msg:
+                    reason = str(msg["bye"])[:80]
+                    break
+                if "ready" in msg:
+                    if msg["ready"] != a.model["hash"] or not (attached or a.attach(dev["name"])):
+                        await ws.close(code=4409, reason="HP lain sedang membantu")
+                        return
+                    attached = True
+                    sender = sender or asyncio.ensure_future(send_frames())
+                elif attached:
+                    a.result(msg)
         await ws.close()
     except WebSocketDisconnect:
         pass
