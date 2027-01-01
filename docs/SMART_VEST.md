@@ -131,6 +131,10 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 - **Belum pasti:** driver Linux komunitas untuk Tenda U11 (AIC8800D80) ada, tetapi mode AP-nya belum terbukti.
   Cadangan: AP dari Wi-Fi internal, dengan risiko mengganggu BLE karena antenanya sama.
 
+![Arsitektur ringkas GUIDEO](diagram/arsitektur-ringkas.png)
+
+Sambungan antarperangkat:
+
 ![Arsitektur GUIDEO](diagram/arsitektur.png)
 
 Semua komponen dan proses, dari sensor sampai HP orang tua:
