@@ -3,7 +3,6 @@ package id.guideo.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.graphics.Color
@@ -16,28 +15,20 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
-import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import id.guideo.core.ChildApi
-import id.guideo.core.Mode
 import id.guideo.core.PanicState
 import id.guideo.core.Route
-import id.guideo.core.RouteKeeper
-import id.guideo.core.VestHttp
-import java.io.IOException
-import kotlin.concurrent.thread
 
 /** Layar HP anak: keadaan sambungan dan tombol darurat. Dashboard orang tua tidak bisa dibuka dari sini. */
 class ChildActivity : Activity() {
@@ -94,21 +85,24 @@ class ChildActivity : Activity() {
         }
         detail.text = when {
             s == null -> ""
-            s.revoked -> "Minta orang tua memasangkannya lagi lewat Pengaturan. Tombol darurat tidak berfungsi sampai dipasangkan."
+            s.revoked -> "Minta orang tua memasangkannya lagi lewat tombol di bawah. Sampai itu dilakukan, panggilan darurat dari HP ini tidak berfungsi."
+            s.near && !has(Manifest.permission.ACCESS_FINE_LOCATION) -> "Lokasi belum bisa dikirim, izinnya belum ada."
             s.near -> "Lokasi HP ini dikirim ke orang tua" + (if (s.route == Route.LOCAL) " lewat hotspot GUIDEO." else " lewat internet.")
             s.reason.isNotEmpty() -> s.reason
             else -> "Lokasi HP tidak dikirim. Tombol darurat tetap berfungsi."
         }
-        val issue = issue()
+        val alive = s?.revoked != true      // dilepas: tombol yang tidak berfungsi jangan ditampilkan
+        for (v in listOf(panicButton, panicText)) v.visibility = if (alive) View.VISIBLE else View.GONE
+        val issue = if (alive) issue() else null
         issueBox.visibility = if (issue == null) View.GONE else View.VISIBLE
         issue?.let { (text, label, fix) -> issueText.text = text; issueButton.text = label; issueButton.setOnClickListener { fix() } }
         val p = ChildService.panic
         panicText.text = when (p) {
             null -> "Tahan tombol 2 detik untuk memanggil orang tua."
             PanicState.Sending -> "Mengirim panggilan darurat…"
-            is PanicState.Retrying -> "BELUM TERKIRIM: ${p.reason}. Mencoba lagi… Sambil menunggu, telepon atau cari orang dewasa."
+            is PanicState.Retrying -> "BELUM TERKIRIM, mencoba lagi… Telepon orang tua atau cari orang dewasa di dekatmu."
             PanicState.Delivered -> "Sudah diterima vest. Orang tua sedang diberi tahu."
-            is PanicState.Failed -> "GAGAL: ${p.reason}. Telepon orang tua atau cari orang dewasa di dekatmu."
+            is PanicState.Failed -> "GAGAL TERKIRIM. Telepon orang tua atau cari orang dewasa di dekatmu."
         }
         panicText.setTextColor(if (p is PanicState.Retrying || p is PanicState.Failed) RED else getColor(R.color.biru))
         if (p == PanicState.Delivered && !delivered) buzz(600)
@@ -238,54 +232,13 @@ class ChildActivity : Activity() {
     }
 
     /** Kembali menjadi HP orang tua: butuh password dashboard, diperiksa oleh vest. */
-    private fun leaveRole() {
-        val pass = EditText(this).apply { hint = "Password dashboard"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        val box = LinearLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(pass, MATCH_PARENT, WRAP_CONTENT) }
-        val dialog = AlertDialog.Builder(this).setTitle("Jadikan HP orang tua")
-            .setMessage("HP ini berhenti mengirim lokasi dan tombol daruratnya hilang. Vest harus menyala dan terjangkau.")
-            .setView(box).setPositiveButton("Lepas", null).setNegativeButton("Batal", null).show()
-        val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        button.setOnClickListener {
-            button.isEnabled = false
-            val typed = pass.text.toString()
-            withVest(this) { api, path ->
-                api.unpair(path, prefs.childToken, typed)
-                prefs.childToken = ""
-            }.then({ error -> button.isEnabled = true; pass.error = error }) {
-                dialog.dismiss()
-                ChildService.panic = null
-                ChildService.sync(this)
-                leave()
-            }
-        }
+    private fun leaveRole() = vestDialog("Jadikan HP orang tua",
+        "HP ini berhenti mengirim lokasi dan tombol daruratnya hilang. Vest harus menyala dan terjangkau.", "Lepas", null, {},
+        { api, path, password -> api.unpair(path, prefs.childToken, password); prefs.childToken = "" }) {
+        ChildService.panic = null
+        ChildService.sync(this)
+        leave()
     }
 
-    companion object {
-        private const val RED = 0xFFC92D2D.toInt()
-
-        /** Menjalankan satu permintaan ke vest di latar belakang, dengan jalur otomatis dan pengaturan terbaru. */
-        fun withVest(activity: Activity, work: (ChildApi, id.guideo.core.VestPath) -> Unit) = Job(activity, work)
-    }
-
-    class Job(private val activity: Activity, private val work: (ChildApi, id.guideo.core.VestPath) -> Unit) {
-        fun then(failed: (String) -> Unit, done: () -> Unit) {
-            val prefs = Prefs(activity)
-            thread(name = "vest") {
-                val networks = PhoneNetworks(activity.applicationContext, prefs) {}
-                networks.start()
-                val error = try {
-                    Thread.sleep(300) // daftar Wi-Fi datang lewat callback
-                    val http = VestHttp(prefs.vest)
-                    val state = RouteKeeper(networks, http::probe).check(Mode.AUTO)
-                    work(ChildApi(prefs.vest, http), state.path ?: throw IOException(state.reason))
-                    null
-                } catch (e: IOException) {
-                    e.message ?: "Vest tidak menjawab"
-                } finally {
-                    networks.stop()
-                }
-                activity.runOnUiThread { if (!activity.isDestroyed) { if (error == null) done() else failed(error) } }
-            }
-        }
-    }
+    private companion object { const val RED = 0xFFC92D2D.toInt() }
 }

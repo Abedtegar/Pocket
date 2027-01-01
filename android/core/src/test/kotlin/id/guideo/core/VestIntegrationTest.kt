@@ -118,6 +118,13 @@ class VestIntegrationTest {
         }
     }
 
+    @Test fun `sambungan diam yang sudah ditutup vest tidak dianggap vest hilang`() {
+        val http = VestHttp(vest)
+        assertEquals(Probe.Ok, http.probe(path(plain = true)))
+        Thread.sleep(1500)                                  // vest.py menutup sambungan diam setelah 1 s
+        assertEquals(Probe.Ok, http.probe(path(plain = true)))
+    }
+
     @Test fun `cadangan http lewat terowongan`() {
         TunnelProxy(vest).use { t ->
             val p = path(plain = true)

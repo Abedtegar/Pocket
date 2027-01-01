@@ -14,6 +14,9 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > **Belum diuji di HP sungguhan.** Build otomatis di GitHub Actions belum bisa jalan: akun GitHub terkunci karena tagihan.
 > 01-01-2027: mikrofon XIAO (dengar langsung, rekaman alarm, deteksi teriakan) dan lokasi dari HP anak selesai ditulis di vest,
 > firmware kamera 3.1.0, dan APK. **Belum diuji di perangkat.** Deteksi "tolong" menunggu rekaman ±30 orang.
+> 191 unit test vest + 13 test inti APK lulus. APK 1.0.2 dicoba di emulator Android 14 dengan vest simulasi: pasangkan, izin, lokasi,
+> tombol darurat (termasuk saat vest mati lalu hidup lagi), dilepas dari dashboard. Pemindaian BLE tidak bisa dicoba di emulator.
+> Diperbaiki juga: HP menganggap vest hilang saat sambungan diam ditutup server (ada sejak APK 1.0.1; `KEEP_ALIVE_S` di `api/tls.py`).
 > Rancangan dan hasil ukur: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md).
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 

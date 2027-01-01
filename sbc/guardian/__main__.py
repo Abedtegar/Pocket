@@ -245,11 +245,12 @@ async def amain() -> None:
                                    state, cfg.tz)
 
     # ---- API ----
+    from .api import tls
     from .api.main import create_app
     app = create_app(ctx)
     server = uvicorn.Server(uvicorn.Config(app, host=cfg.get("api.host", "0.0.0.0"),
                                            port=int(cfg.get("api.port", 8000)), log_level="warning",
-                                           proxy_headers=True, forwarded_allow_ips="*"))
+                                           timeout_keep_alive=tls.KEEP_ALIVE_S, proxy_headers=True, forwarded_allow_ips="*"))
     server.install_signal_handlers = lambda: None  # uvicorn lama: sinyal ditangani di sini
 
     def request_stop(*_):
@@ -261,7 +262,6 @@ async def amain() -> None:
         signal.signal(sig, request_stop)
 
     if cfg.get("api.https.enabled", False):
-        from .api import tls
         tasks.append(asyncio.create_task(tls.run(cfg, app), name="https"))
     tasks.append(asyncio.create_task(announce_ready(ctx), name="announce_ready"))
     log.info("Guardian berjalan di http://%s:%s", cfg.get("api.host"), cfg.get("api.port"))

@@ -408,7 +408,7 @@ class MainActivity : Activity() {
         val bg = CheckBox(this).apply { text = "Terima alarm saat aplikasi ditutup"; isChecked = prefs.background }
         val role = Spinner(this).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
-                listOf("HP orang tua: dashboard dan alarm", "HP anak: kirim lokasi dan tombol darurat"))
+                listOf("HP orang tua", "HP anak"))
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -447,31 +447,16 @@ class MainActivity : Activity() {
     /** HP anak dipasangkan dengan password dashboard; sesudahnya dashboard tidak bisa dibuka di HP ini. */
     private fun becomeChild() {
         val name = EditText(this).apply { hint = "Nama HP, mis. HP Budi"; setText(Build.MODEL); isSingleLine = true }
-        val pass = EditText(this).apply { hint = "Password dashboard"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(8), dp(24), 0)
-            addView(name); addView(pass)
-        }
-        val dialog = AlertDialog.Builder(this).setTitle("Jadikan HP anak")
-            .setMessage("HP ini hanya akan mengirim lokasinya saat dekat vest dan punya tombol darurat. Dashboard dan alarm tidak tersedia. " +
-                "Bila sudah ada HP anak lain, HP itu otomatis dilepas.")
-            .setView(box).setPositiveButton("Pasangkan", null)
-            .setNegativeButton("Batal") { _, _ -> stopService(Intent(this, AlarmService::class.java)); recreate() }
-            .setCancelable(false).show()
-        val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        button.setOnClickListener {
-            button.isEnabled = false
-            val (n, p) = name.text.toString().trim() to pass.text.toString()
-            ChildActivity.withVest(this) { api, path -> prefs.childToken = api.pair(path, p, n) }
-                .then({ error -> button.isEnabled = true; pass.error = error }) {
-                    dialog.dismiss()
-                    // sesi orang tua tidak boleh tertinggal di HP anak
-                    CookieManager.getInstance().removeAllCookies(null)
-                    CookieManager.getInstance().flush()
-                    AlarmService.sync(this)
-                    recreate()
-                }
+        vestDialog("Jadikan HP anak",
+            "HP ini hanya akan mengirim lokasinya saat dekat vest dan punya tombol darurat. Dashboard dan alarm tidak tersedia. " +
+                "Bila sudah ada HP anak lain, HP itu otomatis dilepas.",
+            "Pasangkan", name, { stopService(Intent(this, AlarmService::class.java)); recreate() },
+            { api, path, password -> prefs.childToken = api.pair(path, password, name.text.toString().trim()) }) {
+            // sesi orang tua tidak boleh tertinggal di HP anak
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            AlarmService.sync(this)
+            recreate()
         }
     }
 

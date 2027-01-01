@@ -45,7 +45,7 @@ async def main():
     ctx.engine = EventEngine(cfg, ctx.state, ctx.bus, ctx.db, snapshots=None, telegram=None, speaker=None,
                              frame_source=lambda: None)
     app = create_app(ctx)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=1))
     asyncio.create_task(server.serve())
     asyncio.create_task(tls.run(cfg, app))
     for p in (tls_port, port):

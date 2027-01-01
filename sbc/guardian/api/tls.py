@@ -15,6 +15,7 @@ import uvicorn
 log = logging.getLogger(__name__)
 
 CHECK_S = 30.0
+KEEP_ALIVE_S = 75      # HP anak melapor tiap 10-20 s: lebih pendek berarti jabat tangan TLS baru setiap laporan
 IP_FREEBIND = getattr(socket, "IP_FREEBIND", 15)  # Linux: boleh bind walau IP hotspot belum muncul
 
 
@@ -59,7 +60,7 @@ async def run(cfg, app) -> None:
         seen = _stamp(cert, key)
         if seen is not None:
             try:
-                conf = uvicorn.Config(mark_local(app), log_level="warning", lifespan="off",
+                conf = uvicorn.Config(mark_local(app), log_level="warning", lifespan="off", timeout_keep_alive=KEEP_ALIVE_S,
                                       ssl_certfile=str(cert), ssl_keyfile=str(key))
                 conf.load()
                 sock = _bind(host, port)

@@ -61,8 +61,8 @@ class Notifier(private val context: Context) {
     fun panic(s: PanicState) = when (s) {
         PanicState.Sending -> {}
         PanicState.Delivered -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat diterima vest", "Orang tua sedang diberi tahu.").setAutoCancel(true).build())
-        is PanicState.Retrying -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat BELUM terkirim", "${s.reason}. Mencoba lagi…").setOnlyAlertOnce(true).build())
-        is PanicState.Failed -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat GAGAL", "${s.reason}. Telepon orang tua atau cari orang dewasa.").build())
+        is PanicState.Retrying -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat BELUM terkirim", "Mencoba lagi… Telepon orang tua atau cari orang dewasa.").setOnlyAlertOnce(true).build())
+        is PanicState.Failed -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat GAGAL", "Telepon orang tua atau cari orang dewasa.").build())
     }
 
     fun linkLost(text: String) = nm.notify(ID_LINK, builder(LINK, "Alarm tidak bisa diterima", text).build())

@@ -196,7 +196,7 @@ class ChildService : Service(), ChildListener, ChildSource {
         Companion.state = state
         val text = when {
             state.revoked -> "HP ini sudah dilepas oleh orang tua"
-            state.near -> "Di dekat vest, lokasi HP dikirim"
+            state.near -> "Di dekat vest" + if (has(Manifest.permission.ACCESS_FINE_LOCATION)) ", lokasi HP dikirim" else ", izin lokasi belum ada"
             state.reason.isNotEmpty() -> "Vest belum terjangkau"
             else -> "Tidak di dekat vest, lokasi tidak dikirim"
         }

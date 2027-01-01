@@ -43,7 +43,7 @@ sealed class Probe {
 }
 
 class VestHttp(private val vest: Vest, base: OkHttpClient = OkHttpClient()) {
-    private val base = base.newBuilder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false).build()
+    private val base = base.newBuilder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(true).build()
     private var cached: Pair<String, OkHttpClient>? = null
 
     /** Klien yang hanya memakai jalur ini. Sambungan dipakai ulang selama jalurnya sama. */
