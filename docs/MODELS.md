@@ -84,7 +84,7 @@ Catatan: mAP antar-versi **tidak sebanding langsung** karena set validasi dan ju
   domain sangat berbeda), bukan modelnya. Perlu dicek: buka beberapa label test dan bandingkan indeks kelasnya.
 - Benchmark Orange Pi (04-12-2026, ONNX 2 thread, 320, guardian berhenti): infer 190 ms (p95 196), total 199 ms,
   **5.0 FPS**, RAM 113 MB, suhu 64 → 71 °C. Sama dengan v2 (model sama besar).
-- Konsekuensi: `celurit`, `parang_golok`, `tongkat_pemukul` **tidak lagi terdeteksi**. Hanya pisau dan gunting yang memicu `weapon_detected`.
+- Konsekuensi: `celurit`, `parang_golok`, `tongkat_pemukul` **tidak lagi terdeteksi** (dipastikan user 01-01-2027). Hanya pisau dan gunting yang memicu `weapon_detected`.
 
 ### v2 (s2) — `yolov5n_weapon_s2.onnx`
 - sha256 `d2a88a360cd8099c29d2f69e09d4bf467baeed512a7ff4accc1cb95cdfcd2ce9`

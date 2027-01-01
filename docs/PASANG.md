@@ -8,8 +8,9 @@ Perbarui **vest, firmware kamera, dan semua HP bersamaan**. Versi yang tidak sam
 
 ## 0. Sebelum dinyalakan
 - Kabel sesuai [WIRING.md](WIRING.md). Sel baterai memakai papan proteksi atau sekring.
-- INA219: shunt 0,1 Ω di sisi baterai 1S membuat persen baterai terbaca terlalu rendah saat beban besar. Ganti dengan ±0,01 Ω (isi
-  `power.shunt_ohm`) atau pindahkan INA219 ke sisi 5 V.
+- INA219 dipasang di **sisi baterai**. Shunt bawaan 0,1 Ω membuat persen baterai terbaca terlalu rendah saat beban besar dan hanya
+  mengukur sampai 3,2 A. Ganti dengan ±0,01 Ω, lalu isi `power.shunt_ohm: 0.01` **dan** `power.max_current_a: 8`.
+- Baterai 3000 mAh: pastikan sel dan papan proteksinya kuat ±5,5 A (perkiraan saat regulator 5 V 3 A terbebani penuh).
 - Tombol panic jenis **NO**: dengan multimeter, kedua kakinya tidak tersambung saat dilepas dan tersambung saat ditekan.
   Bila terbalik, ubah `panic.button_type` menjadi `nc`; kalau tidak, darurat menyala saat tombol dilepas.
 - Overlay I2C dan UART: [WIRING.md](WIRING.md) bagian Overlay.

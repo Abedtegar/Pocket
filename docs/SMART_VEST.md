@@ -14,6 +14,8 @@ Desain fisik: artifact "Smart vest dan band", versi 2.
 | Detak jantung | Band terpisah (ESP32-C3 + MAX30102) lewat **BLE** |
 | Jaringan lokal | **Tenda U11 menjadi AP** 5 GHz untuk SSH, web, dan perangkat lain, karena 2,4 GHz rawan gangguan saat pameran. Internet modem 4G diteruskan ke perangkat di AP |
 | Tombol panic | Kodenya tetap disiapkan. **LED status dihapus** |
+| Baterai | Li-ion 1S **3000 mAh**, INA219 di **sisi baterai** (01-01-2027). Shunt 0,1 Ω tetap perlu diganti ±0,01 Ω |
+| Benda yang dideteksi | Hanya **pisau dan gunting**. Celurit, parang, dan tongkat tidak dideteksi lagi (01-01-2027) |
 | Hardware | Ditata user. Belum bisa diakses saat dokumen ini ditulis, jadi semua yang menyentuh hardware **belum teruji** |
 
 ## 2. Gambaran

@@ -163,12 +163,12 @@ power:
   enabled: true
   i2c_bus: 2               # TWI1 PI8/PI7 (pin 3/5) = 5002400.i2c -> i2c-2 (cek 27-11-2026)
   address: 0x40
-  shunt_ohm: 0.1
+  shunt_ohm: 0.1           # shunt bawaan. Setelah diganti 0,01 ohm: isi 0.01 dan max_current_a: 8 (docs/PASANG.md bagian 0)
   max_current_a: 3.2
   interval_s: 2
   avg_window_s: 10        # moving average V/A/W yang ditampilkan (detik, maks 30; 0 = bacaan sesaat)
   cells: 1                 # Li-ion 1S (K10)
-  capacity_mah: 0          # isi kapasitas baterai untuk estimasi sisa waktu (0 = tidak diketahui)
+  capacity_mah: 3000       # baterai vest 3000 mAh, untuk estimasi sisa waktu (0 = tidak diketahui)
   curve:                   # tegangan per sel -> persen (Li-ion)
     - [4.20, 100]
     - [3.85, 60]
