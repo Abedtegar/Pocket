@@ -6,8 +6,10 @@ mengganti perannya langsung berlaku.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import secrets
+import time
 from pathlib import Path
 
 import bcrypt
@@ -15,6 +17,7 @@ from fastapi import HTTPException, Request, WebSocket
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from ..devices import ADMIN, NO_LOGIN, Devices
+from .guard import LoginGate
 
 log = logging.getLogger(__name__)
 
@@ -35,13 +38,24 @@ class Auth:
                 f.write_text(secrets.token_urlsafe(48))
             secret = f.read_text().strip()
         self.serializer = URLSafeTimedSerializer(secret, salt="guardian")
-        self.enabled = bool(self.password_hash)
+        # GUARDIAN_NO_LOGIN=1 hanya untuk uji di komputer. Tanpa itu, password kosong = semua ditolak: vest yang baru dipasang
+        # bisa langsung terbuka di internet lewat Funnel
+        self.enabled = bool(self.password_hash) or os.getenv("GUARDIAN_NO_LOGIN") != "1"
+        self.gate = LoginGate()
+        if not self.password_hash:
+            log.error("WEB_PASSWORD_HASH kosong: %s", "semua permintaan web ditolak. Jalankan tools/hash_password.py, isi .env, lalu restart"
+                      if self.enabled else "web TANPA login (GUARDIAN_NO_LOGIN)")
+
+    async def sign_in(self, request: Request, password: str, roles: tuple[str, ...]) -> str | None:
+        """Peran untuk password dashboard atau kode undangan `roles`; None = salah."""
         if not self.enabled:
-            log.warning("WEB_PASSWORD_HASH kosong: web TANPA login (isi .env sebelum dipakai di lapangan)")
+            return ADMIN
+        if not self.password_hash:
+            raise HTTPException(503, "Password vest belum dibuat. Jalankan tools/hash_password.py di Orange Pi.")
+        ok = await self.gate.run(request, lambda: self.devices.redeem(password, roles), lambda: self.check_password(password))
+        return ADMIN if ok is True else ok
 
     def check_password(self, password: str) -> bool:
-        if not self.enabled:
-            return True
         try:
             return bcrypt.checkpw(password.encode(), self.password_hash.encode())
         except ValueError:
@@ -53,8 +67,10 @@ class Auth:
 
     def _id(self, token: str | None) -> str | None:
         try:
-            data = self.serializer.loads(token or "", max_age=MAX_AGE)
+            data, made = self.serializer.loads(token or "", return_timestamp=True)
         except BadSignature:
+            return None
+        if time.time() - made.timestamp() > MAX_AGE:    # umur negatif diterima: jam vest mundur setelah mati listrik sampai NTP
             return None
         return data.get("d") if isinstance(data, dict) else None    # cookie lama tanpa id: masuk ulang sekali
 

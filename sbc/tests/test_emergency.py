@@ -44,7 +44,8 @@ def app(tmp_path, monkeypatch):
         assert fmt == "mulaw"
         return b"OggS" + bytes(data)
     monkeypatch.setattr(em_mod, "encode_opus", fake_opus)
-    cfg = Config({"storage": {"db": str(tmp_path / "g.db")}, "mic": {"clip_before_s": 1, "clip_after_s": 0.4}}, tmp_path)
+    cfg = Config({"storage": {"db": str(tmp_path / "g.db")}, "mic": {"clip_before_s": 1, "clip_after_s": 0.4},
+                  "emergency": {"reanswer_s": 0.6}}, tmp_path)
     cfg.env.update(WEB_PASSWORD_HASH=bcrypt.hashpw(b"rahasia", bcrypt.gensalt(4)).decode(), SESSION_SECRET="uji")
     (tmp_path / "web").mkdir()
     state, bus, db = State(), Bus(), Database(tmp_path / "g.db", cfg.tz)
@@ -142,8 +143,8 @@ def test_phone_call_both_ways_with_second_listener(app):
         assert until(alarm, is_state(type="call"))["phase"] == "idle"
         r = panic(app, lat=-7.2, lon=112.7)
         assert r["ok"] and panic(app)["id"] == r["id"]                              # tekanan ganda = kejadian yang sama
-        assert app.ctx.child is not None and until(alarm, is_state(type="alarm"))["id"] == r["id"]
         assert until(alarm, is_state(type="call"))["phase"] == "ringing"
+        assert until(alarm, is_state(type="alarm"))["id"] == r["id"]
         with app.websocket_connect(f"/ws/child/call?id={r['id']}", headers=hdr(app)) as kid:
             assert until(kid, is_state(type="state"))["send"] is True
             kid.send_bytes(b"\x10" * 320)
@@ -165,7 +166,7 @@ def test_phone_call_both_ways_with_second_listener(app):
                 until(ibu, is_state(type="ended"))
                 assert until(kid, is_state(ended=True))["on"] is False
         until(alarm, is_state(type="call", phase="ended"))
-    assert not app.ctx.emergency.active
+    assert app.ctx.emergency.call is None
     assert panic(app)["id"] != r["id"]                                               # permintaan baru, tanpa jeda
     ev = app.portal.call(app.ctx.db.get_event, r["id"])
     assert not ev["data"].get("unanswered") and ev["loc_src"] == "phone"
@@ -185,8 +186,11 @@ def test_unanswered_is_recorded_toggle_off_keeps_alarm_and_rings_again(app):
         assert v["phase"] == "ringing"                                               # sirene tetap sampai ditandai aman
         rec = until(alarm, is_state(type="recording"))
         assert rec["id"] == r["id"] and app.get(rec["url"]).content.startswith(b"OggS\x44")
-        assert panic(app)["id"] == r["id"]
-        assert until(alarm, is_state(type="call", on=True))["phase"] == "ringing"
+        # dinyalakan lagi = kejadian baru: alarm, notifikasi, dan lokasi yang baru
+        r2 = panic(app, lat=-7.9, lon=112.1)
+        assert r2["id"] != r["id"] and until(alarm, is_state(type="call", on=True, id=r2["id"]))["phase"] == "ringing"
+        assert until(alarm, is_state(type="alarm"))["id"] == r2["id"]
+        assert app.portal.call(app.ctx.db.get_event, r2["id"])["lat"] == -7.9
         app.post("/api/events/ack_all")
         until(alarm, is_state(type="call", phase="ended"))
     with app.websocket_connect("/ws/alarm") as again:                                # HP yang mati saat kejadian
@@ -219,7 +223,9 @@ def test_button_uses_vest_mic_and_speaker(app):
         until(ibu, is_state(on=False))
         speak(app, 1000)
     app.portal.call(asyncio.sleep, 0.05)
-    assert app.ctx.emergency.active and not app.ctx.emergency.on and not app.ctx.mic._listeners
+    assert app.ctx.emergency.call and not app.ctx.emergency.on and not app.ctx.mic._listeners
+    app.portal.call(asyncio.sleep, 0.8)
+    assert app.ctx.emergency.view()["phase"] == "answered"                            # sudah dijawab dan dimatikan anak: tidak berdering lagi
 
 
 def test_far_phone_does_not_use_vest_mic_and_resumes_after_restart(app):
@@ -261,9 +267,114 @@ def test_parent_phone_reaches_child(app):
 def test_voice_alarm_opens_call_but_scream_does_not(app):
     speak(app, 1000)
     app.portal.call(app.ctx.engine.emit, "scream", {})
-    assert not app.ctx.emergency.active
+    assert app.ctx.emergency.call is None
     app.portal.call(app.ctx.engine.emit, "help_call", {})
     assert app.ctx.emergency.view()["origin"] == "vest"
+
+
+def test_button_on_voice_call_is_a_new_panic(app):
+    """Vest diam, jadi anak tidak tahu teriakannya sudah membuka panggilan. Tombolnya tidak boleh mematikan atau diam saja."""
+    em = app.ctx.emergency
+    app.portal.call(app.ctx.engine.emit, "help_call", {})
+    first = em.call
+    with app.websocket_connect("/ws/alarm") as alarm, app.websocket_connect("/ws/call") as ibu:
+        ibu.send_json({"do": "answer"})
+        until(ibu, is_state(phase="answered"))
+        assert em.on and not em.button_on                                            # tahan = minta tolong, bukan mematikan
+        em.release_button_threadsafe()
+        app.ctx.engine.trigger_panic_threadsafe()
+        a = until(alarm, is_state(type="alarm", event="panic"))
+        v = until(ibu, is_state(type="state", id=a["id"]))                           # yang sedang mendengar tidak diputus
+        assert v["phase"] == "answered" and v["me"] == "talker" and em.button_on and not first.on
+        app.ctx.engine.trigger_panic_threadsafe()                                    # sudah menyala: bukan kejadian baru lagi
+        app.portal.call(asyncio.sleep, 0.05)
+        assert em.call.id == a["id"]
+        em.release_button_threadsafe()
+        until(ibu, is_state(on=False))
+    app.portal.call(app.ctx.engine.emit, "distress", {})                             # sudah mati: teriakan berikutnya membuka lagi
+    assert em.on and em.call.by == "voice"
+
+
+def test_rings_and_records_again_when_answerer_leaves(app):
+    with app.websocket_connect("/ws/alarm") as alarm:
+        r = panic(app)
+        with app.websocket_connect(f"/ws/child/call?id={r['id']}", headers=hdr(app)) as kid:
+            kid.send_bytes(b"\x11" * 16000)
+            with app.websocket_connect("/ws/call") as ibu:
+                ibu.send_json({"do": "answer"})
+                assert until(kid, is_state(answered_by="HP Ibu"))["send"]
+                until(alarm, is_state(type="call", phase="answered", recording=False))
+            v = until(kid, is_state(answered_by=None))                               # layar anak tidak lagi menulis "mendengarmu"
+            assert v["send"] and app.ctx.emergency.view()["phase"] == "answered"
+            kid.send_bytes(b"\x22" * 4000)                                           # langsung direkam lagi
+            v = until(alarm, is_state(type="call", phase="ringing", ring=2))
+            assert v["recording"] and b"\x22" * 4000 in bytes(app.ctx.emergency.call.rec)
+            with app.websocket_connect("/ws/call") as ibu:                           # kembali sebelum 10 detik: tidak berdering
+                ibu.send_json({"do": "answer"})
+                until(kid, is_state(answered_by="HP Ibu"))
+            with app.websocket_connect("/ws/call") as ibu:
+                ibu.send_json({"do": "answer"})
+                until(kid, is_state(answered_by="HP Ibu"))
+                app.portal.call(asyncio.sleep, 0.8)
+                assert app.ctx.emergency.view()["ring"] == 2
+
+
+def test_silent_answerer_is_dropped(app, monkeypatch):
+    from guardian.api import call
+    monkeypatch.setattr(call, "GONE_S", 0.3)
+    panic(app)
+    with app.websocket_connect("/ws/call") as ibu:
+        ibu.send_json({"do": "answer"})
+        ibu.send_json({"do": "ping"})
+        until(ibu, is_state(phase="answered"))
+        wait(lambda: not app.ctx.emergency.call.listeners)
+
+
+def test_timeout_is_not_reported_as_safe(app):
+    app.ctx.cfg.set("emergency.max_s", 0.5)
+    r = panic(app)
+    with app.websocket_connect(f"/ws/child/call?id={r['id']}", headers=hdr(app)) as kid:
+        assert until(kid, is_state(ended=True))["why"] == "timeout"
+    assert not app.portal.call(app.ctx.db.get_event, r["id"])["acknowledged"]
+
+
+def test_silent_phone_falls_back_to_vest_mic(app, monkeypatch):
+    """Izin mikrofon HP anak dicabut: sambungannya ada, suaranya tidak."""
+    monkeypatch.setattr(em_mod, "PHONE_SILENT_S", 0.3)
+    monkeypatch.setattr(app.ctx.child, "report", lambda **k: True)
+    speak(app, 1000)
+    r = panic(app)
+    with app.websocket_connect(f"/ws/child/call?id={r['id']}", headers=hdr(app)) as kid:
+        assert app.ctx.emergency.view()["audio"] == "phone"
+        end = time.monotonic() + 5
+        while not app.ctx.mic._listeners and time.monotonic() < end:
+            speak(app, 1000)
+            time.sleep(0.05)
+        n = len(app.ctx.emergency.call.rec)
+        speak(app, 1000)
+        wait(lambda: len(app.ctx.emergency.call.rec) > n)
+        kid.send_bytes(b"\x22" * 320)                                                # suaranya datang: HP dipakai lagi
+        wait(lambda: app.ctx.emergency.view()["audio"] == "phone")
+
+
+def test_restart_reopens_unhandled_call(app):
+    em = app.ctx.emergency
+    app.ctx.engine.trigger_panic_threadsafe()
+    wait(lambda: em.on)
+    ev_id = em.call.id
+
+    async def restart():
+        app.fresh()
+        await app.ctx.emergency.resume()
+        return app.ctx.emergency.view()
+    v = app.portal.call(restart)
+    assert v["id"] == ev_id and v["phase"] == "ringing" and v["on"] and app.ctx.emergency.button_on
+    app.ctx.emergency.release_button_threadsafe()
+    wait(lambda: app.portal.call(app.ctx.db.get_event, ev_id)["data"].get("off"))
+    v = app.portal.call(restart)
+    assert v["phase"] == "ringing" and not v["on"]
+    app.post(f"/api/events/{ev_id}/ack")
+    assert app.portal.call(restart) is None
 
 
 def test_button_hold_turns_off_but_first_press_never_does(monkeypatch):

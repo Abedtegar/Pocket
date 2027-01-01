@@ -59,11 +59,11 @@ async def _dashboard(ws: WebSocket, ctx) -> None:
 
 
 @router.websocket("/ws/alarm")
-async def alarm_endpoint(ws: WebSocket, since: str = ""):
+async def alarm_endpoint(ws: WebSocket, after: int = -1):
     """Alarm yang sama dengan notifikasi HP (severity >= 2), teksnya sudah jadi.
 
-    `since` = `ts` alarm terakhir yang diterima HP: yang terlewat dan belum ditangani dikirim ulang (`missed`).
-    Pesan: {"type": "hello"}, {"type": "alarm", "missed", ...payload}, {"type": "ack", "id"} (id "*" = semua),
+    `after` = `seq` alarm terakhir yang diterima HP: yang terlewat dan belum ditangani dikirim ulang (`missed`).
+    Pesan: {"type": "hello", "seq"} (`seq` terakhir di vest), {"type": "alarm", "missed", ...payload}, {"type": "ack", "id"} (id "*" = semua),
     {"type": "call", ...} keadaan panggilan darurat (`phase` idle | ringing | answered | ended), {"type": "recording", "id", "ts",
     "title", "url"} rekaman yang tidak dijawab; HP mengunduhnya dan melewati yang sudah ada, {"type": "yolo", ...} pengaturan
     bantuan YOLO HP ini (vision/assist.py), supaya berlaku juga saat aplikasinya tertutup.
@@ -75,19 +75,19 @@ async def alarm_endpoint(ws: WebSocket, since: str = ""):
         return
     await ws.accept()
     with ws.app.state.auth.devices.connected(dev, ws, "alarm", is_local(ws.scope)):
-        await _alarms(ws, ws.app.state.ctx, since, dev)
+        await _alarms(ws, ws.app.state.ctx, after, dev)
 
 
-async def _alarms(ws: WebSocket, ctx, since: str, dev: dict) -> None:
+async def _alarms(ws: WebSocket, ctx, after: int, dev: dict) -> None:
     q = ctx.bus.subscribe_tagged(["event", "event_update", "call", "recording", "yolo"])  # sebelum membaca DB supaya tidak ada celah
     recv = asyncio.ensure_future(ws.receive())  # hanya untuk tahu klien pergi
     get = None
     sent: set[str] = set()
     try:
-        await ws.send_json({"type": "hello", "now": ctx.cfg.now_iso()})
+        await ws.send_json({"type": "hello", "seq": await ctx.db.last_seq()})
         if dev["id"]:
             await ws.send_json({"type": "yolo", **for_phone(settings_for(dev["id"], dev.get("yolo")))})
-        for ev in (await ctx.db.missed_events(since) if since else []):
+        for ev in (await ctx.db.missed_events(after) if after >= 0 else []):
             sent.add(ev["id"])
             await ws.send_json({**build_payload(ev), "event": ev["type"], "type": "alarm", "missed": True})
         if ctx.emergency:
@@ -125,22 +125,26 @@ async def _alarms(ws: WebSocket, ctx, since: str, dev: dict) -> None:
         ctx.bus.unsubscribe_tagged(q)
 
 
-async def _admin(ws: WebSocket) -> bool:
+async def _admin(ws: WebSocket, run) -> None:
     """Bicara dan dengar langsung hanya untuk pengelola; pemantau berbicara lewat panggilan darurat."""
     dev = ws_device(ws)
     if dev is None:
         await ws.close(code=4401)
     elif dev["role"] != ADMIN:
         await ws.close(code=4403, reason="hanya untuk pengelola")
-    return dev is not None and dev["role"] == ADMIN
+    else:
+        await ws.accept()
+        with ws.app.state.auth.devices.connected(dev, ws, "suara", is_local(ws.scope)):     # dicabut -> ditutup saat itu juga
+            await run(ws)
 
 
 @router.websocket("/ws/talk")
 async def talk_endpoint(ws: WebSocket):
     """Bicara langsung: pesan teks pertama {"rate": 16000}, lalu pesan biner PCM S16LE mono."""
-    if not await _admin(ws):
-        return
-    await ws.accept()
+    await _admin(ws, _talk)
+
+
+async def _talk(ws: WebSocket) -> None:
     talk = ws.app.state.ctx.talk
     started = False
     try:
@@ -185,9 +189,10 @@ async def talk_endpoint(ws: WebSocket):
 @router.websocket("/ws/listen")
 async def listen_endpoint(ws: WebSocket):
     """Server: {"type":"ready","rate","codec"} lalu potongan biner; {"type":"done","seconds"}. Klien: "stop"."""
-    if not await _admin(ws):
-        return
-    await ws.accept()
+    await _admin(ws, _listen)
+
+
+async def _listen(ws: WebSocket) -> None:
     ctx = ws.app.state.ctx
     listen = ctx.listen
     try:

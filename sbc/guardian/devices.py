@@ -20,7 +20,8 @@ ADMIN, MONITOR = "admin", "monitor"
 CHILD = "child"             # hanya untuk undangan: memasangkan HP anak tanpa mengetik password di sana
 MAX_DEVICES = 50
 INVITE_S = 600
-INVITE_TRIES = 10            # kode salah sebanyak ini -> semua undangan hangus (menutup celah tebak kode)
+INVITE_TRIES = 50            # kode salah sebanyak ini -> semua undangan hangus. Di atas batas api/guard.py, supaya orang luar
+                             # tidak bisa menghanguskan undangan hanya dengan menebak
 SAVE_SEEN_S = 600
 NO_LOGIN = {"id": None, "name": "", "role": ADMIN}      # WEB_PASSWORD_HASH kosong
 
@@ -40,7 +41,7 @@ class Devices:
     def __init__(self, db):
         self.db = db
         self._d: dict[str, dict] = {}
-        self._live: dict[str, dict] = {}            # id -> {ws: "dashboard" | "alarm" | "panggilan"}
+        self._live: dict[str, dict] = {}            # id -> {ws: "dashboard" | "alarm" | "panggilan" | "yolo" | "suara"}
         self._invites: dict[str, tuple[str, float]] = {}    # kode -> (peran, monotonic kedaluwarsa)
         self._misses = 0
         self._saved = 0.0

@@ -88,29 +88,37 @@ class Database:
 
     # ---- events ----
     async def insert_event(self, ev: dict) -> None:
-        await self.conn.execute(
+        """Mengisi `ev["seq"]`, nomor urut yang terus naik. Jam vest bisa mundur setelah mati listrik, nomor ini tidak."""
+        cur = await self.conn.execute(
             "INSERT INTO events (id, ts, type, severity, data, lat, lon, loc_src, snapshot, notified, acknowledged)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,0)",
             (ev["id"], ev["ts"], ev["type"], ev["severity"], json.dumps(ev.get("data") or {}),
              ev.get("lat"), ev.get("lon"), ev.get("loc_src"), ev.get("snapshot"), int(ev.get("notified", False))))
+        ev["seq"] = cur.lastrowid
         await self.conn.commit()
 
     async def list_events(self, limit: int = 100, type_: str | None = None, offset: int = 0) -> list[dict]:
-        sql = "SELECT * FROM events"
+        sql = "SELECT rowid AS seq, * FROM events"
         args: list[Any] = []
         if type_:
             sql += " WHERE type = ?"
             args.append(type_)
-        sql += " ORDER BY ts DESC LIMIT ? OFFSET ?"
+        sql += " ORDER BY rowid DESC LIMIT ? OFFSET ?"
         args += [limit, offset]
         async with self.conn.execute(sql, args) as cur:
             return [_event_row(r) for r in await cur.fetchall()]
 
-    async def missed_events(self, since: str, min_severity: int = 2, limit: int = 20) -> list[dict]:
-        """Alarm sejak `since` (ISO, zona waktu sama) yang belum ditangani, terlama lebih dulu."""
-        sql = ("SELECT * FROM (SELECT * FROM events WHERE ts >= ? AND severity >= ? AND acknowledged = 0"
-               " ORDER BY ts DESC LIMIT ?) ORDER BY ts")
-        async with self.conn.execute(sql, (since, min_severity, limit)) as cur:
+    async def last_seq(self) -> int:
+        async with self.conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM events") as cur:
+            return (await cur.fetchone())[0]
+
+    async def missed_events(self, after: int, min_severity: int = 2, limit: int = 20) -> list[dict]:
+        """Alarm sesudah nomor urut `after` yang belum ditangani, terlama lebih dulu."""
+        if after > await self.last_seq():       # database vest dibuat baru: semua isinya belum pernah dilihat HP
+            after = 0
+        sql = ("SELECT * FROM (SELECT rowid AS seq, * FROM events WHERE rowid > ? AND severity >= ? AND acknowledged = 0"
+               " ORDER BY rowid DESC LIMIT ?) ORDER BY seq")
+        async with self.conn.execute(sql, (after, min_severity, limit)) as cur:
             return [_event_row(r) for r in await cur.fetchall()]
 
     async def get_event(self, ev_id: str) -> dict | None:
@@ -138,6 +146,13 @@ class Database:
 
     async def get_event(self, ev_id: str) -> dict | None:
         async with self.conn.execute("SELECT * FROM events WHERE id = ?", (ev_id,)) as cur:
+            row = await cur.fetchone()
+        return _event_row(row) if row else None
+
+    async def last_event(self, types: tuple[str, ...]) -> dict | None:
+        """Event terakhir menurut urutan tersimpan (bukan jam, yang bisa mundur setelah mati listrik)."""
+        q = ",".join("?" * len(types))
+        async with self.conn.execute(f"SELECT * FROM events WHERE type IN ({q}) ORDER BY rowid DESC LIMIT 1", types) as cur:
             row = await cur.fetchone()
         return _event_row(row) if row else None
 
@@ -293,7 +308,7 @@ class Database:
         await self.conn.commit()
 
     async def outbox_list(self, limit: int = 20) -> list[dict]:
-        rows = await self._all("SELECT * FROM outbox ORDER BY id LIMIT ?", (limit,))
+        rows = await self._all("SELECT * FROM outbox ORDER BY tries, id LIMIT ?", (limit,))
         for r in rows:
             r["payload"] = json.loads(r["payload"])
         return rows

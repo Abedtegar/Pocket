@@ -171,7 +171,8 @@ class RuleRunner:
         log.critical("baterai %s%% < shutdown_pct -> shutdown aman%s", data["pct"], " (DRY RUN)" if dry else "")
         await self.engine.final_message(
             f"🔋 Baterai vest {data['pct']}% ({data['voltage_median']:.2f} V). "
-            f"Perangkat dimatikan untuk melindungi baterai.")
+            + ("Vest masih menyala tetapi bisa mati sewaktu-waktu. Segera isi daya." if dry
+               else "Perangkat dimatikan untuk melindungi baterai."))
         if dry:
             log.warning("DRY RUN: perintah shutdown tidak dijalankan")
             self._shutdown_started = False

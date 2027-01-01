@@ -2,6 +2,9 @@
 
 Dibuka oleh event `panic` (tombol HP anak atau tombol vest), `help_call`, dan `distress`. Tombolnya toggle: dimatikan dari
 sisi anak hanya menghentikan mikrofon; panggilannya baru selesai setelah orang tua menandai kejadian itu ditangani.
+Tombol yang ditekan saat panggilan mati atau dibuka suara selalu menjadi event `panic` baru (notifikasi dan lokasi baru).
+Tombol hanya mematikan panggilan yang dinyalakannya sendiri. Penjawab pergi tanpa menandai aman: direkam lagi saat itu juga,
+dan semua HP berdering lagi setelah `emergency.reanswer_s`.
 
 Suara = G.711 µ-law 16 kHz mono ke dua arah, diteruskan tanpa diolah. Sumbernya mikrofon HP anak (dua arah) bila
 tersambung, selain itu mikrofon vest (bergantian lewat TalkManager, karena speaker dan mikrofon vest berdekatan).
@@ -25,6 +28,7 @@ log = logging.getLogger(__name__)
 
 TYPES = ("panic", "help_call", "distress")
 QUEUE = 40              # potongan suara per pendengar; jaringan macet -> yang terlama dibuang
+PHONE_SILENT_S = 4.0    # HP anak tersambung tetapi tidak mengirim suara (izin mikrofon dicabut) -> mikrofon vest
 _decode: list[int] | None = None
 
 
@@ -56,6 +60,7 @@ class Call:
     ev: dict
     phone: bool                         # dibuka dari HP anak; selain itu dari vest
     near: bool                          # HP anak di dekat vest, jadi mikrofon vest mendengar hal yang sama
+    by: str = "phone"                   # yang menyalakan: "phone", "button" (tombol vest), atau "voice"
     began: float = field(default_factory=time.monotonic)
     on: bool = True                     # tombol di sisi anak masih menyala
     answered_by: str | None = None      # nama HP pertama yang menjawab
@@ -63,6 +68,9 @@ class Call:
     listeners: list[Listener] = field(default_factory=list)
     rec: bytearray = field(default_factory=bytearray)
     recording: bool = True
+    clip_sent: bool = False             # rekaman pendek untuk Telegram sudah disimpan
+    left: float | None = None           # kapan pendengar terakhir pergi tanpa menandai aman
+    ring: int = 1                       # naik setiap berdering lagi; HP yang mendiamkan sirenenya ikut berbunyi lagi
 
     @property
     def id(self) -> str:
@@ -76,6 +84,9 @@ class Emergency:
         self.was_notified = was_notified
         self.call: Call | None = None
         self._phone: asyncio.Queue | None = None        # kiriman ke HP anak yang tersambung
+        self._phone_heard = 0.0
+        self._wanted = False
+        self._told: str | None = None                   # sumber suara yang terakhir dikabarkan
         self._vest_mic = False
         self._tasks: set[asyncio.Task] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -83,14 +94,16 @@ class Emergency:
 
     # ---- keadaan ----
     @property
-    def active(self) -> bool:
-        return self.call is not None
-
-    @property
     def on(self) -> bool:
-        """Dibaca juga dari thread tombol panic."""
+        """Panggilan menyala, jadi suara anak didengar atau direkam. Dibaca juga dari thread lain."""
         c = self.call
         return c is not None and c.on
+
+    @property
+    def button_on(self) -> bool:
+        """Dinyalakan tombol vest, jadi tombol itu boleh mematikannya. Dibaca dari thread tombol."""
+        c = self.call
+        return c is not None and c.on and c.by == "button"
 
     def owns(self, ev_id: str) -> bool:
         return self.call is not None and self.call.id == ev_id
@@ -99,30 +112,35 @@ class Emergency:
         c = self.call
         if c is None or not c.on:
             return None
-        if c.phone and self._phone is not None:
+        vest = (not c.phone or c.near) and self.mic is not None and self.mic.live
+        if c.phone and self._phone is not None and not (vest and self._wanted and time.monotonic() - self._phone_heard > PHONE_SILENT_S):
             return "phone"
-        return "vest" if (not c.phone or c.near) and self.mic is not None and self.mic.live else None
+        return "vest" if vest else None
 
     def view(self) -> dict | None:
         c = self.call
         if c is None:
             return None
         return {"id": c.id, "event": c.ev["type"], "ts": c.ev["ts"], "phase": "answered" if c.answered_by else "ringing", "on": c.on,
-                "origin": "phone" if c.phone else "vest", "audio": self._source(), "answered_by": c.answered_by,
+                "ring": c.ring, "origin": "phone" if c.phone else "vest", "audio": self._source(), "answered_by": c.answered_by,
                 "talker": c.talker.device["name"] if c.talker else None, "listeners": len(c.listeners),
                 "recording": c.recording and c.on}
 
-    def _changed(self) -> None:
+    def _changed(self, why: str | None = None) -> None:
         """Nyalakan atau matikan mikrofon sesuai kebutuhan, lalu kabari semua HP."""
         c = self.call
         wanted = c is not None and c.on and (c.recording or bool(c.listeners))
-        use_vest = wanted and self._source() == "vest"
+        if wanted and not self._wanted:
+            self._phone_heard = time.monotonic()        # HP baru disuruh menyalakan mikrofon
+        self._wanted, self._told = wanted, self._source()
+        use_vest = wanted and self._told == "vest"
         if use_vest != self._vest_mic:
             self._vest_mic = use_vest
             (self.mic.add_listener if use_vest else self.mic.remove_listener)(self._from_vest)
         if self._phone is not None:
+            # "didengar" hanya bila penjawabnya masih ada di sambungan
             _put(self._phone, {"type": "state", "on": c is not None and c.on, "send": wanted,
-                               "answered_by": c.answered_by if c else None, "ended": c is None})
+                               "answered_by": c.answered_by if c and c.listeners else None, "ended": c is None, "why": why})
         if c is not None:
             v = self.view()
             for x in c.listeners:
@@ -134,14 +152,19 @@ class Emergency:
         """Bus "event"."""
         if ev["type"] not in TYPES:
             return
-        if self.call is not None:
-            return
-        data = ev.get("data") or {}
-        self._open(Call(ev, phone=data.get("source") == "phone", near=bool(data.get("near", True))))
+        old = self.call
+        if old is not None and old.on and not (old.by == "voice" and ev["type"] == "panic"):
+            return                                      # sudah didengar atau direkam
+        self._open(_call(ev))
 
     def _open(self, call: Call, preroll: bool = True) -> None:
         self._loop = asyncio.get_running_loop()
-        self.call = call
+        old, self.call = self.call, call
+        if old is not None:                             # digantikan kejadian baru: yang sedang mendengar tidak diputus
+            old.on = False
+            self._close_recording(old)
+            if old.listeners:
+                call.listeners, call.talker, call.answered_by = old.listeners, old.talker, old.answered_by
         if preroll and self.mic is not None and self.mic.live and (not call.phone or call.near):
             pos = self.mic.position()
             call.rec += ulaw(self.mic.slice(pos - int(float(self.cfg.get("mic.clip_before_s", 10)) * RATE), pos))
@@ -150,41 +173,52 @@ class Emergency:
         self._spawn(self._supervise(call))
 
     async def press(self, engine, data: dict, loc: dict | None = None) -> str | None:
-        """Tombol dinyalakan. Panggilan yang masih terbuka dipakai lagi, jadi tidak ada alarm ganda."""
+        """Tombol ditekan. Hanya panggilan yang sudah dinyalakan tombol dipakai lagi, selain itu kejadian baru."""
         async with self._pressing:                      # kiriman ulang dari HP bisa tiba saat yang pertama belum tersimpan
             c = self.call
-            if c is None:
-                # tanpa jeda ulang: kejadian sebelumnya sudah ditandai ditangani, jadi ini permintaan baru
-                ev = await engine.emit("panic", data, force=True, loc=loc)
+            if c is None or not c.on or c.by == "voice":
+                ev = await engine.emit("panic", data, force=True, loc=loc)      # dibuka lewat on_event
                 return ev and ev["id"]
             if data.get("source") == "phone" and not c.phone:   # tombol vest, lalu tombol HP: suaranya pindah ke HP
-                c.phone, c.near = True, bool(data.get("near"))
-            if not c.on:
-                c.on, c.answered_by, c.recording = True, None, True     # berdering lagi, rekamannya disambung
-                c.began = time.monotonic()
-                self._spawn(self._supervise(c, clip_sent=True))
-            self._changed()
+                c.phone, c.near, c.by = True, bool(data.get("near")), "phone"
+                self._changed()
             return c.id
 
-    def release(self, origin_phone: bool) -> None:
+    def release(self, by: str) -> None:
         """Tombol dimatikan dari sisi anak: mikrofon berhenti, alarm di HP orang tua tetap sampai ditandai aman."""
         c = self.call
-        if c is not None and c.on and c.phone == origin_phone:
+        if c is not None and c.on and c.by == by:
             log.info("panggilan darurat %s dimatikan dari sisi anak", c.id)
             c.on = False
             self._changed()
+            self._spawn(self.db.merge_event_data(c.id, {"off": True}))
 
     def release_button_threadsafe(self) -> None:
         loop = self.bus.loop
         if loop and not loop.is_closed():
-            loop.call_soon_threadsafe(self.release, False)
+            loop.call_soon_threadsafe(self.release, "button")
+
+    async def resume(self) -> None:
+        """Setelah vest hidup lagi: panggilan terakhir yang belum ditandai aman dibuka lagi, supaya sirene orang tua tidak berhenti."""
+        ev = await self.db.last_event(TYPES)
+        if ev is None or ev["acknowledged"] or self.call is not None:
+            return
+        age = (self.cfg.now() - datetime.fromisoformat(ev["ts"])).total_seconds()
+        if age > float(self.cfg.get("emergency.max_s", 1800)):      # negatif = jam vest mundur setelah mati listrik: dianggap baru
+            return
+        call = _call(ev)
+        call.on, call.clip_sent = not ev["data"].get("off"), True
+        call.recording = call.on
+        call.answered_by = None if call.on else ev["data"].get("answered_by")     # sudah dijawab lalu dimatikan anak: tidak berdering
+        self._open(call, preroll=False)
 
     def on_update(self, msg: dict) -> None:
         """Bus "event_update": ditandai ditangani = panggilan selesai."""
         if self.call is not None and msg.get("acknowledged") and msg.get("id") in (self.call.id, "*"):
-            self._end("ditandai aman")
+            self._end("ack")
 
     def _end(self, why: str) -> None:
+        """`why`: "ack" = ditandai aman, "timeout" = terlalu lama tanpa ada yang mendengar."""
         c, v = self.call, self.view()
         log.info("panggilan darurat %s selesai: %s", c.id, why)
         c.on = False
@@ -192,27 +226,35 @@ class Emergency:
         for x in c.listeners:
             _put(x.queue, {"type": "ended"})
         self.call = None
-        self._changed()
+        self._changed(why)
         self.bus.publish("call", {**v, "phase": "ended", "on": False, "audio": None})
 
-    async def _supervise(self, c: Call, clip_sent: bool = False) -> None:
-        """Rekaman pendek untuk Telegram, lalu batas rekaman dan batas panggilan."""
+    async def _supervise(self, c: Call) -> None:
+        """Rekaman pendek untuk Telegram, batas rekaman dan panggilan, dan berdering lagi bila penjawabnya pergi."""
         after, limit = float(self.cfg.get("mic.clip_after_s", 10)), float(self.cfg.get("emergency.record_max_s", 300))
-        began = c.began
-        while self.call is c and c.began == began:
+        while self.call is c:
             await asyncio.sleep(0.2)
-            age = time.monotonic() - began
-            if not clip_sent and age >= after:
-                clip_sent = True
+            if self.call is not c:
+                return
+            now = time.monotonic()
+            age, changed = now - c.began, c.on and self._source() != self._told
+            if not c.clip_sent and age >= after:
+                c.clip_sent = True
                 if c.rec:
                     self._spawn(self._save(c, bytes(c.rec), final=False))
+            if c.left and now - c.left >= float(self.cfg.get("emergency.reanswer_s", 10)):
+                c.left = None
+                if c.on:
+                    log.warning("panggilan darurat %s: penjawab pergi, berdering lagi", c.id)
+                    c.answered_by, c.ring, changed = None, c.ring + 1, True
             # dijawab, dimatikan anak, atau terlalu panjang: sisanya tidak perlu direkam
-            if c.recording and clip_sent and (c.answered_by or not c.on or age >= limit):
+            if c.recording and c.clip_sent and ((c.answered_by and c.listeners) or not c.on or age >= limit):
                 self._close_recording(c)
-                if self.call is c:
-                    self._changed()
+                changed = True
             if age > float(self.cfg.get("emergency.max_s", 1800)) and not c.listeners:
-                self._end("batas waktu")
+                self._end("timeout")
+            elif changed:
+                self._changed()
 
     # ---- rekaman ----
     def _close_recording(self, c: Call) -> None:
@@ -266,12 +308,15 @@ class Emergency:
         if ev_id and not self.owns(ev_id):
             ev = await self.db.get_event(ev_id)
             if self.call is None and ev and not ev["acknowledged"]:     # vest sempat mati: lanjutkan kejadian yang sama
-                self._open(Call(ev, phone=True, near=bool(ev["data"].get("near"))), preroll=False)
+                call = _call(ev)
+                call.clip_sent = True
+                self._open(call, preroll=False)
             elif not self.owns(ev_id):
                 return None
         if self.call is None:
             return None
-        self._phone = q = asyncio.Queue(maxsize=QUEUE)
+        self._phone, self._phone_heard = asyncio.Queue(maxsize=QUEUE), time.monotonic()
+        q = self._phone
         self._changed()
         return q
 
@@ -281,6 +326,7 @@ class Emergency:
             self._changed()
 
     def phone_audio(self, data: bytes) -> None:
+        self._phone_heard = time.monotonic()
         self._from_child(data)
 
     # ---- HP orang tua ----
@@ -297,7 +343,10 @@ class Emergency:
         c = self.call
         if c is None or x not in c.listeners:
             return
-        c.answered_by = c.answered_by or x.device["name"] or "Orang tua"
+        c.left = None
+        if c.answered_by is None:
+            c.answered_by = x.device["name"] or "Orang tua"
+            self._spawn(self.db.merge_event_data(c.id, {"answered_by": c.answered_by}))
         if c.talker is None:
             c.talker = x
         self._changed()
@@ -309,6 +358,9 @@ class Emergency:
         c.listeners.remove(x)
         if c.talker is x:
             c.talker = None
+        if c.on and c.answered_by and not c.listeners:      # belum ditandai aman: jangan ada suara yang hilang
+            c.left = c.began = time.monotonic()
+            c.recording = True
         self._changed()
 
     def to_child(self, x: Listener, data: bytes) -> bool:
@@ -336,6 +388,12 @@ class Emergency:
         t = asyncio.ensure_future(coro)
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
+
+
+def _call(ev: dict) -> Call:
+    data = ev.get("data") or {}
+    by = data.get("source") if ev["type"] == "panic" else "voice"
+    return Call(ev, phone=by == "phone", near=bool(data.get("near", True)), by=by if by in ("phone", "voice") else "button")
 
 
 def recording(ev: dict) -> dict:

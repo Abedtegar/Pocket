@@ -34,6 +34,13 @@ DISTRESS_WITH = {"hr": "detak jantung tinggi", "weapon": "benda tajam terlihat"}
 LOC_SRC = {"gps": "GPS vest", "phone": "HP anak", "last_known": "lokasi terakhir", "none": "tidak ada"}
 
 
+MAX_REJECT = 100        # pesan yang terus ditolak Telegram dibuang setelah sekian percobaan (±50 menit)
+
+
+class TelegramRejected(RuntimeError):
+    """Isi pesan ini ditolak Telegram: mengulang tidak menolong, dan pesan lain tetap bisa terkirim."""
+
+
 def format_message(ev: dict, now_tz) -> str:
     title = TITLES.get(ev["type"], f"[{ev['type']}]")
     if ev["type"] == "custom" and (ev.get("data") or {}).get("title"):
@@ -95,7 +102,10 @@ class Telegram:
             raise RuntimeError(f"Telegram {method}: {type(e).__name__}: "
                                f"{str(e).replace(self.token, '<token>')}") from None
         if not body.get("ok"):
-            raise RuntimeError(f"Telegram {method} gagal: {body.get('description')}")
+            why = str(body.get("description"))
+            # token salah, bot dikeluarkan, atau grup tidak ditemukan berlaku untuk semua pesan, jadi bukan salah isinya
+            bad = body.get("error_code") in (400, 413) and "chat not found" not in why.lower()
+            raise (TelegramRejected if bad else RuntimeError)(f"Telegram {method} gagal: {why}")
         return body
 
     async def send_text(self, text: str) -> None:
@@ -114,16 +124,24 @@ class Telegram:
     async def _send_event(self, ev: dict) -> None:
         text = format_message(ev, self.cfg.tz)
         path = self.snapshots.resolve(ev["snapshot"]) if ev.get("snapshot") else None
+        sent = False
         if path is not None:
-            with open(path, "rb") as f:
-                await self._call("sendPhoto", {"chat_id": self.chat_id, "caption": text[:1024]},
-                                 files={"photo": (path.name, f.read(), "image/jpeg")})
-        else:
+            try:
+                with open(path, "rb") as f:
+                    await self._call("sendPhoto", {"chat_id": self.chat_id, "caption": text[:1024]},
+                                     files={"photo": (path.name, f.read(), "image/jpeg")})
+                sent = True
+            except (TelegramRejected, OSError) as e:
+                log.warning("foto %s tidak bisa dikirim, hanya teks: %s", ev["type"], e)
+        if not sent:
             await self.send_text(text)
         if ev.get("lat") is not None and ev["type"] in ("panic", "weapon", "hr_high", "hr_low",
                                                          "battery_critical", "zone_enter", "help_call", "distress"):
-            await self._call("sendLocation", {"chat_id": self.chat_id, "latitude": ev["lat"],
-                                              "longitude": ev["lon"]})
+            try:
+                await self._call("sendLocation", {"chat_id": self.chat_id, "latitude": ev["lat"],
+                                                  "longitude": ev["lon"]})
+            except RuntimeError as e:       # tautan petanya sudah ada di teks; jangan mengirim ulang semuanya
+                log.warning("peta tidak terkirim: %s", e)
 
     async def notify(self, ev: dict) -> bool:
         """Kirim event; gagal -> masuk outbox. Return True jika terkirim."""
@@ -157,32 +175,40 @@ class Telegram:
     async def outbox_worker(self, bus=None) -> None:
         while True:
             await asyncio.sleep(float(self.cfg.get("telegram.retry_interval_s", 30)))
-            if not self.enabled:
-                continue
-            try:
-                rows = await self.db.outbox_list()
-            except Exception:
-                continue
-            for row in rows:
-                ev = row["payload"].get("event")
+            if self.enabled:
                 try:
-                    async with self._lock:
-                        if ev:
-                            await self._send_event(ev)
-                        elif row["payload"].get("audio"):
-                            await self._send_audio(row["payload"]["audio"], row["payload"].get("text", ""))
-                        else:
-                            await self.send_text(row["payload"].get("text", ""))
-                except Exception as e:
-                    log.info("outbox belum terkirim (%s)", e)
+                    await self.drain(bus)
+                except Exception:       # database terkunci atau disk penuh: antreannya dicoba lagi, bukan berhenti selamanya
+                    log.exception("antrean Telegram")
+
+    async def drain(self, bus=None) -> None:
+        """Satu putaran antrean. Yang ditolak dilewati, supaya tidak menahan pesan di belakangnya."""
+        for row in await self.db.outbox_list():
+            ev = row["payload"].get("event")
+            try:
+                async with self._lock:
+                    if ev:
+                        await self._send_event(ev)
+                    elif row["payload"].get("audio"):
+                        await self._send_audio(row["payload"]["audio"], row["payload"].get("text", ""))
+                    else:
+                        await self.send_text(row["payload"].get("text", ""))
+            except TelegramRejected as e:
+                if row["tries"] + 1 >= MAX_REJECT:
+                    log.error("pesan dibuang, selalu ditolak Telegram: %s", e)
+                    await self.db.outbox_delete(row["id"])
+                else:
                     await self.db.outbox_fail(row["id"])
-                    break  # internet kemungkinan masih mati
-                await self.db.outbox_delete(row["id"])
-                if ev:
-                    await self.db.mark_notified(ev["id"])
-                    if bus:
-                        bus.publish("event_update", {"id": ev["id"], "notified": True})
-                log.info("outbox terkirim: %s", ev["type"] if ev else "teks")
+                continue
+            except Exception as e:
+                log.info("outbox belum terkirim (%s)", e)
+                return                  # internet kemungkinan masih mati
+            await self.db.outbox_delete(row["id"])
+            if ev:
+                await self.db.mark_notified(ev["id"])
+                if bus:
+                    bus.publish("event_update", {"id": ev["id"], "notified": True})
+            log.info("outbox terkirim: %s", ev["type"] if ev else "teks")
 
     async def close(self) -> None:
         await self.client.aclose()

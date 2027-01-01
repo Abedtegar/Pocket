@@ -1,8 +1,9 @@
 """Suara panggilan darurat (guardian/emergency.py). Pesan biner = µ-law 16 kHz mono, pesan teks = JSON.
 
-/ws/child/call (token HP anak): terima {"type":"state","on","send","answered_by","ended"}; `send` = mikrofon perlu menyala.
-/ws/call (HP yang masuk): kirim {"do":"answer"}, {"do":"talk","on":true|false} (speaker vest); terima {"type":"state", ...},
-{"type":"error","text"}, {"type":"ended"}.
+/ws/child/call (token HP anak): terima {"type":"state","on","send","answered_by","ended","why"}; `send` = mikrofon perlu menyala,
+`answered_by` = penjawab yang masih tersambung, `why` = "ack" (ditandai aman) atau "timeout" (tidak ada yang menjawab).
+/ws/call (HP yang masuk): kirim {"do":"answer"}, {"do":"talk","on":true|false} (speaker vest), {"do":"ping"} tiap beberapa detik;
+terima {"type":"state", ...}, {"type":"error","text"}, {"type":"ended"}.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from .auth import ws_device
 log = logging.getLogger(__name__)
 router = APIRouter()
 MAX_FRAME = 16000       # 1 s
+GONE_S = 15             # penjawab yang mengirim ping lalu diam selama ini dianggap hilang, supaya HP lain berdering lagi
 
 
 async def _sender(ws: WebSocket, q: asyncio.Queue) -> None:
@@ -61,7 +63,9 @@ async def child_call(ws: WebSocket, id: str = ""):
     em = ctx.emergency
     q = await em.phone_joined(id or None)
     if q is None:
-        await ws.send_json({"type": "state", "on": False, "send": False, "answered_by": None, "ended": True})
+        ev = await ctx.db.get_event(id) if id else None
+        await ws.send_json({"type": "state", "on": False, "send": False, "answered_by": None, "ended": True,
+                            "why": "timeout" if ev and not ev["acknowledged"] else "ack"})
         await ws.close()
         return
 
@@ -105,8 +109,9 @@ async def parent_call(ws: WebSocket):
             await ws.send_json({"type": "speaking", "on": False})
 
     async def receive():
+        pinged = False
         while True:
-            msg = await ws.receive()
+            msg = await asyncio.wait_for(ws.receive(), GONE_S if pinged else None)
             if msg["type"] == "websocket.disconnect":
                 return
             data = msg.get("bytes")
@@ -122,6 +127,8 @@ async def parent_call(ws: WebSocket):
                     em.answer(me)
                 elif cmd.get("do") == "talk":
                     await speak(bool(cmd.get("on")))
+                elif cmd.get("do") == "ping":
+                    pinged = True
     with ws.app.state.auth.devices.connected(dev, ws, "panggilan", is_local(ws.scope)):
         try:
             await _run(ws, me.queue, receive)

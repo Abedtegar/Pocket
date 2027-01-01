@@ -138,6 +138,7 @@ async def amain() -> None:
     ctx.telegram = Telegram(cfg, db, snapshots, audio)
     # notifikasi HP: setiap event yang memunculkan pop-up alarm di aplikasi (lihat outputs/webpush.py)
     ctx.webpush = WebPush(cfg, db, cfg.path(cfg.get("webpush.key_file", "data/vapid_private.pem")))
+    await ctx.webpush.load()
     bus.on("event", ctx.webpush.on_event)
 
     # ---- kamera + vision ----
@@ -192,7 +193,7 @@ async def amain() -> None:
     tasks.append(asyncio.create_task(ctx.mic.watch(), name="mic"))
 
     def sound_event(type_: str, data: dict) -> None:
-        if not ctx.emergency.active:    # orang tua sudah dipanggil dan mendengar sendiri
+        if not ctx.emergency.on:    # selama menyala, suaranya sudah didengar atau direkam
             ctx.engine.emit_threadsafe(type_, data)
     sound = SoundMonitor(cfg, state, ctx.mic, sound_event, lambda: ctx.pipeline.candidate_at)
     bus.on("event", sound.on_event)
@@ -209,7 +210,7 @@ async def amain() -> None:
         PanicButton(cfg.get("panic.gpio_chip", "gpiochip0"), int(cfg.get("panic.line", 0)),
                     int(cfg.get("panic.debounce_ms", 20)), ctx.engine.trigger_panic_threadsafe,
                     state=state, button_type=cfg.get("panic.button_type", "no"),
-                    confirm_ms=int(cfg.get("panic.confirm_ms", 100)), is_on=lambda: ctx.emergency.on,
+                    confirm_ms=int(cfg.get("panic.confirm_ms", 100)), is_on=lambda: ctx.emergency.button_on,
                     on_hold=ctx.emergency.release_button_threadsafe,
                     off_hold_ms=int(cfg.get("panic.off_hold_ms", 2000))).start()
     if cfg.get("power.enabled", True) or cfg.get("power.fake_voltage") is not None:
@@ -279,6 +280,7 @@ async def amain() -> None:
 
     if cfg.get("api.https.enabled", False):
         tasks.append(asyncio.create_task(tls.run(cfg, app), name="https"))
+    await ctx.emergency.resume()
     tasks.append(asyncio.create_task(announce_ready(ctx), name="announce_ready"))
     log.info("Guardian berjalan di http://%s:%s", cfg.get("api.host"), cfg.get("api.port"))
     try:

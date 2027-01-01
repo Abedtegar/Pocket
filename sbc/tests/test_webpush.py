@@ -25,6 +25,15 @@ EV = {"id": "abc123", "ts": "2026-12-17T01:02:03+07:00", "type": "weapon", "seve
 class FakeDb:
     def __init__(self, subs=()):
         self.subs = {s["endpoint"]: dict(s) for s in subs}
+        self.settings, self.broken = {}, False
+
+    async def get_setting(self, key, default=None):
+        return json.loads(self.settings[key]) if key in self.settings else default
+
+    async def set_setting(self, key, value):
+        if self.broken:
+            raise OSError("disk penuh")
+        self.settings[key] = json.dumps(value)
 
     async def push_sub_list(self):
         return list(self.subs.values())
@@ -124,6 +133,35 @@ def test_deliver_gone_and_retry(tmp_path):
         calls.clear()
         await wp.retry_once()
         assert wp.pending == 0 and calls == []
+    asyncio.run(main())
+
+
+def test_queue_survives_restart_db_error_and_wrong_clock(tmp_path):
+    """403 = token VAPID bertanggal salah selama jam vest mundur, jadi dicoba lagi."""
+    status, got = [403], []
+
+    async def sender(s, data):
+        if status[0] != 201:
+            raise PushError("x", status[0])
+        got.append(json.loads(data)["id"])
+        return 201
+
+    async def main():
+        db = FakeDb([sub("hp")])
+        wp = make(tmp_path, db, sender)
+        await wp.notify(EV)
+        assert wp.pending == 1
+        db.broken = True
+        await wp.notify({**EV, "id": "kedua"})                  # database gagal: tetap ada di RAM
+        await wp.retry_once()
+        assert wp.pending == 2
+        db.broken = False
+        again = make(tmp_path, db, sender)                      # vest restart
+        await again.load()
+        assert again.pending == 1
+        status[0] = 201
+        await again.retry_once()
+        assert got == ["abc123"] and again.pending == 0 and await db.get_setting("push_queue") == []
     asyncio.run(main())
 
 

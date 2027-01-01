@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from ..automation import blocks as automation_blocks
 from ..engine.event_engine import SEVERITY
 from ..outputs.sound_library import SoundError
-from ..devices import ADMIN, guess_name
+from ..devices import ADMIN, MONITOR, guess_name
 from .auth import COOKIE, MAX_AGE, require_auth
 from .status import build_status
 
@@ -32,11 +32,8 @@ class LoginBody(BaseModel):
 @public.post("/api/login")
 async def login(body: LoginBody, request: Request, response: Response):
     auth = request.app.state.auth
-    role = auth.devices.redeem(body.password)
-    if role is None and await asyncio.to_thread(auth.check_password, body.password):
-        role = ADMIN
+    role = await auth.sign_in(request, body.password, (ADMIN, MONITOR))
     if role is None:
-        await asyncio.sleep(1.0)  # perlambat tebak password
         raise HTTPException(401, "password salah")
     if not auth.enabled:
         return {"ok": True}
@@ -274,7 +271,8 @@ async def stream(request: Request, view: str = Query("processed", pattern="^(raw
     async def gen():
         last = -1
         loop = asyncio.get_running_loop()
-        while not await request.is_disconnected():
+        auth, token = request.app.state.auth, request.cookies.get(COOKIE)
+        while not await request.is_disconnected() and auth.device(token):       # dicabut: berhenti saat itu juga
             t0 = loop.time()
             jpeg, seq = await _next_frame(ctx, view, last, timeout=1.0)
             if jpeg and seq != last:

@@ -119,7 +119,8 @@ class EventEngine:
             snapshot = self.frame_source()
         if snapshot:
             try:
-                ev["snapshot"] = await asyncio.to_thread(self.snapshots.save, snapshot, ev_id, when)
+                # kartu SD macet tidak boleh menunda alarmnya
+                ev["snapshot"] = await asyncio.wait_for(asyncio.to_thread(self.snapshots.save, snapshot, ev_id, when), 2)
             except Exception:
                 log.exception("gagal menyimpan snapshot")
         log.warning("EVENT %s sev=%d %s", type_, ev["severity"], data)

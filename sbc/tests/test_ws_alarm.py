@@ -37,11 +37,11 @@ def test_missed_then_live_then_ack(app):
               ev("e", "10:08:00", 3, type_="panic")):
         c.portal.call(ctx.db.insert_event, e)
     c.portal.call(ctx.db.ack_event, "c")
-    with c.websocket_connect("/ws/alarm?since=2027-01-01T10:05:00%2B07:00") as ws:
-        assert ws.receive_json()["type"] == "hello"
+    with c.websocket_connect("/ws/alarm?after=1") as ws:
+        assert ws.receive_json() == {"type": "hello", "seq": 5}
         got = [ws.receive_json(), ws.receive_json()]
         assert [(m["id"], m["type"], m["missed"]) for m in got] == [("b", "alarm", True), ("e", "alarm", True)]
-        assert "PANIC" in got[1]["title"] and got[1]["severity"] == 3 and "Lokasi" in got[1]["body"]
+        assert [m["seq"] for m in got] == [2, 5] and "PANIC" in got[1]["title"] and got[1]["severity"] == 3 and "Lokasi" in got[1]["body"]
 
         async def publish(topic, msg):
             ctx.bus.publish(topic, msg)
@@ -63,7 +63,21 @@ def test_missed_then_live_then_ack(app):
     assert c.portal.call(queues) == 0                                         # antrean dilepas saat HP pergi
 
 
-def test_no_history_without_since_and_login_required(app):
+def test_missed_alarm_survives_clock_going_back(app):
+    """Orange Pi tanpa RTC: setelah mati listrik jamnya bisa mundur puluhan jam sampai NTP."""
+    c, ctx = app
+    c.portal.call(ctx.db.insert_event, ev("a", "10:00:00"))
+    c.portal.call(ctx.db.insert_event, {**ev("b", "10:00:00"), "ts": "2026-12-30T14:00:00+07:00"})
+    with c.websocket_connect("/ws/alarm?after=1") as ws:
+        ws.receive_json()
+        assert ws.receive_json()["id"] == "b"
+    with c.websocket_connect("/ws/alarm?after=900") as ws:                    # database vest dibuat baru
+        ws.receive_json()
+        assert [ws.receive_json()["id"], ws.receive_json()["id"]] == ["a", "b"]
+    assert [e["id"] for e in c.get("/api/events").json()] == ["b", "a"]
+
+
+def test_no_history_without_after_and_login_required(app):
     c, ctx = app
     c.portal.call(ctx.db.insert_event, ev("a", "10:00:00"))
     with c.websocket_connect("/ws/alarm") as ws:

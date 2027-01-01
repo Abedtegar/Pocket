@@ -157,6 +157,7 @@ panic:
 emergency:                 # panggilan suara saat tombol darurat atau teriakan minta tolong (guardian/emergency.py)
   record_max_s: 300        # rekaman sampai dijawab, paling lama sekian detik
   max_s: 1800              # tidak ada yang mendengarkan selama ini sejak tombol ditekan -> panggilan ditutup
+  reanswer_s: 10           # penjawab pergi tanpa menandai aman selama ini -> semua HP orang tua berdering lagi
 
 power:
   enabled: true

@@ -2,7 +2,6 @@
 /ws/assist, dan /api/model."""
 from __future__ import annotations
 
-import asyncio
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -43,9 +42,8 @@ def child_token(request: Request):
     return ctx
 
 
-async def _check_password(request: Request, password: str) -> None:
-    if not await asyncio.to_thread(request.app.state.auth.check_password, password):
-        await asyncio.sleep(1.0)
+async def _check_password(request: Request, password: str, roles: tuple[str, ...] = ()) -> None:
+    if await request.app.state.auth.sign_in(request, password, roles) is None:
         raise HTTPException(403, "password salah")
 
 
@@ -60,8 +58,7 @@ def _view(ctx, near: bool | None = None) -> dict:
 
 @router.post("/pair")
 async def pair(body: PairBody, request: Request):
-    if request.app.state.auth.devices.redeem(body.password, (CHILD,)) is None:
-        await _check_password(request, body.password)
+    await _check_password(request, body.password, (CHILD,))
     ctx = request.app.state.ctx
     if body.phone.strip():
         await ctx.save_overrides({"child": {"parent_phone": body.phone.strip()}})
@@ -94,7 +91,7 @@ async def panic(body: Location, request: Request, ctx=Depends(child_token)):
 @router.post("/panic/off")
 async def panic_off(ctx=Depends(child_token)):
     """Tombol dimatikan di HP anak. Alarm orang tua tetap sampai ditandai aman."""
-    ctx.emergency.release(origin_phone=True)
+    ctx.emergency.release("phone")
     return {"ok": True}
 
 

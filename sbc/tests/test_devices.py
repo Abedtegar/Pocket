@@ -127,3 +127,20 @@ def test_role_change_own_role_and_relogin(app):
     ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Komputer Windows")])
 def test_guess_name(ua, name):
     assert guess_name(ua) == name
+
+
+def test_cookie_survives_clock_going_back(tmp_path, monkeypatch):
+    """Vest mati listrik: jamnya mundur sampai NTP, HP yang baru masuk tidak boleh diminta login lagi."""
+    import time
+
+    from guardian.api.auth import MAX_AGE, Auth
+
+    class D:
+        def get(self, id_):
+            return {"id": id_} if id_ else None
+    a = Auth("x", "rahasia", tmp_path, D())
+    token, now = a.make_token("hp"), time.time()
+    monkeypatch.setattr("guardian.api.auth.time.time", lambda: now - 44 * 3600)
+    assert a.device(token) == {"id": "hp"}
+    monkeypatch.setattr("guardian.api.auth.time.time", lambda: now + MAX_AGE + 60)
+    assert a.device(token) is None

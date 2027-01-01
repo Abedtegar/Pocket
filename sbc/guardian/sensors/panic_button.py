@@ -7,7 +7,8 @@ Filter noise berlapis:
 2. konfirmasi: level "ditekan" harus stabil terus-menerus selama `panic.confirm_ms` (dicek tiap 5 ms);
    satu sampel saja "dilepas" -> dianggap noise dan dihitung di status (`noise_count`).
 Satu tekanan = satu event; tombol harus dilepas (stabil) sebelum tekanan berikutnya dihitung.
-Toggle: selama panggilan darurat menyala, tekanan BARU yang ditahan `panic.off_hold_ms` mematikannya.
+Toggle: selama panggilan yang dinyalakan tombol ini masih menyala, tekanan BARU yang ditahan `panic.off_hold_ms` mematikannya.
+Selain itu (mati, atau dibuka teriakan / HP anak) setiap tekanan berarti minta tolong.
 
 Berjalan di thread sendiri; tekanan valid langsung memanggil callback (EventEngine.trigger_panic_threadsafe).
 """
