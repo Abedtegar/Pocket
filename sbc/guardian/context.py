@@ -34,6 +34,7 @@ class AppContext:
     child: Any = None
     emergency: Any = None  # panggilan darurat
     band: Any = None       # BandClient
+    assist: Any = None     # PhoneAssist
     devices: Any = None    # HP yang memantau (login)
     speedtest: Any = None
     extra: dict = field(default_factory=dict)

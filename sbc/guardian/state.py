@@ -33,7 +33,8 @@ class State:
                       "pct": None, "level": "unknown", "remaining_h": None, "fake": False, "ts": None},
             "vision": {"enabled": False, "model_ok": False, "fps": 0.0, "latency_ms": {},
                        "detections": [], "paused": False, "error": None, "thermal_throttled": False,
-                       "thermal_level": 0.0, "saving": False},
+                       "thermal_level": 0.0, "saving": False,
+                       "assist": {"mode": "off", "name": None, "reason": ""}},   # HP membantu YOLO (vision/assist.py)
             "net": {"internet": False, "checked": None, "latency_ms": None},
             "modem": {"configured": False, "ok": False, "error": None, "signal_dbm": None, "bars": 0,
                       "carrier": None, "lte_online": None, "sim_ok": None, "ts": None},

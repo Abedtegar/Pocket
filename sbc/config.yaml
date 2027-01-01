@@ -40,6 +40,15 @@ vision:
     idle_fps: 1.5          # fps selama tidak ada kandidat
     wake_conf: 0.25        # kandidat dengan keyakinan ini sudah menaikkan fps ke max_fps (alarm tetap memakai conf)
     hold_s: 10             # lama max_fps dipertahankan sejak kandidat terakhir
+  assist:                  # aplikasi orang tua terbuka di hotspot -> HP yang menjalankan YOLO, vest tinggal mengawasi
+    enabled: true
+    fps: 3                 # frame per detik yang dikirim ke HP
+    vest_fps: 0.5          # tempo vest selama HP membantu
+    trial: 5               # hasil bagus berturut-turut sebelum hasil HP dipakai
+    late_s: 1.0            # jawaban lebih lambat dari ini dibuang
+    timeout_s: 3.0         # tanpa jawaban bagus selama ini -> vest penuh lagi
+    agree_s: 1.5           # benda yang dilihat vest harus dilaporkan HP dalam sekian detik terakhir
+    retry_s: 60            # setelah HP melewatkan benda, tunggu sekian detik sebelum diuji lagi
   process: true            # YOLO di proses sendiri; false = satu proses dengan web (cara lama)
   nice: 10                 # prioritas proses vision: 0 normal .. 19 paling rendah
   cpus: [2, 3]             # core untuk vision; core 0-1 selalu bebas untuk web, alarm, panic. [] = semua core

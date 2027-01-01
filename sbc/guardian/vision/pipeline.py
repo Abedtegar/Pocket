@@ -6,11 +6,13 @@ JPEG processed beranotasi hanya dibuat bila ada yang menonton (latest() dipanggi
 atau ada deteksi. Preview raw TIDAK lewat sini (langsung dari UsbCamera agar tidak tertahan inferensi); kotak
 deteksi dikirim terpisah lewat on_dets (koordinat frame raw) untuk digambar di browser.
 
-Tempo: fps adaptif (AdaptiveRate), lalu dibatasi rem termal bertahap (ThermalGovernor).
+Tempo: fps adaptif (AdaptiveRate), lalu dibatasi rem termal bertahap (ThermalGovernor). Selama HP orang tua membantu
+(assist.py), hasil HP masuk lewat jalur yang sama dan vest hanya mengawasi dengan `vision.assist.vest_fps`.
 """
 from __future__ import annotations
 
 import logging
+import queue
 import threading
 import time
 from typing import Callable
@@ -81,7 +83,7 @@ class AdaptiveRate:
 class VisionPipeline(threading.Thread):
     def __init__(self, cfg, state, reader, preprocessor: Preprocessor, processor,
                  on_trigger: Callable[[dict, bytes], None],
-                 on_dets: Callable[[dict], None] | None = None):
+                 on_dets: Callable[[dict], None] | None = None, assist=None):
         super().__init__(name="vision", daemon=True)
         self.cfg = cfg
         self.state = state
@@ -90,6 +92,7 @@ class VisionPipeline(threading.Thread):
         self.processor = processor  # FrameProcessor atau WorkerClient (process + close)
         self.on_trigger = on_trigger
         self.on_dets = on_dets
+        self.assist = assist        # PhoneAssist
         self._dets_shown = False  # terakhir kali mengirim kotak non-kosong (agar kotak dihapus sekali)
         self._stop = threading.Event()
         self._paused = threading.Event()
@@ -170,15 +173,10 @@ class VisionPipeline(threading.Thread):
             self._expire_dets(time.monotonic())
             if jpeg is None or seq == last_seq:
                 continue
-            now = time.monotonic()
-            base = self.rate.fps(self.cfg, float(self.cfg.get("vision.max_fps", 5) or 5), now)
-            max_fps = max(0.1, self.thermal.max_fps(self.cfg, base, now))
-            self.state.update("vision", thermal_throttled=self.thermal.throttled, thermal_level=self.thermal.level,
-                              saving=not self.rate.active)
-            wait = (1.0 / max_fps) - (time.perf_counter() - last_t)
-            if wait > 0:
-                if self._stop.wait(wait):
-                    break
+            waited = self._wait_turn(last_t)
+            if self._stop.is_set():
+                break
+            if waited:
                 jpeg, ts, seq = self.reader.latest()
             last_seq = seq
             last_t = time.perf_counter()
@@ -188,7 +186,7 @@ class VisionPipeline(threading.Thread):
                 self._clear_dets()
                 continue
             try:
-                self._process(jpeg)
+                self._process(jpeg, watching=self.assist is not None and self.assist.active())
             except WorkerError as e:  # sudah dicatat worker.py; tunggu dinyalakan ulang
                 self.state.update("vision", error=str(e), fps=0.0)
                 self._stop.wait(1.0)
@@ -199,19 +197,64 @@ class VisionPipeline(threading.Thread):
         if hasattr(self.processor, "close"):
             self.processor.close()
 
-    def _process(self, jpeg: bytes) -> None:
+    def _target_fps(self) -> float:
+        now = time.monotonic()
+        base = self.rate.fps(self.cfg, float(self.cfg.get("vision.max_fps", 5) or 5), now)
+        fps = max(0.1, self.thermal.max_fps(self.cfg, base, now))
+        if self.assist is not None and self.assist.active():
+            fps = min(fps, max(0.1, float(self.cfg.get("vision.assist.vest_fps", 0.5))))
+        self.state.update("vision", thermal_throttled=self.thermal.throttled, thermal_level=self.thermal.level,
+                          saving=not self.rate.active)
+        return fps
+
+    def _wait_turn(self, last_t: float) -> bool:
+        """Tunggu giliran frame berikutnya sambil mengolah hasil dari HP. False = tidak perlu menunggu."""
+        waited = False
+        while not self._stop.is_set():
+            wait = 1.0 / self._target_fps() - (time.perf_counter() - last_t)
+            if wait <= 0:
+                break
+            waited = True
+            if self.assist is None:
+                self._stop.wait(wait)
+                continue
+            try:        # potongan pendek: begitu HP hilang, vest langsung kembali ke tempo penuh
+                jpeg, phone = self.assist.results.get(timeout=min(wait, 0.2))
+            except queue.Empty:
+                self._expire_dets(time.monotonic())
+                continue
+            if self._paused.is_set():
+                continue
+            try:
+                self._process(jpeg, phone=phone)
+            except WorkerError as e:
+                self.state.update("vision", error=str(e))
+            except Exception:
+                log.exception("hasil deteksi dari HP gagal diolah")
+        return waited
+
+    def _process(self, jpeg: bytes, phone: dict | None = None, watching: bool = False) -> None:
+        """phone: hasil YOLO dari HP untuk frame ini. watching: HP sedang membantu, vest hanya mencocokkan."""
         pre_cfg = self.pre.config
         targets = set(self.cfg.get("vision.classes", []) or [])
         conf = float(self.cfg.get("vision.conf", 0.45))
         detect = bool(self.cfg.get("vision.enabled", True))
         adaptive = self.cfg.get("vision.adaptive.enabled", False)
-        res = self.processor.process(jpeg, pre_cfg, {
-            "detect": detect, "conf": conf, "iou": float(self.cfg.get("vision.iou", 0.45)),
-            "wake_conf": float(self.cfg.get("vision.adaptive.wake_conf", 0.25)) if adaptive else conf,
-            "targets": sorted(targets), "view": time.monotonic() - self._last_view < VIEW_TIMEOUT_S})
+        viewed = time.monotonic() - self._last_view < VIEW_TIMEOUT_S
+        if phone and not phone["dets"] and not viewed:      # tidak ada yang perlu digambar: proses vision tidak dibangunkan
+            res = {"w": phone["w"], "h": phone["h"], "lat": {}, "dets": [], "candidate": False, "jpeg": None}
+        else:
+            opts = {"detect": detect, "conf": conf, "iou": float(self.cfg.get("vision.iou", 0.45)),
+                    "wake_conf": float(self.cfg.get("vision.adaptive.wake_conf", 0.25)) if adaptive else conf,
+                    "targets": sorted(targets), "view": viewed}
+            res = self.processor.process(jpeg, pre_cfg, {**opts, "given": phone["dets"]} if phone else opts)
         if res is None:
             return
+        if phone:
+            res["lat"] = {"hp": phone["ms"], "total": phone["total"]}
         dets = res["dets"]
+        if watching and self.assist.agrees([d for d in dets if not targets or d["label"] in targets]):
+            return
         if res["candidate"]:
             self.candidate_at = time.time()
             self.rate.saw_candidate(self.cfg, time.monotonic())

@@ -1,7 +1,7 @@
 """Vest sungguhan (API + login + HTTPS guardian) tanpa sensor, untuk menguji modul core APK.
 
 argumen: FOLDER PORT_HTTPS PORT_HTTP. Perintah lewat stdin: "alarm ID" | "ack ID" | "simpan ID" (hanya ke riwayat) | "rekam ID",
-"kode x" (kode BLE baru), "lepas x" (HP anak), "hp x" (state HP anak + panic terakhir), "jawab x", "suara x", "panggilan x"
+"yolo x" (siapa yang mendeteksi + hasil HP terakhir), "kode x" (kode BLE baru), "lepas x" (HP anak), "hp x" (state HP anak + panic terakhir), "jawab x", "suara x", "panggilan x"
 (panggilan darurat); semua ini menjawab satu baris.
 """
 import asyncio
@@ -27,8 +27,19 @@ from guardian.devices import Devices  # noqa: E402
 from guardian.engine.event_engine import EventEngine  # noqa: E402
 from guardian.state import State  # noqa: E402
 from guardian.storage.db import Database  # noqa: E402
+from guardian.vision.assist import PhoneAssist  # noqa: E402
+from guardian.vision.preprocess import Preprocessor  # noqa: E402
 
 d, tls_port, port = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+
+
+class Camera:
+    """Selalu ada frame baru."""
+    jpeg, n = None, 0
+
+    def latest(self):
+        self.n += 1
+        return self.jpeg, 0.0, self.n
 
 
 async def main():
@@ -38,7 +49,11 @@ async def main():
                         "-keyout", d / "key.pem", "-out", d / "cert.pem"], check=True, capture_output=True)
     (d / "web").mkdir(exist_ok=True)
     (d / "web" / "index.html").write_text("halaman vest")
+    repo = Path(__file__).resolve().parents[5]
     cfg = Config({"storage": {"db": "g.db"},
+                  "vision": {"enabled": True, "model": str(repo / "model/hasil_v6/yolov5n_gunting_pisau_v6_320x256.onnx"),
+                             "names": ["gunting", "pisau"], "classes": ["gunting", "pisau"], "assist": {"fps": 20, "late_s": 2},
+                             "adaptive": {"enabled": True, "wake_conf": 0.25}},
                   "api": {"https": {"host": "127.0.0.1", "port": tls_port, "cert": "cert.pem", "key": "key.pem"}}}, d)
     cfg.env.update(WEB_PASSWORD_HASH=bcrypt.hashpw(b"rahasia", bcrypt.gensalt(4)).decode(), SESSION_SECRET="uji")
     ctx = AppContext(cfg=cfg, state=State(), bus=Bus(), db=Database(d / "g.db", cfg.tz), snapshots=None)
@@ -57,6 +72,10 @@ async def main():
     ctx.emergency = ctx.engine.emergency = em.Emergency(cfg, ctx.db, ctx.bus, store=ctx.audio)
     ctx.bus.on("event", ctx.emergency.on_event)
     ctx.bus.on("event_update", ctx.emergency.on_update)
+    ctx.reader, ctx.preprocessor = Camera(), Preprocessor()
+    photo = d / "kamera.jpg"
+    ctx.reader.jpeg = photo.read_bytes() if photo.exists() else None
+    ctx.assist = PhoneAssist(cfg, ctx.state, ctx.preprocessor)
     parent = None                                # HP orang tua yang menjawab
     app = create_app(ctx)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=1))
@@ -93,6 +112,12 @@ async def main():
             while not isinstance(x := await parent.queue.get(), bytes):
                 pass
             print(x[0], flush=True)
+            continue
+        if cmd == "yolo":
+            last = None
+            while not ctx.assist.results.empty():
+                last = ctx.assist.results.get()[1]
+            print(json.dumps({**ctx.state.value("vision", "assist"), "last": last}), flush=True)
             continue
         if cmd == "panggilan":
             print(json.dumps(ctx.emergency.view()), flush=True)

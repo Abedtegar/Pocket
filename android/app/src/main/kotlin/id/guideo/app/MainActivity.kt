@@ -43,6 +43,7 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import id.guideo.core.AssistClient
 import id.guideo.core.Mode
 import id.guideo.core.Route
 import id.guideo.core.RouteKeeper
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var files: WebFiles
     private lateinit var http: VestHttp
+    private lateinit var yolo: AssistClient
     private lateinit var panel: View
     private lateinit var panelText: TextView
 
@@ -99,6 +101,7 @@ class MainActivity : Activity() {
             return
         }
         http = VestHttp(prefs.vest)
+        yolo = phoneYolo(this, prefs, http)
         networks = PhoneNetworks(this, prefs) { checkSoon() }
         keeper = RouteKeeper(networks, http::probe, ::isTalking)
         tunnel = TunnelProxy(prefs.vest)
@@ -148,6 +151,7 @@ class MainActivity : Activity() {
         if (!::tunnel.isInitialized) return
         visible = false
         started = false
+        yolo.use(null, null)
         if (!inCall) background() // panggilan darurat tetap terdengar walau aplikasi lain dibuka
     }
 
@@ -163,7 +167,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         synchronized(this) { worker.shutdown() }
-        if (::tunnel.isInitialized) tunnel.close()
+        if (::tunnel.isInitialized) { tunnel.close(); yolo.close() }
         if (::web.isInitialized) {
             (web.parent as? ViewGroup)?.removeView(web)
             web.destroy()
@@ -196,12 +200,14 @@ class MainActivity : Activity() {
         if (stopWeb) return
         visible = path != null
         pushState()
-        if (path == null) return
-        val base = path.baseUrl(prefs.vest)
+        val base = path?.baseUrl(prefs.vest)
+        val cookie = base?.let(AlarmService::sessionCookie)
+        yolo.use(path, cookie)
+        if (base == null) return
         if (loadedBase != base) open(base) else if (loadFailed) { loadFailed = false; web.loadUrl("$base/") }
         if (!versionChecked) worker.execute { checkVersion(path) }
         // baru masuk: layanan alarm tidak perlu menunggu jedanya
-        val session = AlarmService.sessionCookie(base) != null
+        val session = cookie != null
         if (session && !hadSession) AlarmService.sync(this)
         hadSession = session
     }

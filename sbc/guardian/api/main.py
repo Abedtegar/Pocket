@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
 from ..devices import Devices
+from .assist import router as assist_router
 from .auth import Auth
 from .band import router as band_router
 from .call import router as call_router
@@ -38,6 +39,7 @@ def create_app(ctx) -> FastAPI:
     app.include_router(child_router)
     app.include_router(devices_router)
     app.include_router(band_router)
+    app.include_router(assist_router)
     app.include_router(router)
     app.include_router(ws_router)
     app.include_router(call_router)

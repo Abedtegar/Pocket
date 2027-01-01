@@ -300,6 +300,50 @@ class VestIntegrationTest {
         for (bad in listOf(null, code, "GUIDEX".toByteArray() + code, "GUIDEO".toByteArray() + code + 1)) assertEquals(null, Beacon.code(bad))
     }
 
+    @Test fun `hp membantu yolo, dan vest langsung tahu saat hp berhenti`() {
+        val py = System.getenv("GUARDIAN_PY")
+        assertEquals(0, ProcessBuilder(py, "src/test/python/yolo_ref.py", dir.root.path).inheritIO().start().waitFor())
+        stopServer(); startServer()                                     // kamera vest sekarang melihat gambar contoh
+        val p = path()
+        val cookie = login(VestHttp(vest, trusting).client(p), p.baseUrl(vest))
+        fun yolo() = org.json.JSONObject(ask("yolo"))
+        fun until(what: String, f: (org.json.JSONObject) -> Boolean): org.json.JSONObject {
+            val end = System.nanoTime() + 15_000_000_000
+            while (true) { val y = yolo(); if (f(y)) return y; if (System.nanoTime() > end) fail("$what: $y"); Thread.sleep(50) }
+        }
+        var tired: String? = null
+        val cache = dir.newFolder("model")
+        fun client() = AssistClient(vest, VestHttp(vest, trusting), cache, ::frame, { tired }, 2, retryS = 1)
+        val hp = client()
+        hp.use(path(Route.INTERNET, "i"), cookie)                       // lewat internet tidak pernah membantu
+        Thread.sleep(300)
+        assertEquals("off", yolo().getString("mode"))
+        hp.use(p, cookie)
+        val y = until("HP membantu") { it.getString("mode") == "active" && !it.isNull("last") }
+        val d = y.getJSONObject("last").getJSONArray("dets").getJSONObject(0)
+        assertEquals("gunting", d.getString("label"))
+        assertEquals(1, cache.list()!!.size)
+        hp.use(p, cookie)                                               // pemeriksaan jalur berkala tidak memutus
+        Thread.sleep(200)
+        assertEquals("active", yolo().getString("mode"))
+        tired = "HP panas"
+        until("berhenti karena panas") { it.getString("mode") == "off" && it.getString("reason") == "HP panas" }
+        tired = null
+        until("membantu lagi") { it.getString("mode") == "active" }
+        hp.use(null, null)
+        until("aplikasi ditutup") { it.getString("mode") == "off" && it.getString("reason") == "aplikasi ditutup" }
+        // model yang rusak di HP diunduh ulang
+        cache.listFiles()!!.single().writeText("rusak")
+        val two = client()
+        two.use(p, cookie)
+        until("HP kedua membantu") { it.getString("mode") == "active" }
+        stopServer(); startServer()                                     // vest dinyalakan ulang: tersambung lagi sendiri
+        until("tersambung lagi") { it.getString("mode") == "active" }
+        two.close()
+        until("ditutup") { it.getString("mode") == "off" }
+        hp.close()
+    }
+
     private fun assertThrowsIo(f: () -> Unit) { try { f() } catch (_: IOException) { return }; fail("harus gagal") }
 
     @Test fun `ulaw sama dengan vest`() {

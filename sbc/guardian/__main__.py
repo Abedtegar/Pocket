@@ -41,6 +41,7 @@ from . import sysinfo
 from .state import State
 from .storage.db import Database
 from .storage.snapshots import AudioStore, SnapshotStore
+from .vision.assist import PhoneAssist
 from .vision.camera_presets import CameraManager
 from .vision.pipeline import VisionPipeline
 from .vision.preprocess import PreprocessConfig, Preprocessor
@@ -166,9 +167,10 @@ async def amain() -> None:
         return ctx.reader.latest_fresh(PHOTO_MAX_AGE_S)
 
     ctx.engine = EventEngine(cfg, state, bus, db, snapshots, ctx.telegram, ctx.speaker, frame_source)
+    ctx.assist = PhoneAssist(cfg, state, ctx.preprocessor)
     ctx.pipeline = VisionPipeline(cfg, state, ctx.reader, ctx.preprocessor, processor,
                                   ctx.engine.on_detection_threadsafe,
-                                  on_dets=lambda m: bus.publish_threadsafe("dets", m))
+                                  on_dets=lambda m: bus.publish_threadsafe("dets", m), assist=ctx.assist)
     ctx.pipeline.start()
 
     # ---- preset kamera ----

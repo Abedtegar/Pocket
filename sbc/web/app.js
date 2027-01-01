@@ -487,6 +487,8 @@ function renderStatus(s) {
     panicChip(s.panic),
     s.alarm.active ? chip("ALARM belum ditangani", "bad") : "",
     s.vision.thermal_throttled ? chip("vision diperlambat: CPU panas", "warn") : "",
+    v.enabled && v.assist ? chip(v.assist.mode === "active" ? `YOLO: HP ${v.assist.name}` : v.assist.mode === "trial" ? "YOLO: vest (HP diuji)" : "YOLO: vest",
+      v.assist.mode === "active" ? "ok" : "") : "",
     s.recorder.active ? chip(`REC ${s.recorder.frames} frame`, "bad") : "",
     s.talk && s.talk.active ? chip(`🎙 orang tua bicara ${Math.round(s.talk.seconds || 0)} s`, "warn") : "",
   ].join("");
@@ -495,7 +497,8 @@ function renderStatus(s) {
   updateMapPosition();
   if (currentTab === "camera") {
     const lat = v.latency_ms || {};
-    $("#cam-latency").textContent = `Deteksi ${v.fps} fps · ` + Object.entries(lat).map(([k, x]) => `${k} ${x} ms`).join(" · ") +
+    const by = !v.assist ? "" : v.assist.mode === "active" ? ` oleh HP ${v.assist.name}` : ` oleh vest${v.assist.reason ? ` (${v.assist.reason})` : ""}`;
+    $("#cam-latency").textContent = `Deteksi${by} ${v.fps} fps · ` + Object.entries(lat).map(([k, x]) => `${k} ${x} ms`).join(" · ") +
       ` · preset: ${s.camera_preset}`;
     renderRecStatus(s.recorder);
   }
