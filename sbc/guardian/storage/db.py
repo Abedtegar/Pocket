@@ -1,12 +1,17 @@
 """Akses SQLite (aiosqlite) sesuai skema plan.md 6.5."""
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
+import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import aiosqlite
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -59,13 +64,51 @@ class Database:
         self.path = path
         self.tz = tz
         self.conn: aiosqlite.Connection | None = None
+        self.replaced: Path | None = None       # database lama yang rusak dan disisihkan saat start
 
     async def init(self) -> None:
+        """Database rusak (daya putus saat menulis) tidak boleh membuat vest mati: disisihkan, lalu dibuat baru."""
+        try:
+            await self._open()
+        except sqlite3.DatabaseError as e:
+            await self.close()
+            if isinstance(e, sqlite3.OperationalError):     # terkunci, disk penuh, izin: isinya tidak rusak
+                raise
+            self.replaced = self.path.with_name(f"{self.path.name}.rusak-{self._now():%Y%m%d-%H%M%S}")
+            log.error("database rusak (%s), disisihkan ke %s", e, self.replaced.name)
+            for end in ("", "-wal", "-shm"):
+                f = Path(f"{self.path}{end}")
+                if f.exists():
+                    f.rename(f"{self.replaced}{end}")
+            await self._open()
+            await self._salvage(self.replaced)
+
+    def _now(self) -> datetime:
+        return datetime.now(self.tz)
+
+    async def _salvage(self, old: Path) -> None:
+        """Perangkat, pengaturan, zona, dan langganan notifikasi dari database rusak, sejauh masih terbaca."""
+        for table in ("settings", "zones", "push_subs"):
+            n = 0
+            try:
+                with contextlib.closing(sqlite3.connect(old)) as src:
+                    for row in src.execute(f"SELECT * FROM {table}"):
+                        await self.conn.execute(f"INSERT OR REPLACE INTO {table} VALUES ({','.join('?' * len(row))})", row)
+                        n += 1
+            except sqlite3.Error as e:
+                log.warning("tabel %s hanya terbaca sebagian: %s", table, e)
+            log.warning("diselamatkan dari database lama: %s %d baris", table, n)
+        await self.conn.commit()
+
+    async def _open(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = await aiosqlite.connect(self.path)
         self.conn.row_factory = aiosqlite.Row
         await self.conn.execute("PRAGMA journal_mode=WAL")
         await self.conn.execute("PRAGMA synchronous=NORMAL")
+        async with self.conn.execute("PRAGMA quick_check(1)") as cur:
+            if (why := (await cur.fetchone())[0]) != "ok":
+                raise sqlite3.DatabaseError(why)
         await self.conn.executescript(SCHEMA)
         for table, col, type_ in NEW_COLUMNS:
             async with self.conn.execute(f"PRAGMA table_info({table})") as cur:
@@ -75,9 +118,11 @@ class Database:
 
     async def close(self) -> None:
         if self.conn:
-            await self.conn.commit()
-            await self.conn.close()
-            self.conn = None
+            conn, self.conn = self.conn, None
+            try:
+                await conn.commit()
+            finally:
+                await conn.close()
 
     def _since(self, minutes: float) -> str:
         return (datetime.now(self.tz) - timedelta(minutes=minutes)).isoformat(timespec="seconds")

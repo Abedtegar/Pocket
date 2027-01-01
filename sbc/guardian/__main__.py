@@ -8,7 +8,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import signal
+import os
 import sys
+import time
 
 import uvicorn
 
@@ -47,6 +49,7 @@ from .vision.pipeline import VisionPipeline
 from .vision.preprocess import PreprocessConfig, Preprocessor
 
 log = logging.getLogger("guardian")
+START_MAX_S = 240.0
 PHOTO_MAX_AGE_S = 10.0  # foto panic/otomasi lebih tua dari ini tidak dilampirkan
 
 
@@ -63,6 +66,15 @@ async def announce_ready(ctx: AppContext) -> None:
     log.info("sistem siap (kamera %s) -> putar %s",
              "online" if ctx.state.value("camera", "online") else "belum online", sound)
     sp.play(sound, priority=0)
+
+
+async def watchdog_task(ready: asyncio.Event) -> None:
+    """Loop macet, atau start yang tidak pernah selesai -> systemd memulai ulang (WatchdogSec di guardian.service)."""
+    t0 = time.monotonic()
+    while ready.is_set() or time.monotonic() - t0 < START_MAX_S:
+        sysinfo.notify_systemd("WATCHDOG=1")
+        await asyncio.sleep(20)
+    log.critical("belum selesai start setelah %.0f s", START_MAX_S)
 
 
 async def retention_task(ctx: AppContext) -> None:
@@ -101,6 +113,8 @@ async def amain() -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     sysinfo.limit_cpu(cfg.get("system.cpu_max_mhz"))
     loop = asyncio.get_running_loop()
+    ready = asyncio.Event()
+    tasks: list[asyncio.Task] = [asyncio.create_task(watchdog_task(ready), name="watchdog")]
     bus = Bus()
     bus.bind(loop)
     state = State()
@@ -117,7 +131,6 @@ async def amain() -> None:
     ctx = AppContext(cfg=cfg, state=state, bus=bus, db=db, snapshots=snapshots, audio=audio)
     ctx.devices = Devices(db)
     await ctx.devices.load()
-    tasks: list[asyncio.Task] = []
 
     # ---- output ----
     ctx.sounds = SoundLibrary(cfg.path(cfg.get("speaker.sounds_dir", "sounds")),
@@ -282,6 +295,10 @@ async def amain() -> None:
         tasks.append(asyncio.create_task(tls.run(cfg, app), name="https"))
     await ctx.emergency.resume()
     tasks.append(asyncio.create_task(announce_ready(ctx), name="announce_ready"))
+    if db.replaced:
+        await ctx.engine.emit("fault", {"what": "Penyimpanan vest rusak dan dibuat baru. Riwayat lama hilang; periksa daftar "
+                                                "perangkat, HP anak, dan zona."}, cooldown_key="fault:db")
+    ready.set()
     log.info("Guardian berjalan di http://%s:%s", cfg.get("api.host"), cfg.get("api.port"))
     try:
         await server.serve()
@@ -300,9 +317,19 @@ async def amain() -> None:
         log.info("selesai")
 
 
+async def _run() -> None:
+    try:
+        await amain()
+    except Exception:
+        # thread kamera dan database masih hidup, jadi keluar biasa akan menggantung dan Restart=always tidak pernah bekerja
+        log.exception("vest berhenti karena kesalahan")
+        logging.shutdown()
+        os._exit(1)
+
+
 def main() -> None:
     try:
-        asyncio.run(amain())
+        asyncio.run(_run())
     except KeyboardInterrupt:
         pass
     sys.exit(0)

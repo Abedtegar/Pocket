@@ -133,6 +133,8 @@ async def parent_call(ws: WebSocket):
         try:
             await _run(ws, me.queue, receive)
         finally:
-            if speaking:
-                await em.talk.stop()
-            await em.leave(me)
+            try:
+                if speaking:
+                    await em.talk.stop()
+            finally:
+                await em.leave(me)

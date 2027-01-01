@@ -426,7 +426,7 @@ def test_rules_saved_by_old_version_get_defaults_for_new_events(tmp_path):
         await db.set_setting("automation", {"enabled": True, "workspace": old})
         await run.load()
         ours = [t["fields"]["EVENT"] for t in run.workspace["blocks"]["blocks"]]
-        assert ours == ["panic", "scream", "help_call", "distress"]         # milik user tidak diubah, listen tanpa aksi
+        assert ours == ["panic", "scream", "help_call", "distress", "fault", "child_battery"]         # milik user tidak diubah, listen tanpa aksi
         assert any("minta tolong" in w for w in run.warnings)
         # disimpan lagi tanpa aturan itu = keputusan user, jangan ditambahkan terus
         await run.save(True, ws(when_event("panic", snd("a.wav"))))

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
@@ -14,6 +15,8 @@ from ..outputs.sound_library import SoundError
 from ..devices import ADMIN, MONITOR, guess_name
 from .auth import COOKIE, MAX_AGE, require_auth
 from .status import build_status
+
+log = logging.getLogger(__name__)
 
 public = APIRouter()
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -188,7 +191,9 @@ async def get_settings(request: Request):
 @router.put("/api/settings")
 async def put_settings(request: Request, body: dict = Body(...)):
     ctx = ctx_of(request)
-    clean = ctx.cfg.validate_overrides(body)
+    clean, bad = ctx.cfg.check_overrides(body)
+    if bad:         # semua atau tidak sama sekali: "tersimpan" tidak boleh menutupi kolom yang dibuang
+        raise HTTPException(400, {"error": "ditolak", "fields": bad})
     if not clean:
         raise HTTPException(400, "tidak ada pengaturan valid")
     await ctx.save_overrides(clean)
@@ -522,21 +527,37 @@ async def record_start(request: Request, body: dict = Body(default={})):
     ctx.reader.add_frame_callback(ctx.recorder.on_frame)
     if extra["detector_paused"]:
         ctx.pipeline.pause(True)
+    request.app.state.record_limit = asyncio.create_task(_record_limit(ctx, res["session"]))    # dirujuk supaya tidak dibuang GC
     return res
+
+
+async def _record_limit(ctx, session: str) -> None:
+    """Rekaman yang lupa dihentikan: kartu SD penuh, dan deteksi senjata mati selama itu."""
+    while ctx.recorder.active and ctx.recorder.status()["session"] == session:
+        why = await asyncio.to_thread(ctx.recorder.over_limit, float(ctx.cfg.get("recorder.max_s", 1800)),
+                                      float(ctx.cfg.get("recorder.min_free_mb", 1024)))
+        if why:
+            log.warning("rekam dataset dihentikan: %s", why)
+            _stop_recording(ctx)
+            return
+        await asyncio.sleep(5)
+
+
+def _stop_recording(ctx) -> dict:
+    ctx.reader.remove_frame_callback(ctx.recorder.on_frame)
+    gps = ctx.state.get("gps")
+    try:
+        return ctx.recorder.stop({"gps_end": {"lat": gps.get("lat"), "lon": gps.get("lon"), "fix": gps.get("fix")}})
+    finally:
+        ctx.pipeline.pause(False)
 
 
 @router.post("/api/record/stop")
 async def record_stop(request: Request):
-    ctx = ctx_of(request)
-    ctx.reader.remove_frame_callback(ctx.recorder.on_frame)
-    gps = ctx.state.get("gps")
     try:
-        res = ctx.recorder.stop({"gps_end": {"lat": gps.get("lat"), "lon": gps.get("lon"), "fix": gps.get("fix")}})
+        return _stop_recording(ctx_of(request))
     except RuntimeError as e:
         raise HTTPException(409, str(e))
-    finally:
-        ctx.pipeline.pause(False)
-    return res
 
 
 # ---------------- pustaka suara ----------------

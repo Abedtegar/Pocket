@@ -16,10 +16,10 @@ log = logging.getLogger(__name__)
 SEVERITY = {
     "panic": 3,
     "weapon": 2, "hr_high": 2, "hr_low": 2, "camera_offline": 2, "band_offline": 2,
-    "battery_critical": 2,
+    "battery_critical": 2, "fault": 2,      # fault: bagian vest yang melindungi anak tidak bekerja
     "help_call": 2, "distress": 2,   # suara: "tolong" berulang / teriakan + tanda bahaya lain
     "scream": 1, "listen": 1,        # suara: teriakan atau tangisan saja; catatan dengar langsung dipakai
-    "zone_enter": 1, "gps_lost": 1, "battery_low": 1,
+    "zone_enter": 1, "gps_lost": 1, "battery_low": 1, "child_battery": 1,
     "custom": 1,  # dicatat oleh aturan otomasi (blok "catat event"); tingkat bisa diatur per blok
 }
 SOUNDS = {

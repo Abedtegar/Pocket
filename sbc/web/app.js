@@ -11,7 +11,7 @@ const TYPE_LABEL = {
   band_offline: "Band terputus", glasses_offline: "Kacamata terputus (lama)",
   gps_lost: "GPS hilang", battery_low: "Baterai rendah", battery_critical: "Baterai kritis",
   scream: "Teriakan atau tangisan terdengar", help_call: "Teriakan minta tolong", distress: "Teriakan + tanda bahaya lain",
-  listen: "Dengar langsung dipakai", custom: "Aturan kustom",
+  listen: "Dengar langsung dipakai", fault: "Bagian vest tidak bekerja", child_battery: "Baterai HP anak hampir habis", custom: "Aturan kustom",
 };
 const evLabel = (ev) => (ev.type === "custom" && ev.data && ev.data.title) ? ev.data.title : (TYPE_LABEL[ev.type] || ev.type);
 // alasan offline dari server (engine/rules.py)

@@ -135,7 +135,7 @@ def test_empty_password_refuses_everyone(tmp_path, monkeypatch):
 
 def test_removed_phone_loses_talk_and_listen(app):
     login(app, "rahasia")
-    me = app.get("/api/devices").json()["devices"][0]["id"]
+    me = app.get("/api/devices").json()["me"]["id"]
 
     class Talk:
         idle_s, on = 30, False

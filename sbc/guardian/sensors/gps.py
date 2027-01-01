@@ -28,9 +28,11 @@ class GpsReader(threading.Thread):
         if not line.startswith("$"):
             return
         try:
-            msg = pynmea2.parse(line)
-        except pynmea2.ParseError:
+            self._apply(pynmea2.parse(line, check=True))
+        except (ValueError, TypeError, AttributeError):     # kalimat terpotong atau rusak (ParseError termasuk ValueError)
             return
+
+    def _apply(self, msg) -> None:
         now = time.time()
         st = msg.sentence_type
         if st == "GGA":
@@ -58,7 +60,7 @@ class GpsReader(threading.Thread):
                         raw = ser.readline()
                         if raw:
                             self.handle_sentence(raw.decode("ascii", errors="ignore").strip())
-            except (serial.SerialException, OSError) as e:
+            except Exception as e:      # port hilang; thread ini tidak boleh mati
                 log.warning("GPS error (%s): %s", self.port, e)
                 self.state.update("raw", gps={"port": self.port, "baud": self.baud, "error": str(e),
                                               "ts": time.time()})

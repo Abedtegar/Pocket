@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections import deque
 from datetime import datetime
@@ -25,11 +26,6 @@ SETTING_KEY = "automation"
 
 class StopRule(Exception):
     pass
-
-
-class SafeDict(dict):
-    def __missing__(self, key):
-        return "{" + key + "}"
 
 
 class Exec:
@@ -385,7 +381,9 @@ class AutomationRunner:
         return bool(inside) if zone == "*" else any(str(z) == zone for z in inside)
 
     def render(self, template: str, ev: dict | None) -> str:
-        return template.format_map(SafeDict(self.template_vars(ev)))
+        """`{kunci}` diganti nilainya; kunci tak dikenal dan kurung kurawal lain dibiarkan apa adanya."""
+        values = self.template_vars(ev)
+        return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], m[0])), template)
 
     def template_vars(self, ev: dict | None) -> dict:
         now = self.cfg.now()

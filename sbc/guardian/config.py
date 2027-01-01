@@ -18,11 +18,11 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent  # folder sbc/
 
-# Bagian config yang boleh diubah lewat PUT /api/settings: section -> daftar key (None = semua key)
-EDITABLE: dict[str, list[str] | None] = {
+# Bagian config yang boleh diubah lewat PUT /api/settings: section -> daftar key
+EDITABLE: dict[str, list[str]] = {
     "heart_rate": ["high_bpm", "low_bpm", "sustain_s", "require_finger"],
     "vision": ["conf", "iou", "temporal_n", "temporal_m", "max_fps", "classes"],
-    "alerts": None,
+    "alerts": ["cooldown_s"],
     "power": ["low_pct", "critical_pct", "shutdown_pct", "capacity_mah", "fake_voltage"],
     "camera": ["offline_timeout_s"],
     "band": ["offline_timeout_s"],
@@ -32,6 +32,15 @@ EDITABLE: dict[str, list[str] | None] = {
     "child": ["parent_phone"],
 }
 CHOICES = {"mic.sensitivity": ("normal", "ramai", "mati")}
+RANGES = {
+    "heart_rate.high_bpm": (60, 220), "heart_rate.low_bpm": (20, 100), "heart_rate.sustain_s": (1, 120),
+    "vision.conf": (0.05, 0.95), "vision.iou": (0.05, 0.95), "vision.temporal_n": (1, 10), "vision.temporal_m": (1, 20),
+    "vision.max_fps": (0.5, 30), "alerts.cooldown_s": (0, 86400),
+    "power.low_pct": (0, 100), "power.critical_pct": (0, 100), "power.shutdown_pct": (0, 100),
+    "power.capacity_mah": (0, 100000), "power.fake_voltage": (0, 30), "speaker.volume_pct": (0, 100),
+    "camera.offline_timeout_s": (5, 600), "band.offline_timeout_s": (5, 600), "gps.stale_s": (5, 600),
+}
+NULLABLE = ("power.fake_voltage", "speaker.volume_pct")     # null = tidak dipakai
 
 
 def deep_merge(base: dict, extra: dict) -> dict:
@@ -46,7 +55,7 @@ def deep_merge(base: dict, extra: dict) -> dict:
 
 def _coerce(value: Any, like: Any) -> Any:
     """Paksa tipe `value` mengikuti tipe nilai lama `like`."""
-    if like is None or value is None:
+    if like is None:
         return value
     if isinstance(like, bool):
         if isinstance(value, str):
@@ -58,6 +67,8 @@ def _coerce(value: Any, like: Any) -> Any:
         return float(value)
     if isinstance(like, list) and isinstance(value, str):
         return [s.strip() for s in value.split(",") if s.strip()]
+    if not isinstance(value, type(like)):
+        raise TypeError(f"harus {type(like).__name__}")
     return value
 
 
@@ -120,31 +131,61 @@ class Config:
         out: dict = {}
         for sec, keys in EDITABLE.items():
             data = self.section(sec)
-            out[sec] = data if keys is None else {k: data.get(k) for k in keys}
+            out[sec] = {k: data.get(k) for k in keys}
         return out
 
     def validate_overrides(self, partial: dict) -> dict:
-        """Saring dan konversi tipe; buang key yang tidak boleh diubah."""
+        """Saring dan konversi tipe; buang key yang tidak boleh diubah dan nilai yang tidak masuk akal."""
+        return self.check_overrides(partial)[0]
+
+    def check_overrides(self, partial: dict) -> tuple[dict, list[str]]:
+        """(yang diterima, nama kolom yang ditolak)."""
         clean: dict = {}
+        bad: list[str] = []
         for sec, values in (partial or {}).items():
             if sec not in EDITABLE or not isinstance(values, dict):
+                bad.append(sec)
                 continue
-            allowed = EDITABLE[sec]
-            current = self.section(sec)
             for k, v in values.items():
-                if (allowed is not None and k not in allowed) or v not in CHOICES.get(f"{sec}.{k}", (v,)):
-                    continue
-                old = current.get(k)
-                if isinstance(old, dict) and isinstance(v, dict):
-                    clean.setdefault(sec, {})[k] = {
-                        kk: _coerce(vv, old[kk]) for kk, vv in v.items() if kk in old
-                    }
-                else:
-                    try:
-                        clean.setdefault(sec, {})[k] = _coerce(v, old)
-                    except (TypeError, ValueError):
-                        continue
-        return clean
+                name = f"{sec}.{k}"
+                try:
+                    if k not in EDITABLE[sec]:
+                        raise ValueError("tidak boleh diubah")
+                    clean.setdefault(sec, {})[k] = self._check(name, v, self.get(name), bad)
+                except (TypeError, ValueError, OverflowError):
+                    bad.append(name)
+        return {sec: v for sec, v in clean.items() if v}, bad
+
+    def _check(self, name: str, v: Any, old: Any, bad: list[str]) -> Any:
+        if isinstance(old, dict) and isinstance(v, dict):
+            out = {}
+            for kk, vv in v.items():
+                try:
+                    if kk not in old:
+                        raise ValueError("tidak dikenal")
+                    out[kk] = self._in_range(name, _coerce(vv, old[kk]))
+                except (TypeError, ValueError, OverflowError):
+                    bad.append(f"{name}.{kk}")
+            return out
+        if name in NULLABLE and v in (None, ""):
+            return None
+        if v is None:
+            raise ValueError("kosong")
+        if name in CHOICES and v not in CHOICES[name]:
+            raise ValueError("bukan pilihan yang ada")
+        v = _coerce(float(v) if name in RANGES and old is None else v, old)
+        if name == "vision.classes" and (names := self.get("vision.names")):
+            known = {str(n).lower(): n for n in names}
+            if any(str(c).lower() not in known for c in v):     # salah tulis = alarm senjata mati tanpa ada yang tahu
+                raise ValueError(f"kelas tidak dikenal; yang ada: {', '.join(known)}")
+            v = [known[str(c).lower()] for c in v]
+        return self._in_range(name, v)
+
+    @staticmethod
+    def _in_range(name: str, v: Any) -> Any:
+        if name in RANGES and not RANGES[name][0] <= v <= RANGES[name][1]:      # NaN ikut ditolak
+            raise ValueError("di luar batas")
+        return v
 
 
 def load_config(base_dir: Path = BASE_DIR, filename: str = "config.yaml") -> Config:

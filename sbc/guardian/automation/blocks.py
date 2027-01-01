@@ -19,6 +19,7 @@ EVENT_LABELS = {
     "gps_lost": "GPS hilang", "battery_low": "Baterai rendah", "battery_critical": "Baterai kritis",
     "scream": "Teriakan atau tangisan terdengar", "help_call": "Teriakan minta tolong",
     "distress": "Teriakan + tanda bahaya lain", "listen": "Dengar langsung dipakai",
+    "fault": "Bagian vest tidak bekerja", "child_battery": "Baterai HP anak hampir habis",
 }
 SENSOR_NUMBERS = {
     "bpm": "detak jantung (bpm)", "battery_pct": "baterai vest (%)", "battery_v": "baterai vest (V)",
@@ -112,7 +113,7 @@ def default_workspace() -> dict:
 
 
 # event yang belum ada saat aturan disimpan oleh versi sebelum kunci "events" ikut disimpan
-ADDED_LATER = ("scream", "help_call", "distress", "listen")
+ADDED_LATER = ("scream", "help_call", "distress", "listen", "fault", "child_battery")
 
 
 def add_new_events(ws: dict, known: list[str] | None) -> tuple[dict, list[str]]:

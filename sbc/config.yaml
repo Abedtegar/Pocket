@@ -34,7 +34,7 @@ vision:
   # v4 (1 kelas): [gunting]; v3 (2 kelas, urutan beda!): [pisau, gunting]; v2/s1 (5 kelas): names/classes [pisau, celurit, parang_golok, gunting, tongkat_pemukul]; v0 (1 kelas): [senjata_tajam]
   temporal_n: 3            # terdeteksi di 3
   temporal_m: 5            # dari 5 frame terakhir
-  max_fps: 3               # 3 fps cukup untuk senjata; temporal 3/5 = jendela ±1,7 s
+  max_fps: 3.0             # 3 fps cukup untuk senjata; temporal 3/5 = jendela ±1,7 s
   adaptive:                # hemat CPU saat aman. Kekurangan: benda yang terlihat < ±0,7 s bisa terlewat
     enabled: true          # false = selalu max_fps
     idle_fps: 1.5          # fps selama tidak ada kandidat
@@ -198,6 +198,8 @@ alerts:
     gps_lost: 300
     battery_low: 600
     battery_critical: 300
+    fault: 1800            # bagian vest tidak bekerja (per bagian)
+    child_battery: 3600    # baterai HP anak hampir habis
     scream: 60             # teriakan / tangisan saja: dashboard + rekaman
     help_call: 30          # "tolong" diteriakkan berulang
     distress: 60           # teriakan + detak tinggi atau benda tajam
@@ -266,6 +268,8 @@ storage:
 recorder:
   dir: dataset_raw
   log_csv: dataset_raw/dataset_log.csv
+  max_s: 1800              # rekaman berhenti sendiri; deteksi senjata mati selama merekam
+  min_free_mb: 1024        # berhenti bila sisa kartu SD di bawah ini
 
 api:
   host: 0.0.0.0

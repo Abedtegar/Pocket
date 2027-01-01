@@ -4,6 +4,7 @@ from __future__ import annotations
 import glob
 import logging
 import os
+import socket
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +27,15 @@ def _cpu_zone() -> str | None:
         else:
             _CPU_ZONE = zones[0] if zones else ""
     return _CPU_ZONE or None
+
+
+def notify_systemd(text: str) -> None:
+    """Kirim ke pengawas systemd (WatchdogSec di guardian.service). Diam saja bila tidak dijalankan systemd."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if addr:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect("\0" + addr[1:] if addr[0] == "@" else addr)
+            s.sendall(text.encode())
 
 
 def host_stats() -> dict:

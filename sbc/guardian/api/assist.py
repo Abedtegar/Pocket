@@ -172,8 +172,8 @@ async def ws_assist(ws: WebSocket):
         finally:
             for t in jobs:
                 t.cancel()
-            await asyncio.gather(*jobs, return_exceptions=True)
-            a.detach(ws, reason)
+            a.detach(ws, reason)                # sebelum menunggu apa pun: HP yang hilang tidak boleh tetap dianggap membantu
+            await asyncio.wait(jobs)            # bukan gather: pembatalan dari luar harus sampai utuh
             if a.state_of(id_) == OFF:                  # juga bila HP pamit sebelum sempat dipakai; bukan bila sudah menyambung lagi
                 a.notes[id_] = reason
             try:

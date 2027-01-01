@@ -14,7 +14,7 @@ from .mic import RATE
 
 log = logging.getLogger(__name__)
 
-SKIP = {"camera_offline", "band_offline", "battery_critical"}   # suara di sekitarnya tidak menjelaskan apa pun
+SKIP = {"camera_offline", "band_offline", "battery_critical", "fault"}   # suara di sekitarnya tidak menjelaskan apa pun
 ALWAYS = {"scream"}
 JOIN_S = 5.0            # kejadian beruntun memakai rekaman yang sama
 MIN_S = 1.0

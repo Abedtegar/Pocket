@@ -25,6 +25,8 @@ TITLES = {
     "help_call": "🆘 [SUARA] Terdengar teriakan minta tolong",
     "distress": "🆘 [BAHAYA] Teriakan disertai tanda bahaya lain",
     "listen": "👂 [DENGAR] Dengar langsung dipakai",
+    "fault": "🛠️ [PERIKSA] Ada bagian vest yang tidak bekerja",
+    "child_battery": "🪫 [HP ANAK] Baterai HP anak hampir habis",
     "test": "✅ [UJI] Pesan uji Guardian",
     "custom": "📝 [ATURAN]",
 }
@@ -53,6 +55,8 @@ def format_message(ev: dict, now_tz) -> str:
     lines = [title, f"Waktu: {t}"]
     if ev["type"] == "weapon" and data.get("label"):
         lines.append(f"Objek: {data['label']} ({float(data.get('conf', 0)) * 100:.0f}%)")
+    if data.get("what"):
+        lines.append(str(data["what"]))
     if ev["type"] == "panic" and data.get("source") == "phone":
         lines.append("Dari: HP anak")
     if ev["type"] == "distress" and data.get("with"):
