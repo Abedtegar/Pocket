@@ -7,9 +7,10 @@
 # 1. DNS hotspot menjawab nama Tailscale dengan IP Orange Pi, jadi data tidak keluar ke internet.
 # 2. Sertifikat resmi dari `tailscale cert`, diperiksa tiap hari oleh timer; guardian memuat ulang sendiri.
 set -euo pipefail
+[ "$(id -u)" -ne 0 ] || { echo "GAGAL: jalankan tanpa sudo; skrip ini meminta sudo sendiri bila perlu" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 SBC_DIR="$(pwd)"
-RUN_USER="${SUDO_USER:-$USER}"
+RUN_USER="$USER"
 NAMA="" HAPUS=0 IP=192.168.60.1 CON=guardian-ap
 DNS_CONF=/etc/NetworkManager/dnsmasq-shared.d/guardian.conf
 UNIT=/etc/systemd/system/guardian-cert

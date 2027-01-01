@@ -124,6 +124,48 @@ def test_pair_switch_and_release_from_app(tmp_path):
     asyncio.run(run())
 
 
+def test_pair_again_when_vest_still_has_an_old_key():
+    """Pasangan di band dihapus lewat BOOT, kunci di vest masih ada: dibuang lalu dipasangkan lagi. Band yang menolak tetap gagal."""
+    from guardian.sensors.band import HR_UUID
+    log = []
+
+    class Client:
+        stale, refuses = True, False
+
+        async def connect(self): log.append("connect")
+        async def disconnect(self): log.append("disconnect")
+
+        async def pair(self):
+            log.append("pair")
+            if Client.stale or Client.refuses:
+                raise RuntimeError("AuthenticationFailed")
+
+        async def unpair(self):
+            log.append("unpair")
+            Client.stale = False
+
+        async def start_notify(self, uuid, cb):
+            assert uuid == HR_UUID
+            cb(None, bytes([0x06, 78]))
+
+    async def run():
+        bus = Bus()
+        bus.bind(asyncio.get_running_loop())
+        b = BandClient(Config({"band": {"pair_wait_s": 1}}), State(), bus)
+
+        async def make(_cb):
+            return Client()
+        b._make_client = make
+        assert (await b.pair("AA:BB:CC:DD:EE:FF"))["bpm"] == 78
+        assert log == ["connect", "pair", "unpair", "disconnect", "connect", "pair", "disconnect"]
+        log.clear()
+        Client.refuses = True
+        with pytest.raises(PairError):
+            await b.pair("AA:BB:CC:DD:EE:01")
+        assert log.count("pair") == 2 and log.count("unpair") == 1 and b.address == "AA:BB:CC:DD:EE:FF"
+    asyncio.run(run())
+
+
 def test_band_api_only_for_admin_and_reports_reason(tmp_path):
     import bcrypt
     from starlette.testclient import TestClient

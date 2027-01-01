@@ -196,7 +196,7 @@
     const address = e.target.dataset.band;
     if (!address) return;
     bandWork("Memasangkan, lalu menunggu detak pertama. Pakai band di pergelangan tangan…", async () => {
-      const r = await api("/api/band/pair", { method: "POST", body: { address }, signal: AbortSignal.timeout(80000) });
+      const r = await api("/api/band/pair", { method: "POST", body: { address }, signal: AbortSignal.timeout(130000) });
       $("#band-found").innerHTML = "";
       bandMsg(r.contact ? `Berhasil. Detak jantung terbaca: ${r.bpm} bpm.` : "Berhasil. Band tersambung, tetapi sensornya belum menempel di kulit.");
     });

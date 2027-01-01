@@ -3,12 +3,13 @@
 #   bash deploy/setup_arch.sh
 # Padanan deploy/setup_pi.sh (Debian/apt). Aman dijalankan ulang.
 set -euo pipefail
+[ "$(id -u)" -ne 0 ] || { echo "GAGAL: jalankan tanpa sudo; skrip ini meminta sudo sendiri bila perlu" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 SBC_DIR="$(pwd)"
-RUN_USER="${SUDO_USER:-$USER}"
+RUN_USER="$USER"
 
 echo "== paket sistem (pacman) =="
-sudo pacman -S --needed --noconfirm python alsa-utils i2c-tools libgpiod bluez bluez-utils dnsmasq iw
+sudo pacman -S --needed --noconfirm python alsa-utils i2c-tools libgpiod bluez bluez-utils dnsmasq iw wireless-regdb ffmpeg
 
 echo "== grup akses hardware =="
 # Arch: port serial dimiliki grup 'uucp' (bukan 'dialout'); gpio/i2c dibuat sendiri.
@@ -31,7 +32,7 @@ fi
 
 echo "== network-online (NetworkManager, bukan systemd-networkd) =="
 # networkd tidak mengelola link apa pun di sini -> wait-online-nya selalu timeout 120 s dan menahan
-# network-online.target, sehingga guardian (dan web lewat Funnel) baru hidup ±2,5 menit setelah boot.
+# network-online.target. Guardian tidak menunggunya, tetapi perpanjangan sertifikat (guardian-cert) ya.
 sudo systemctl disable --now systemd-networkd-wait-online.service 2>/dev/null || true
 sudo systemctl enable NetworkManager-wait-online.service
 
@@ -49,6 +50,8 @@ echo "== aset =="
 .venv/bin/python tools/make_sounds.py
 .venv/bin/python tools/make_icons.py
 mkdir -p data models
+sudo chown -R "$RUN_USER:" data            # sisa pemasangan lama lewat sudo: guardian tidak bisa menulis ke sana
+[ ! -f .env ] || sudo chown "$RUN_USER:" .env
 [ -f .env ] || { cp .env.example .env; echo "!! isi .env (python tools/hash_password.py)"; }
 
 echo "== izin shutdown =="

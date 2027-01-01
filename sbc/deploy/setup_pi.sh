@@ -2,11 +2,12 @@
 # Setup pocket device di Orange Pi Zero 2W (jalankan dari folder sbc/):
 #   bash deploy/setup_pi.sh
 set -euo pipefail
+[ "$(id -u)" -ne 0 ] || { echo "GAGAL: jalankan tanpa sudo; skrip ini meminta sudo sendiri bila perlu" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 
 echo "== paket sistem =="
 sudo apt-get update
-sudo apt-get install -y python3-venv python3-dev bluez dnsmasq-base iw alsa-utils i2c-tools \
+sudo apt-get install -y python3-venv python3-dev bluez dnsmasq-base iw wireless-regdb ffmpeg alsa-utils i2c-tools \
   libgpiod-dev gpiod avahi-daemon libnss-mdns
 
 echo "== grup akses hardware =="
@@ -37,6 +38,8 @@ echo "== aset =="
 .venv/bin/python tools/make_sounds.py
 .venv/bin/python tools/make_icons.py
 mkdir -p data models
+sudo chown -R "$USER:" data                # sisa pemasangan lama lewat sudo: guardian tidak bisa menulis ke sana
+[ ! -f .env ] || sudo chown "$USER:" .env
 [ -f .env ] || { cp .env.example .env; echo "!! isi .env (python tools/hash_password.py)"; }
 
 echo "== izin shutdown =="

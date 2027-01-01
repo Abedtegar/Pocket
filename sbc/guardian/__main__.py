@@ -9,6 +9,7 @@ import asyncio
 import logging
 import signal
 import os
+import shutil
 import sys
 import time
 
@@ -194,6 +195,9 @@ async def amain() -> None:
     bus.on("camera_online", lambda _msg: ctx.camera.resend_sensor())
 
     # ---- mikrofon (lewat USB kamera) ----
+    if shutil.which("ffmpeg") is None:      # dikabarkan ke orang tua oleh engine/rules.faults
+        state.update("mic", ffmpeg=False)
+        log.error("ffmpeg tidak terpasang: rekaman darurat, rekaman alarm, dan unggah suara tidak akan berfungsi")
     ctx.mic = MicHub(cfg, state, ctx.reader.send_cmd, lambda: ctx.speaker.sounding or ctx.talk.active)
     ctx.reader.on_audio = ctx.mic.push
     ctx.listen = ListenManager(cfg, state, ctx.mic, ctx.speaker)

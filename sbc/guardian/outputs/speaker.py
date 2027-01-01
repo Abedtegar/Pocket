@@ -267,11 +267,13 @@ class Speaker(threading.Thread):
         return res
 
     def _prime(self) -> None:
-        """Kontrol volume softvol baru muncul setelah device pertama kali dibuka: putar hening sebentar."""
+        """Kontrol volume softvol baru muncul setelah device pertama kali dibuka: putar hening sebentar,
+        supaya suara pertama tidak memakai volume bawaan."""
         if not self.enabled or self.volume_pct is None or not self.device_present():
             return
         try:
-            if self._control():
+            control = self._control()
+            if control and self._amixer("sget", control).returncode == 0:
                 return
             subprocess.run(["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", "48000", "-c", "2", "-D", self.device],
                            input=bytes(48000 // 10 * 4), capture_output=True, timeout=10)

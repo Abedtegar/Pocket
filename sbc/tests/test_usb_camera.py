@@ -1,5 +1,6 @@
 """Kamera USB: protokol paket dan pembaca, diuji lewat port serial palsu (tools/fake_vest.py)."""
 import struct
+import json
 import sys
 import time
 from pathlib import Path
@@ -106,6 +107,14 @@ def test_offline_camera_has_no_fresh_photo(rig):
     cam.on = False
     time.sleep(0.5)
     assert r.latest_fresh(10) and r.latest_fresh(0.2) is None
+
+
+def test_sensor_that_comes_back_gets_its_settings_again():
+    bus = Bus()
+    r = UsbCamera("/tidak/ada", State(), bus)
+    for up, ok in enumerate((True, True, False, False, True, True)):
+        r.handle(P.T_STATUS, json.dumps({"uptime": up, "cam_ok": ok}).encode())
+    assert bus.msgs == ["camera_online"] * 2
 
 
 def test_missing_port_rejects_commands(tmp_path):

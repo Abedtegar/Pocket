@@ -41,6 +41,7 @@ class UsbCamera(threading.Thread):
         self._tx_seq = 0
         self._linked = False         # XIAO sudah menjawab sejak port dibuka
         self._uptime: float | None = None
+        self._cam_ok: bool | None = None
         self._open_err: str | None = None
 
     # ---- API untuk konsumen ----
@@ -143,7 +144,8 @@ class UsbCamera(threading.Thread):
             up = data.get("uptime")
             restarted = isinstance(up, (int, float)) and self._uptime is not None and up < self._uptime
             self._uptime = up if isinstance(up, (int, float)) else None
-            if not self._linked or restarted:
+            recovered, self._cam_ok = self._cam_ok is False and data.get("cam_ok") is True, data.get("cam_ok")
+            if not self._linked or restarted or recovered:      # sensor yang baru hidup lagi memakai setelan bawaan
                 self._online()
         elif type_ == P.T_CAMERA_STATE:
             self.state.update("camera", esp_state=data)

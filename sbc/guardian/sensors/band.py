@@ -158,13 +158,11 @@ class BandClient:
         async with self._busy:
             await self._pause()
             old, self.address, self._got_hr = self.address, address, asyncio.Event()
-            client = None
             try:
-                client = await self._make_client(lambda _c: None)
-                await asyncio.wait_for(client.connect(), 20)
-                await asyncio.wait_for(client.pair(), 20)
-                await client.start_notify(HR_UUID, self._on_hr)
-                await asyncio.wait_for(self._got_hr.wait(), float(self.cfg.get("band.pair_wait_s", 12)))
+                if not await self._try_pair():
+                    # kunci lama di vest, misalnya pasangan di band sudah dihapus lewat BOOT: kuncinya dibuang, lalu dicoba sekali lagi
+                    log.info("band %s: kunci lama dihapus, dicoba lagi", address)
+                    await self._try_pair(last=True)
                 if self.db:
                     await self.db.set_setting(SETTING, address)
                 log.info("band dipasangkan: %s", address)
@@ -176,9 +174,25 @@ class BandClient:
                 raise PairError("Band tidak mau dipasangkan. Bila band sudah punya pasangan, tahan tombol BOOT di band 5 detik, lalu cari lagi.") from e
             finally:
                 self._got_hr = None
-                if client:
-                    await self._close(client)
                 self._resume()
+
+    async def _try_pair(self, last: bool = False) -> bool:
+        """Sambung, pasangkan, tunggu satu kiriman detak. False = tersambung tetapi ditolak; kuncinya sudah dihapus dari vest."""
+        client = await self._make_client(lambda _c: None)
+        try:
+            await asyncio.wait_for(client.connect(), 20)
+            try:
+                await asyncio.wait_for(client.pair(), 20)
+                await client.start_notify(HR_UUID, self._on_hr)
+                await asyncio.wait_for(self._got_hr.wait(), float(self.cfg.get("band.pair_wait_s", 12)))
+                return True
+            except Exception:
+                if last:
+                    raise
+                await asyncio.wait_for(client.unpair(), 10)
+                return False
+        finally:
+            await self._close(client)
 
     async def release(self) -> None:
         if self._busy.locked():

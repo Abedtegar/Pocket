@@ -5,8 +5,9 @@
 #   bash deploy/setup_ap.sh --hapus                  # kembalikan semua
 # Opsi: --iface wlanX  --ssid GUIDEO  --channel 149
 set -euo pipefail
-SSID=GUIDEO CHANNEL=149 IFACE="" AKSI=pasang CON=guardian-ap ADDR=192.168.60.1/24
+SSID=GUIDEO CHANNEL=149 IFACE="" AKSI=pasang CON=guardian-ap BARU=guardian-ap-baru ADDR=192.168.60.1/24
 CONF=/etc/NetworkManager/conf.d/guardian-wifi-internal.conf
+NEGARA=/etc/udev/rules.d/61-guardian-wifi.rules     # kode negara dipasang lagi setiap boot; tanpa itu kanal 149 bisa ditolak
 while [ $# -gt 0 ]; do
   case "$1" in
     --iface) IFACE="$2"; shift 2 ;;
@@ -32,7 +33,7 @@ wifi_list() {  # wifi_list usb | internal
 
 if [ "$AKSI" = hapus ]; then
   sudo nmcli connection delete "$CON" 2>/dev/null || echo "hotspot $CON memang belum ada"
-  sudo rm -f "$CONF"
+  sudo rm -f "$CONF" "$NEGARA"
   sudo nmcli general reload
   echo "Hotspot dihapus dan Wi-Fi internal dikelola NetworkManager lagi."
   exit 0
@@ -42,7 +43,7 @@ if [ "$AKSI" = internal ]; then
   [ "$(nmcli -g GENERAL.STATE connection show "$CON" 2>/dev/null)" = activated ] || die "hotspot $CON belum aktif; pasang dulu"
   INTERNAL="$(wifi_list internal | head -n1)"
   [ -n "$INTERNAL" ] || die "Wi-Fi internal tidak ditemukan"
-  RUTE="$(ip -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+  RUTE="$(ip -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' || true)"
   [ "$RUTE" != "$INTERNAL" ] || die "internet masih lewat Wi-Fi internal ($INTERNAL). Modem harus muncul sebagai jaringan USB dulu (ip -br addr)"
   [ -n "$RUTE" ] || die "belum ada jalur internet; periksa modem USB"
   MAC="$(cat "/sys/class/net/$INTERNAL/address")"
@@ -66,6 +67,7 @@ if command -v iw >/dev/null; then
   PHY="phy$(iw dev "$IFACE" info | sed -n 's/.*wiphy \([0-9]*\).*/\1/p')"
   grep -qE '^[[:space:]]+\* AP$' <<<"$(iw phy "$PHY" info)" || die "driver $IFACE tidak mendukung mode AP (iw phy $PHY info)"
   sudo iw reg set ID || true
+  printf 'ACTION=="add", SUBSYSTEM=="ieee80211", RUN+="%s reg set ID"\n' "$(command -v iw)" | sudo tee "$NEGARA" >/dev/null
 fi
 PSK=""
 while [ "${#PSK}" -lt 8 ] || [ "${#PSK}" -gt 63 ]; do
@@ -74,13 +76,21 @@ while [ "${#PSK}" -lt 8 ] || [ "${#PSK}" -gt 63 ]; do
 done
 
 echo "== hotspot $SSID di $IFACE, kanal $CHANNEL =="
-sudo nmcli connection delete "$CON" >/dev/null 2>&1 || true
-sudo nmcli connection add type wifi con-name "$CON" ifname "$IFACE" ssid "$SSID" autoconnect yes \
+# dibuat dengan nama sementara: hotspot lama baru dihapus setelah password yang baru terbukti tersimpan
+sudo nmcli connection delete "$BARU" >/dev/null 2>&1 || true
+sudo nmcli connection add type wifi con-name "$BARU" ifname "$IFACE" ssid "$SSID" autoconnect no \
   802-11-wireless.mode ap 802-11-wireless.band a 802-11-wireless.channel "$CHANNEL" \
   ipv4.method shared ipv4.addresses "$ADDR" ipv6.method disabled connection.mdns yes >/dev/null
 # password lewat stdin, bukan argumen, supaya tidak terlihat di daftar proses
 printf 'set 802-11-wireless-security.key-mgmt wpa-psk\nset 802-11-wireless-security.proto rsn\nset 802-11-wireless-security.pairwise ccmp\nset 802-11-wireless-security.psk %s\nsave persistent\nquit\n' "$PSK" \
-  | sudo nmcli connection edit "$CON" >/dev/null
+  | sudo nmcli connection edit "$BARU" >/dev/null || true
+isi() { sudo nmcli -s -e no -g "802-11-wireless-security.$1" connection show "$BARU"; }
+if [ "$(isi key-mgmt)" != wpa-psk ] || [ "$(isi psk)" != "$PSK" ]; then
+  sudo nmcli connection delete "$BARU" >/dev/null
+  die "password tidak tersimpan, jadi hotspot baru dibatalkan supaya tidak menyala tanpa password. Hotspot lama tidak diubah"
+fi
+sudo nmcli connection delete "$CON" >/dev/null 2>&1 || true
+sudo nmcli connection modify "$BARU" connection.id "$CON" connection.autoconnect yes
 sudo nmcli connection up "$CON"
 echo
 echo "Sambungkan HP/laptop ke '$SSID', lalu:"

@@ -105,6 +105,7 @@ def faults(cfg, st: dict) -> dict[str, tuple[bool, str]]:
         "button": (st["panic"]["enabled"] and st["panic"]["ok"] is False, "Tombol darurat di vest tidak terbaca, jadi tekanannya tidak akan sampai."),
         "vision": (vision["enabled"] and not vision["model_ok"], "Deteksi senjata tidak berjalan."),
         "mic": (mic["enabled"] and st["camera"]["online"] and mic["hw_ok"] is False, "Mikrofon vest tidak terbaca."),
+        "ffmpeg": (mic["enabled"] and mic.get("ffmpeg") is False, "Rekaman suara tidak tersimpan, karena ffmpeg belum dipasang di vest."),
         "sound": (mic["enabled"] and cfg.get("mic.sensitivity") != "mati" and not mic["model_ok"], "Deteksi teriakan tidak berjalan."),
         "power": (bool(cfg.get("power.enabled", True)) and power["level"] in ("unknown", "invalid"),
                   "Baterai vest tidak terbaca, jadi peringatan baterai habis tidak akan datang."),

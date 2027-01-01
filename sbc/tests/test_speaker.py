@@ -76,6 +76,19 @@ def test_self_test_sets_volume_and_plays(tmp_path, monkeypatch):
     assert calls[-1][:4] == ["aplay", "-q", "-D", "plughw:CARD=Device,DEV=0"]
 
 
+def test_first_sound_waits_for_the_software_volume(tmp_path, monkeypatch):
+    """Kontrol softvol baru ada setelah device dibuka: device dibuka dengan hening dulu, juga bila nama kontrolnya sudah ditulis di config."""
+    calls = _setup(tmp_path, monkeypatch)
+    real = spk.subprocess.run
+    monkeypatch.setattr(spk.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "Unable to find simple control")
+                        if cmd[0] == "amixer" and not any(c[0] == "aplay" for c in calls) else real(cmd, **kw))
+    sp = Speaker("guardian", tmp_path, volume_pct=80, mixer_control="Guardian", card="Device")
+    sp.start()
+    assert sp.self_test()["volume"]["ok"]
+    sp.stop()
+    assert calls[0][0] == "aplay" and "raw" in calls[0]
+
+
 def test_self_test_reports_aplay_error(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch, aplay_rc=1, aplay_err=b"aplay: main:831: audio open error: Device or resource busy")
     sp = Speaker("plughw:CARD=Device,DEV=0", tmp_path, volume_pct=None)

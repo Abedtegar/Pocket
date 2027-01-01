@@ -1,7 +1,7 @@
 """Buat WAV placeholder untuk tiap event di sounds/ (ganti dengan rekaman suara arahan, lihat K7).
 
-    python tools/make_sounds.py              # semua (menimpa!)
-    python tools/make_sounds.py ready.wav    # hanya file tertentu
+    python tools/make_sounds.py              # yang belum ada saja, rekaman Anda tidak ditimpa
+    python tools/make_sounds.py ready.wav    # buat ulang file tertentu (menimpa!)
 """
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ ONLY: set[str] = set()
 
 
 def write(name: str, samples: list[float]) -> None:
-    if ONLY and name not in ONLY:
+    if name not in ONLY if ONLY else (OUT / name).exists():
         return
     OUT.mkdir(exist_ok=True)
     with wave.open(str(OUT / name), "wb") as w:

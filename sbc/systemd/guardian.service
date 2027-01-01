@@ -1,7 +1,8 @@
 [Unit]
 Description=Guardian pocket device
-After=network-online.target bluetooth.service
-Wants=network-online.target bluetooth.service
+# tidak menunggu internet: tombol darurat, kamera, dan band harus bekerja walau modem mati. Yang belum terkirim diantre
+After=network.target bluetooth.service
+Wants=bluetooth.service
 
 [Service]
 User=orangepi
