@@ -114,8 +114,13 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 - SSID `GUIDEO`, 5 GHz, WPA2. Password tidak disimpan di git. IP Orange Pi `192.168.60.1/24`, supaya tidak bentrok
   dengan modem `192.168.100.0/24`.
 - Lokal: `ssh teen@192.168.60.1`, web `http://192.168.60.1:8000` atau `http://guardian.local:8000`. Tetap jalan walau 4G mati.
-- **Bicara langsung, rekam suara, dan notifikasi HP butuh HTTPS**, jadi tetap lewat alamat Funnel
-  (bisa dibuka dari AP selama internet modem hidup).
+- **Satu alamat (`deploy/setup_https.sh`, belum diuji di perangkat):** `https://guardian.tail872fdf.ts.net` dipakai di
+  mana saja. Di hotspot, DNS menjawab nama itu dengan `192.168.60.1` dan guardian melayani HTTPS di port 443 dengan
+  sertifikat `tailscale cert` (`guardian/api/tls.py`), jadi bicara langsung jalan walau 4G mati. Di luar hotspot nama yang
+  sama lewat Funnel. Pemberitahuan HP (Web Push) tetap butuh internet.
+  - Sertifikat diperiksa tiap hari dan diperpanjang bila sisa < 30 hari; ±60 hari tanpa internet sama sekali masih aman.
+  - Android "DNS pribadi" harus Otomatis/Nonaktif. Bila 4G vest mati, HP bisa memilih data selulernya sendiri: pilih
+    "tetap tersambung" pada Wi-Fi GUIDEO atau matikan data seluler.
 - Perangkat yang tersambung ikut memakai kuota 4G.
 - **Belum pasti:** driver Linux komunitas untuk Tenda U11 (AIC8800D80) ada, tetapi mode AP-nya belum terbukti.
   Cadangan: AP dari Wi-Fi internal, dengan risiko mengganggu BLE karena antenanya sama.
@@ -145,11 +150,11 @@ Cadangan: sound card USB + PAM8403 (sudah ada di `WIRING.md`), cukup mengganti `
 
 ## 9. Urutan uji hardware
 
-1. `bash deploy/setup_arch.sh` (juga mematikan Mosquitto lama), reboot.
+1. `bash deploy/setup_arch.sh` (juga mematikan Mosquitto lama dan memasang izin batas CPU), reboot.
 2. `bash deploy/check_i2s.sh`. Ini risiko terbesar, jadi dahulukan. Setelah kartu suara muncul: `setup_audio.sh`, `tools/check_speaker.py`.
 3. Upload firmware kamera, colok ke hub, cek `/dev/guardian-cam`, fps dan `dropped` di layar Detail Perangkat.
 4. Upload firmware band, `tools/pair_band.py`, isi `band.address`, kalibrasi IR di pergelangan.
-5. `setup_ap.sh`, uji internet dari HP di hotspot, baru `--matikan-wifi-internal`.
+5. `setup_ap.sh`, uji internet dari HP di hotspot, baru `--matikan-wifi-internal`. Lalu `setup_https.sh`, dan uji bicara langsung dengan 4G dimatikan.
 6. Cabut-colok kamera, matikan band, tekan panic, lalu uji 1 jam.
 
 Kembali ke sistem lama: pakai branch `final` dan jalankan ulang `deploy/setup_arch.sh` miliknya (memasang Mosquitto lagi).

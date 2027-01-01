@@ -340,11 +340,12 @@ function renderStatus(s) {
   $("#s-cputemp").style.color = h.cpu_temp_c >= 80 ? "var(--bad)" : h.cpu_temp_c >= 70 ? "var(--warn)" : "";
   $("#s-host").textContent = h.cpu_temp_c == null ? "sensor suhu tidak tersedia"
     : `beban ${h.load1 ?? "?"} / ${h.cpus ?? "?"} core · RAM ${h.mem_used_pct ?? "?"}%` +
+      (h.cpu_mhz ? ` · ${h.cpu_mhz} MHz` : "") +
       (s.vision.thermal_throttled ? " · vision diperlambat (panas)" : h.cpu_temp_c >= 80 ? " · PANAS, risiko throttling" : "");
   const v = s.vision;
   $("#s-vfps").textContent = v.paused ? "jeda" : v.fps;
   $("#s-dets").textContent = !v.model_ok ? (v.error || "model belum ada") :
-    (v.detections.length ? v.detections.map((d) => `${d.label} ${(d.conf * 100).toFixed(0)}%`).join(", ") : "tidak ada objek");
+    (v.detections.length ? v.detections.map((d) => `${d.label} ${(d.conf * 100).toFixed(0)}%`).join(", ") : v.saving ? "tidak ada objek · mode hemat" : "tidak ada objek");
   $("#s-chips").innerHTML = [
     chip(cam.online ? "kamera online" : "kamera offline", cam.online ? "ok" : "bad"),
     band.enabled ? chip(band.online ? "band online" : "band offline", band.online ? "ok" : "bad") : chip("band belum dipasangkan", "warn"),

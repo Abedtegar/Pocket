@@ -16,7 +16,9 @@ class NoCacheStatic(StaticFiles):
 
     async def get_response(self, path, scope):
         resp = await super().get_response(path, scope)
-        resp.headers["Cache-Control"] = "no-cache"
+        # vendor/: versi ada di nama folder, jadi boleh disimpan HP selamanya
+        resp.headers["Cache-Control"] = ("public, max-age=31536000, immutable"
+                                         if path.replace("\\", "/").startswith("vendor/") and resp.status_code == 200 else "no-cache")
         return resp
 
 

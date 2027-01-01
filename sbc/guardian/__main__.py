@@ -1,7 +1,7 @@
 """Entry point: python -m guardian
 
 Menyalakan semua komponen dalam satu proses asyncio; komponen blocking/CPU-bound
-(kamera, vision, GPS, tombol panic, speaker) berjalan di thread sendiri.
+(kamera, GPS, tombol panic, speaker) berjalan di thread sendiri, dan vision di proses sendiri (vision/worker.py).
 """
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from .recorder import DatasetRecorder
 from .sensors import modem, netcheck
 from .sensors.band import BandClient
 from .sensors.speedtest import SpeedTest
+from . import sysinfo
 from .state import State
 from .storage.db import Database
 from .storage.snapshots import SnapshotStore
@@ -87,6 +88,7 @@ async def amain() -> None:
     # httpx/httpcore mencatat URL lengkap per request; URL Telegram berisi token bot -> jangan sampai ke journal
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    sysinfo.limit_cpu(cfg.get("system.cpu_max_mhz"))
     loop = asyncio.get_running_loop()
     bus = Bus()
     bus.bind(loop)
@@ -127,20 +129,31 @@ async def amain() -> None:
     # ---- kamera + vision ----
     ctx.reader = UsbCamera(cfg.get("camera.port", "/dev/guardian-cam"), state, bus)
     ctx.preprocessor = Preprocessor(PreprocessConfig.from_dict(cfg.get("camera.preprocess", {})))
-    if cfg.get("vision.enabled", True):
+    state.update("vision", enabled=bool(cfg.get("vision.enabled", True)))
+
+    def vision_ready(error: str | None) -> None:
+        state.update("vision", model_ok=error is None, error=error)
+
+    if cfg.get("vision.process", True):
+        from .vision.worker import WorkerClient
+        processor = WorkerClient(cfg.section("vision"), cfg.base_dir, vision_ready)
+    else:
+        from .vision.detector import Detector
+        from .vision.processor import FrameProcessor
+        detector = None
         try:
-            from .vision.detector import Detector
-            ctx.detector = Detector(cfg.section("vision"), cfg.base_dir)
-            state.update("vision", enabled=True, model_ok=True)
+            detector = Detector(cfg.section("vision"), cfg.base_dir)
+            vision_ready(None)
         except Exception as e:
             log.error("detector tidak aktif: %s", e)
-            state.update("vision", enabled=True, model_ok=False, error=str(e))
+            vision_ready(str(e))
+        processor = FrameProcessor(detector)
 
     def frame_source():
         return ctx.reader.latest_fresh(PHOTO_MAX_AGE_S)
 
     ctx.engine = EventEngine(cfg, state, bus, db, snapshots, ctx.telegram, ctx.speaker, frame_source)
-    ctx.pipeline = VisionPipeline(cfg, state, ctx.reader, ctx.preprocessor, ctx.detector,
+    ctx.pipeline = VisionPipeline(cfg, state, ctx.reader, ctx.preprocessor, processor,
                                   ctx.engine.on_detection_threadsafe,
                                   on_dets=lambda m: bus.publish_threadsafe("dets", m))
     ctx.pipeline.start()
@@ -217,6 +230,9 @@ async def amain() -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, request_stop)
 
+    if cfg.get("api.https.enabled", False):
+        from .api import tls
+        tasks.append(asyncio.create_task(tls.run(cfg, app), name="https"))
     tasks.append(asyncio.create_task(announce_ready(ctx), name="announce_ready"))
     log.info("Guardian berjalan di http://%s:%s", cfg.get("api.host"), cfg.get("api.port"))
     try:

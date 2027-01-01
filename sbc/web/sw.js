@@ -1,6 +1,7 @@
 /* Service worker: cache aset statis + notifikasi HP (Web Push). Data (/api, /ws, /snapshots) selalu live. */
-const CACHE = "guideo-v17";
-const ASSETS = ["/", "/index.html", "/app.js?v=13", "/style.css?v=12", "/manifest.webmanifest", "/automation.js?v=10", "/talk.js?v=9", "/talk-worklet.js", "/fonts/inter-latin.woff2",
+const CACHE = "guideo-v18";
+const ASSETS = ["/", "/index.html", "/app.js?v=14", "/style.css?v=12", "/manifest.webmanifest", "/automation.js?v=11", "/talk.js?v=9", "/talk-worklet.js",
+  "/vendor/leaflet-1.9.4/leaflet.js", "/vendor/leaflet-1.9.4/leaflet.css", "/fonts/inter-latin.woff2",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -17,6 +18,14 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api") || url.pathname.startsWith("/ws") || url.pathname.startsWith("/snapshots")) return;
+  // pustaka: versi ada di nama folder, isinya tidak pernah berubah -> cache dulu (Orange Pi tidak perlu mengirim ulang)
+  if (url.pathname.startsWith("/vendor/")) {
+    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {
+      if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+      return r;
+    })));
+    return;
+  }
   // network-first agar pembaruan langsung terlihat; cache dipakai saat SBC tidak terjangkau
   e.respondWith(
     fetch(e.request).then((r) => {

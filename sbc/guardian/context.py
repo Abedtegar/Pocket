@@ -15,7 +15,6 @@ class AppContext:
     reader: Any = None
     pipeline: Any = None
     preprocessor: Any = None
-    detector: Any = None
     camera: Any = None
     engine: Any = None
     rules: Any = None

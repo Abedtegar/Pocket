@@ -28,14 +28,15 @@ COCO_NAMES = [
 ]
 
 
-def letterbox(img: np.ndarray, size: int, color: int = 114):
-    """Resize dengan rasio tetap + padding ke size x size. Return (img, ratio, (pad_x, pad_y))."""
+def letterbox(img: np.ndarray, size: int | tuple[int, int], color: int = 114):
+    """Resize dengan rasio tetap + padding ke size x size, atau ke size = (tinggi, lebar). Return (img, ratio, (pad_x, pad_y))."""
     h, w = img.shape[:2]
-    r = min(size / h, size / w)
+    sh, sw = (size, size) if isinstance(size, int) else size
+    r = min(sh / h, sw / w)
     nw, nh = int(round(w * r)), int(round(h * r))
     if (nw, nh) != (w, h):
         img = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR)
-    dw, dh = (size - nw) / 2, (size - nh) / 2
+    dw, dh = (sw - nw) / 2, (sh - nh) / 2
     top, bottom = int(round(dh - 0.1)), int(round(dh + 0.1))
     left, right = int(round(dw - 0.1)), int(round(dw + 0.1))
     out = cv2.copyMakeBorder(img, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(color,) * 3)
@@ -126,7 +127,10 @@ class OnnxBackend:
         so.add_session_config_entry("session.inter_op.allow_spinning", "0")
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         self.sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
-        self.input_name = self.sess.get_inputs()[0].name
+        inp = self.sess.get_inputs()[0]
+        self.input_name = inp.name
+        # ukuran input tetap dari model [1, 3, tinggi, lebar]; None bila dinamis
+        self.input_hw = tuple(inp.shape[2:]) if all(isinstance(v, int) for v in inp.shape[2:]) else None
         self.meta_names = _names_from_meta(self.sess.get_modelmeta().custom_metadata_map.get("names"))
 
     def infer(self, blob: np.ndarray) -> np.ndarray:
@@ -164,7 +168,6 @@ class NcnnBackend:
 
 class Detector:
     def __init__(self, vision_cfg: dict, base_dir: Path):
-        self.imgsz = int(vision_cfg.get("imgsz", 320))
         self.backend_name = vision_cfg.get("backend", "onnx")
         path = Path(vision_cfg["model"])
         if not path.is_absolute():
@@ -177,10 +180,13 @@ class Detector:
                                        vision_cfg.get("ncnn_output", "out0"))
         else:
             self.backend = OnnxBackend(path, threads)
+        size = getattr(self.backend, "input_hw", None) or vision_cfg.get("imgsz", 320)
+        self.input_hw = (int(size),) * 2 if isinstance(size, (int, str)) else (int(size[0]), int(size[1]))
         self._names_cfg = list(vision_cfg.get("names") or [])
         self.names: list[str] = self._names_cfg
         self.model_path = path
-        log.info("detector siap: %s (%s, %d thread)", path.name, self.backend_name, threads)
+        log.info("detector siap: %s (%s, input %dx%d, %d thread)", path.name, self.backend_name,
+                 self.input_hw[1], self.input_hw[0], threads)
 
     def _resolve_names(self, num_classes: int) -> None:
         if self.names and len(self.names) == num_classes:
@@ -198,7 +204,7 @@ class Detector:
 
     def detect(self, img: np.ndarray, conf: float, iou: float) -> tuple[list[dict], dict[str, float]]:
         t0 = time.perf_counter()
-        lb, ratio, pad = letterbox(img, self.imgsz)
+        lb, ratio, pad = letterbox(img, self.input_hw)
         blob = cv2.cvtColor(lb, cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None].astype(np.float32) / 255.0
         blob = np.ascontiguousarray(blob)
         t1 = time.perf_counter()

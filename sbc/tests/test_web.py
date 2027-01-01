@@ -59,6 +59,15 @@ def test_service_worker_versions_match_index():
     assert set(re.findall(r'"(/[\w.-]+\?v=\d+)"', html)) == set(re.findall(r'"(/[\w.-]+\?v=\d+)"', sw))
 
 
+def test_dashboard_needs_no_internet():
+    """Skrip dan gaya harus dari Orange Pi sendiri; hanya gambar peta (TILE) dan tautan yang boleh ke luar."""
+    assert not re.findall(r'(?:src|href)="https?://[^"]+"', read("index.html"))
+    assert "unpkg" not in read("automation.js") + read("sw.js") + read("app.js")
+    base = re.search(r'BLOCKLY = "/([^"]+)"', read("automation.js"))[1]
+    for f in ("blockly.min.js", "msg/id.js", "media/sprites.png"):
+        assert (WEB / base / f).is_file()
+
+
 @pytest.mark.parametrize("page,js", [("/", "/app.js"), ("/lama/", "/lama/app.js")])
 def test_pages_and_assets_served(tmp_path, page, js):
     from guardian.api.main import create_app
@@ -69,4 +78,6 @@ def test_pages_and_assets_served(tmp_path, page, js):
         html = c.get(page)
         assert html.status_code == 200 and js in html.text
         for path in re.findall(r'(?:src|href)="(/[^"#]+)"', html.text):
-            assert c.get(path).status_code == 200, path
+            r = c.get(path)
+            assert r.status_code == 200, path
+            assert ("immutable" in r.headers["cache-control"]) == path.startswith("/vendor/")

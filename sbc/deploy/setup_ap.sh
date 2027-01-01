@@ -85,4 +85,5 @@ sudo nmcli connection up "$CON"
 echo
 echo "Sambungkan HP/laptop ke '$SSID', lalu:"
 echo "  web : http://${ADDR%/*}:8000      ssh : ssh ${USER}@${ADDR%/*}"
+echo "  satu alamat https untuk hotspot dan internet: bash deploy/setup_https.sh"
 echo "Internet perangkat mengikuti modem 4G (memakai kuotanya)."

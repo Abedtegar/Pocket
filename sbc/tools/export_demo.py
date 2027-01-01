@@ -46,6 +46,8 @@ data = {"severity": SEVERITY, "settings": settings, "sensor": cfg.get("camera.se
 
 html = (WEB / "index.html").read_text(encoding="utf-8")
 html = sub(r'\s*<link rel="(manifest|apple-touch-icon)"[^>]*>', "", html)
+# demo dibuka dari file, tanpa server: pustaka diambil dari internet
+html = sub(r'/vendor/leaflet-([\d.]+)/', "https://unpkg.com/leaflet@1.9.4/dist/", html)
 html = sub(r'/icons/icon\.svg', "icon.svg", html)
 html = sub(r'/style\.css\?v=\d+', "style.css", html)
 mock = '<script src="demo-data.js"></script>\n  <script src="demo-mock.js"></script>\n  '
@@ -58,7 +60,8 @@ files = {
     "demo-data.js": "window.DEMO_DATA = " + json.dumps(data, ensure_ascii=False, indent=1) + ";\n",
     "style.css": (WEB / "style.css").read_text(encoding="utf-8"),
     "app.js": (WEB / "app.js").read_text(encoding="utf-8"),
-    "automation.js": (WEB / "automation.js").read_text(encoding="utf-8"),
+    "automation.js": sub(r"/vendor/blockly-11\.2\.1", "https://unpkg.com/blockly@11.2.1",
+                         (WEB / "automation.js").read_text(encoding="utf-8")),
     "icon.svg": (WEB / "icons" / "icon.svg").read_text(encoding="utf-8"),
     "demo-mock.js": (DEMO / "demo-mock.js").read_text(encoding="utf-8"),
     "talk-demo.js": (DEMO / "talk-demo.js").read_text(encoding="utf-8"),

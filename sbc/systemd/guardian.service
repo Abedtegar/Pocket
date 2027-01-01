@@ -9,9 +9,13 @@ User=orangepi
 SupplementaryGroups=gpio i2c dialout audio
 WorkingDirectory=/home/orangepi/guardian/sbc
 EnvironmentFile=/home/orangepi/guardian/sbc/.env
+# izin batas kecepatan CPU (system.cpu_max_mhz); "+" = baris ini saja dijalankan sebagai root
+ExecStartPre=-+/bin/sh -c 'chgrp gpio /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq && chmod g+w /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq'
 ExecStart=/home/orangepi/guardian/sbc/.venv/bin/python -m guardian
 Restart=always
 RestartSec=3
+# port 443 untuk HTTPS di hotspot tanpa root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 KillSignal=SIGTERM
 TimeoutStopSec=15
 

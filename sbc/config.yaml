@@ -19,11 +19,14 @@ vision:
   # Model aktif v6 (2 kelas, URUTAN: gunting=0, pisau=1). Riwayat + cara kembali ke model lama: docs/MODELS.md.
   # Rollback = ganti 3 baris model/names/classes ini (mis. v5: models/yolov5n_gunting_pisau_v5.onnx + [gunting, pisau]),
   # lalu restart guardian.
-  model: models/yolov5n_gunting_pisau_v6.onnx   # untuk ncnn: folder berisi *.param + *.bin
+  # Input 320x256 (lebar x tinggi): gambar QVGA 320x240 hampir tanpa bingkai kosong, ±20 % lebih ringan dari 320x320.
+  # Dibuat dari v6 lewat tools/make_rect_model.py. Asli 320x320: models/yolov5n_gunting_pisau_v6.onnx.
+  # Bila preprocess.rotate 90/270 dipakai, kembali ke 320x320 (gambar tegak akan mengecil di 320x256).
+  model: ../model/hasil_v6/yolov5n_gunting_pisau_v6_320x256.onnx   # untuk ncnn: folder berisi *.param + *.bin
   ncnn_input: in0          # nama blob input NCNN (pnnx: in0, onnx2ncnn: images)
   ncnn_output: out0        # nama blob output NCNN (pnnx: out0, onnx2ncnn: output)
   arch: yolov5             # output [1, N, 5+C], NMS dilakukan sendiri
-  imgsz: 320
+  imgsz: 320               # hanya dipakai bila ukuran tidak tercantum di model (NCNN)
   iou: 0.45
   conf: 0.45
   names: [gunting, pisau]    # urutan = indeks kelas model; [] = ambil dari metadata ONNX (COCO 80 kelas otomatis)
@@ -32,12 +35,20 @@ vision:
   temporal_n: 3            # terdeteksi di 3
   temporal_m: 5            # dari 5 frame terakhir
   max_fps: 3               # 3 fps cukup untuk senjata; temporal 3/5 = jendela ±1,7 s
-  threads: 2               # thread inferensi ONNX; 2 core sisanya untuk kamera, web, audio, BLE
-  thermal:                 # rem termal: turunkan fps vision saat CPU panas (histeresis)
+  adaptive:                # hemat CPU saat aman. Kekurangan: benda yang terlihat < ±0,7 s bisa terlewat
+    enabled: true          # false = selalu max_fps
+    idle_fps: 1.5          # fps selama tidak ada kandidat
+    wake_conf: 0.25        # kandidat dengan keyakinan ini sudah menaikkan fps ke max_fps (alarm tetap memakai conf)
+    hold_s: 10             # lama max_fps dipertahankan sejak kandidat terakhir
+  process: true            # YOLO di proses sendiri; false = satu proses dengan web (cara lama)
+  nice: 10                 # prioritas proses vision: 0 normal .. 19 paling rendah
+  cpus: [2, 3]             # core untuk vision; core 0-1 selalu bebas untuk web, alarm, panic. [] = semua core
+  threads: 2               # thread inferensi, paling banyak sejumlah cpus
+  thermal:                 # rem termal bertahap: makin panas makin lambat (fps preview web ikut turun)
     enabled: true
-    hot_c: 75              # >= ini -> vision diperlambat ke min_fps
-    cool_c: 68             # <= ini -> kembali ke max_fps
-    min_fps: 1.5
+    cool_c: 68             # sampai suhu ini: fps penuh
+    hot_c: 78              # mulai suhu ini: min_fps; di antaranya turun lurus
+    min_fps: 1
 
 camera:
   port: /dev/guardian-cam  # XIAO di kabel USB (aturan udev dari deploy/setup_*.sh); simulator: /tmp/fake_cam
@@ -209,6 +220,16 @@ api:
   host: 0.0.0.0
   port: 8000
   stream_max_fps: 15       # batas fps preview web (raw diteruskan apa adanya dari kamera)
+  stream_hot_fps: 8        # fps preview saat CPU panas (turun bertahap mengikuti vision.thermal)
+  https:                   # HTTPS langsung di hotspot, alamat sama dengan Tailscale (deploy/setup_https.sh)
+    enabled: true          # diam saja selama sertifikat belum ada
+    host: 192.168.60.1     # hanya di hotspot; port 443 di alamat Tailscale dipakai Funnel
+    port: 443
+    cert: data/tls/cert.pem
+    key: data/tls/key.pem
+
+system:
+  cpu_max_mhz: 1200        # batas kecepatan CPU supaya tidak panas; null = penuh. Ukur 1008-1296 (docs/TODO.md)
 
 logging:
   level: INFO

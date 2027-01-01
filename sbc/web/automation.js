@@ -3,7 +3,7 @@
 "use strict";
 
 (() => {
-  const BLOCKLY = "https://unpkg.com/blockly@11.2.1";
+  const BLOCKLY = "/vendor/blockly-11.2.1";
   const AU = { ws: null, catalog: null, enabled: false, dirty: false, sounds: [], loading: null, logTimer: null,
                refSounds: new Set() };
   const C_TRIGGER = 20, C_COND = 210, C_SENSOR = 160, C_ACTION = 290, C_TG = 230;

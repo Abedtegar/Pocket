@@ -188,8 +188,11 @@ async def put_settings(request: Request, body: dict = Body(...)):
 # ---------------- video ----------------
 # view "raw": JPEG langsung dari UsbCamera (tidak menunggu inferensi -> delay minimal);
 # view "processed": hasil preprocess + anotasi dari pipeline vision (ikut fps vision).
+# fps preview turun bertahap ke api.stream_hot_fps mengikuti level panas rem termal vision.
 def _max_fps(ctx) -> float:
-    return max(0.5, float(ctx.cfg.get("api.stream_max_fps", 15)))
+    full = float(ctx.cfg.get("api.stream_max_fps", 15))
+    hot = min(full, float(ctx.cfg.get("api.stream_hot_fps", 8)))
+    return max(0.5, round(full - (full - hot) * ctx.state.value("vision", "thermal_level", 0.0), 1))
 
 
 def _frame_now(ctx, view: str) -> tuple[bytes | None, int]:

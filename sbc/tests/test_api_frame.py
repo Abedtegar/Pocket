@@ -51,3 +51,9 @@ def test_frame_raw_comes_from_reader_and_waits_for_new(tmp_path):
 
         r = c.get("/api/frame?view=processed")
         assert r.content == b"PROC" and ctx.pipeline.calls >= 1
+
+        # CPU panas: fps preview turun bertahap dari 12 ke stream_hot_fps (bawaan 8)
+        ctx.state.update("vision", thermal_level=0.5)
+        assert c.get("/api/frame?view=raw").headers["x-max-fps"] == "10.0"
+        ctx.state.update("vision", thermal_level=1.0)
+        assert c.get("/api/frame?view=raw").headers["x-max-fps"] == "8.0"

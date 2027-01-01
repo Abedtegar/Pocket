@@ -2,14 +2,13 @@
 
 Konfigurasi bersifat immutable dan di-swap secara atomik: frame berikutnya
 langsung memakai konfigurasi baru.
+
+cv2/numpy dimuat saat dipakai saja: proses utama hanya butuh konfigurasi dan box_to_raw (hemat RAM).
 """
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
 from typing import Any
-
-import cv2
-import numpy as np
 
 
 def _clamp(v: Any, lo: float, hi: float, cast=float):
@@ -87,13 +86,10 @@ class PreprocessConfig:
         return (not self.enabled) or (self.rotate == 0 and self.flip == "none" and self.roi is None)
 
 
-_ROT = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
-
-
 class Preprocessor:
     def __init__(self, cfg: PreprocessConfig | None = None):
         self._cfg = cfg or PreprocessConfig()
-        self._gamma_lut: tuple[float, np.ndarray] | None = None
+        self._gamma_lut: tuple[float, Any] | None = None
         self._clahe: tuple[float, Any] | None = None
 
     @property
@@ -103,7 +99,8 @@ class Preprocessor:
     def set_config(self, cfg: PreprocessConfig) -> None:
         self._cfg = cfg  # assignment referensi bersifat atomik di CPython
 
-    def _lut(self, gamma: float) -> np.ndarray:
+    def _lut(self, gamma: float):
+        import numpy as np
         if self._gamma_lut is None or self._gamma_lut[0] != gamma:
             inv = 1.0 / gamma
             table = ((np.arange(256) / 255.0) ** inv * 255.0).clip(0, 255).astype(np.uint8)
@@ -111,6 +108,7 @@ class Preprocessor:
         return self._gamma_lut[1]
 
     def _clahe_obj(self, clip: float):
+        import cv2
         if self._clahe is None or self._clahe[0] != clip:
             self._clahe = (clip, cv2.createCLAHE(clipLimit=clip, tileGridSize=(8, 8)))
         return self._clahe[1]
@@ -148,13 +146,16 @@ class Preprocessor:
         bx, by = pt(box[2], box[3])
         return [int(round(min(ax, bx))), int(round(min(ay, by))), int(round(max(ax, bx))), int(round(max(ay, by)))]
 
-    def apply(self, img: np.ndarray) -> np.ndarray:
+    def apply(self, img):
+        import cv2
+        import numpy as np
         c = self._cfg  # ambil sekali agar konsisten satu frame
         if not c.enabled:
             return img
         out = img
         if c.rotate:
-            out = cv2.rotate(out, _ROT[c.rotate])
+            out = cv2.rotate(out, {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180,
+                                   270: cv2.ROTATE_90_COUNTERCLOCKWISE}[c.rotate])
         if c.flip == "h":
             out = cv2.flip(out, 1)
         elif c.flip == "v":

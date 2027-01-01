@@ -1,8 +1,11 @@
+import time
+
 import numpy as np
 import pytest
 
 from guardian.vision.detector import letterbox, nms, postprocess
 from guardian.vision.preprocess import PreprocessConfig, Preprocessor
+from guardian.vision.processor import FrameProcessor
 from guardian.vision.temporal import TemporalFilter
 from guardian.vision.camera_presets import validate_sensor
 
@@ -73,19 +76,67 @@ class _Cfg(dict):
         return super().get(key, default)
 
 
-def test_thermal_governor_hysteresis():
+def test_thermal_governor_slows_down_gradually():
     from guardian.vision.pipeline import THERMAL_CHECK_S, ThermalGovernor
-    temps = iter([70, 76, 72, 67, 80])
+    temps = iter([60, 73, 69, 85, 68, None])
     gov = ThermalGovernor(read_temp=lambda: next(temps))
-    cfg = _Cfg({"vision.thermal.hot_c": 75, "vision.thermal.cool_c": 68, "vision.thermal.min_fps": 1.5})
-    t = 0.0
+    cfg = _Cfg({"vision.thermal.hot_c": 78, "vision.thermal.cool_c": 68, "vision.thermal.min_fps": 1})
     out = []
+    for i in range(6):
+        out.append((gov.max_fps(cfg, 3.0, i * THERMAL_CHECK_S), gov.throttled))
+    assert [round(f, 2) for f, _ in out] == [3.0, 2.0, 2.8, 1.0, 3.0, 3.0]
+    assert [t for _, t in out] == [False, True, True, True, False, False]
+    assert gov.max_fps(cfg, 0.5, 5 * THERMAL_CHECK_S) == 0.5  # min_fps tidak pernah menaikkan fps
+    assert gov.max_fps(_Cfg({"vision.thermal.enabled": False}), 3.0, 0) == 3.0
+
+
+def test_adaptive_rate():
+    from guardian.vision.pipeline import AdaptiveRate
+    cfg = _Cfg({"vision.adaptive.enabled": True, "vision.adaptive.idle_fps": 1.5, "vision.adaptive.hold_s": 10})
+    r = AdaptiveRate()
+    assert r.fps(cfg, 3.0, 100) == 1.5 and not r.active
+    r.saw_candidate(cfg, 100)
+    assert r.fps(cfg, 3.0, 109) == 3.0 and r.active
+    assert r.fps(cfg, 3.0, 111) == 1.5
+    assert r.fps(cfg, 1.0, 111) == 1.0                                  # max_fps dari web tetap batas atas
+    assert r.fps(_Cfg({"vision.adaptive.enabled": False}), 3.0, 111) == 3.0
+
+
+def test_weak_candidate_wakes_up_but_does_not_alarm():
+    """Keyakinan antara wake_conf dan conf: fps naik, tetapi bukan deteksi (tidak tampil, tidak memicu alarm)."""
+    import cv2
+    from guardian.vision import pipeline as pl
+    from guardian.state import State
+
+    class _Det:
+        def detect(self, img, conf, iou):
+            assert conf == 0.25
+            return [{"label": "pisau", "conf": 0.3, "box": [1, 2, 3, 4]}], {"infer": 1.0}
+
+    cfg = _Cfg({"vision.adaptive.enabled": True, "vision.classes": ["pisau"], "vision.conf": 0.45})
+    state, hits = State(), []
+    p = pl.VisionPipeline(cfg, state, None, Preprocessor(), FrameProcessor(_Det()), lambda *a: hits.append(a))
+    jpeg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
     for _ in range(5):
-        out.append(gov.max_fps(cfg, 3.0, t))
-        t += THERMAL_CHECK_S
-    # 70 normal, 76 rem, 72 tetap rem (histeresis), 67 lepas, 80 rem lagi
-    assert out == [3.0, 1.5, 1.5, 3.0, 1.5]
-    assert gov.max_fps(_Cfg({"vision.thermal.enabled": False}), 3.0, t) == 3.0
+        p._process(jpeg)
+    assert p.rate.fps(cfg, 3.0, time.monotonic()) == 3.0
+    assert hits == [] and state.value("vision", "detections") == [] and p._proc_jpeg is None
+
+
+def test_letterbox_rectangular_and_detector_reads_model_size():
+    out, r, pad = letterbox(np.zeros((240, 320, 3), np.uint8), (256, 320))
+    assert out.shape == (256, 320, 3) and r == 1.0 and pad == (0, 8)
+
+
+def test_active_model_exists_and_runs():
+    """Model di config.yaml ada di repo, berukuran 320x256, dan cocok dengan names."""
+    pytest.importorskip("onnxruntime")
+    from guardian.config import BASE_DIR, load_config
+    from guardian.vision.detector import Detector
+    det = Detector(load_config().section("vision"), BASE_DIR)
+    assert det.input_hw == (256, 320)
+    dets, _ = det.detect(np.zeros((240, 320, 3), np.uint8), 0.45, 0.45)
+    assert dets == [] and det.names == ["gunting", "pisau"] == det.backend.meta_names
 
 
 def test_pipeline_skips_encode_without_viewer(monkeypatch):
@@ -97,11 +148,11 @@ def test_pipeline_skips_encode_without_viewer(monkeypatch):
     img = np.zeros((48, 64, 3), np.uint8)
     jpeg = cv2.imencode(".jpg", img)[1].tobytes()
     p = pl.VisionPipeline(_Cfg({"vision.enabled": True}), State(), reader=None,
-                          preprocessor=Preprocessor(PreprocessConfig()), detector=None,
+                          preprocessor=Preprocessor(PreprocessConfig()), processor=FrameProcessor(),
                           on_trigger=lambda *a: None)
     calls = []
     real = cv2.imencode
-    monkeypatch.setattr(pl.cv2, "imencode", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    monkeypatch.setattr(cv2, "imencode", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
     p._last_view = 0.0
     p._process(jpeg)
     assert calls == [] and p._proc_jpeg is None and p._raw_jpeg == jpeg
@@ -143,7 +194,7 @@ def test_pipeline_sends_dets_in_raw_coords_and_clears_once():
     jpeg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
     cfg = PreprocessConfig.from_dict({"flip": "h"})
     p = pl.VisionPipeline(_Cfg({"vision.enabled": True, "vision.classes": ["senjata_tajam"]}), State(),
-                          reader=None, preprocessor=Preprocessor(cfg), detector=det,
+                          reader=None, preprocessor=Preprocessor(cfg), processor=FrameProcessor(det),
                           on_trigger=lambda *a: None, on_dets=sent.append)
     p._process(jpeg)
     assert sent[-1]["w"] == 64 and sent[-1]["h"] == 48
@@ -204,7 +255,7 @@ def test_last_detection_cleared_without_new_frames(monkeypatch, cause):
 
     state, sent, reader = State(), [], _Reader()
     p = pl.VisionPipeline(_Cfg({"vision.max_fps": 1000, "vision.thermal.enabled": False}), state, reader=reader,
-                          preprocessor=Preprocessor(PreprocessConfig()), detector=_Det(),
+                          preprocessor=Preprocessor(PreprocessConfig()), processor=FrameProcessor(_Det()),
                           on_trigger=lambda *a: None, on_dets=sent.append)
 
     def wait(cond):

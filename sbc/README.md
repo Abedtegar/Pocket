@@ -33,7 +33,7 @@ Lihat `models/README.md`. Tanpa model, sistem tetap jalan (stream + preprocess t
 sudo systemctl enable --now guardian      # sebagai service
 journalctl -u guardian -f
 ```
-Hotspot lokal: `bash deploy/setup_ap.sh`. Web: `http://192.168.60.1:8000` (hotspot) atau `https://<host>.<tailnet>.ts.net` setelah `sudo tailscale serve --bg 8000`
+Hotspot lokal: `bash deploy/setup_ap.sh`. Web: `http://192.168.60.1:8000` (hotspot) atau, setelah `bash deploy/setup_https.sh`, `https://<host>.<tailnet>.ts.net` (sama dengan alamat dari internet) setelah `sudo tailscale serve --bg 8000`
 (PWA hanya bisa di-install lewat HTTPS Tailscale). Dokumentasi API: `/api/docs`.
 
 ## 4. Uji tanpa hardware
