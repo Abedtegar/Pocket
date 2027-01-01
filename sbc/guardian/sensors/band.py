@@ -1,7 +1,7 @@
 """Klien band detak jantung lewat BLE (docs/SMART_VEST.md bagian 4).
 
-Format HARUS cocok dengan `band esp32c3/src/main.cpp`. Hanya `band.address` yang disambung; pairing dilakukan
-sekali dengan `tools/pair_band.py`. Alamat `tcp:host:port` = simulator (`tools/fake_vest.py`).
+Format HARUS cocok dengan `band esp32c3/src/main.cpp`. Hanya satu alamat yang disambung: hasil pairing dari aplikasi
+(menu Perangkat, tersimpan di database) atau `band.address` di config. Alamat `tcp:host:port` = simulator (`tools/fake_vest.py`).
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ HR_UUID = "00002a37-0000-1000-8000-00805f9b34fb"
 BATT_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
 FW_UUID = "00002a26-0000-1000-8000-00805f9b34fb"
 DIAG_UUID = "6e1d0002-5d1c-4f0a-9a53-47554944454f"
+SETTING = "band_address"    # hasil pairing dari aplikasi
 SILENT_S = 10.0      # tersambung tapi tanpa data selama ini -> sambung ulang
 
 
@@ -70,6 +71,12 @@ class SimClient:
     async def start_notify(self, uuid, cb) -> None:
         self._notify[uuid] = cb
 
+    async def pair(self) -> None:
+        pass
+
+    async def unpair(self) -> None:
+        pass
+
     async def read_gatt_char(self, uuid) -> bytes:
         return {FW_UUID: b"simulator"}[uuid]
 
@@ -80,18 +87,116 @@ class SimClient:
             self._task.cancel()
 
 
+async def scan(seconds: float) -> list[dict]:
+    """Band yang sedang memancar. Band yang tersambung ke perangkat lain tidak memancar, jadi tidak muncul."""
+    from bleak import BleakScanner
+    found = await BleakScanner.discover(timeout=seconds, return_adv=True)
+    return [{"address": d.address, "rssi": a.rssi} for d, a in found.values() if (a.local_name or d.name) == NAME]
+
+
+class PairError(Exception):
+    """Pesannya ditampilkan ke pengguna."""
+
+
 class BandClient:
-    def __init__(self, cfg, state, bus):
+    def __init__(self, cfg, state, bus, db=None, scan=scan):
         self.cfg = cfg
         self.state = state
         self.bus = bus
+        self.db = db
+        self.scan = scan
         self.address = str(cfg.get("band.address") or "").strip()
         self._last_data = 0.0
+        self._ready = asyncio.Event()           # ada alamat, dan tidak sedang mencari atau memasangkan
+        self._busy = asyncio.Lock()
+        self._job: asyncio.Task | None = None
+        self._got_hr: asyncio.Event | None = None
 
     async def run(self) -> None:
+        saved = await self.db.get_setting(SETTING) if self.db else None
+        if saved is not None:                   # "" = dilepas lewat aplikasi, jadi band.address di config tidak dipakai lagi
+            self.address = saved
         if not self.address:
-            log.warning("band.address kosong -> band tidak disambung (jalankan tools/pair_band.py)")
-            return
+            log.warning("band belum dipasangkan (menu Perangkat di aplikasi)")
+        self._resume()
+        while True:
+            await self._ready.wait()
+            self._job = job = asyncio.create_task(self._keep())
+            try:
+                await asyncio.wait({job})
+            finally:
+                job.cancel()
+                await asyncio.gather(job, return_exceptions=True)
+
+    def _resume(self) -> None:
+        self.state.update("band", enabled=bool(self.address))
+        if self.address:
+            self._ready.set()
+
+    async def _pause(self) -> None:
+        self._ready.clear()
+        if self._job and not self._job.done():
+            self._job.cancel()
+            await asyncio.wait({self._job})
+
+    # ---- dari aplikasi (api/band.py) ----
+    async def search(self) -> list[dict]:
+        if self._busy.locked():
+            raise PairError("Vest masih mencari atau memasangkan band.")
+        async with self._busy:
+            sim = str(self.cfg.get("band.address") or "")
+            try:
+                found = [{"address": sim, "rssi": -50}] if sim.startswith("tcp:") else await self.scan(float(self.cfg.get("band.scan_s", 10)))
+            except Exception as e:
+                raise PairError(f"Bluetooth vest tidak bisa dipakai: {e}") from e
+        return sorted(found, key=lambda b: -(b["rssi"] or -999))
+
+    async def pair(self, address: str) -> dict:
+        """Pasangkan, lalu buktikan dengan satu kiriman detak. Gagal -> band sebelumnya tetap dipakai."""
+        if self._busy.locked():
+            raise PairError("Vest masih mencari atau memasangkan band.")
+        async with self._busy:
+            await self._pause()
+            old, self.address, self._got_hr = self.address, address, asyncio.Event()
+            client = None
+            try:
+                client = await self._make_client(lambda _c: None)
+                await asyncio.wait_for(client.connect(), 20)
+                await asyncio.wait_for(client.pair(), 20)
+                await client.start_notify(HR_UUID, self._on_hr)
+                await asyncio.wait_for(self._got_hr.wait(), float(self.cfg.get("band.pair_wait_s", 12)))
+                if self.db:
+                    await self.db.set_setting(SETTING, address)
+                log.info("band dipasangkan: %s", address)
+                hr = self.state.get("hr")
+                return {"bpm": hr["bpm"], "contact": hr["finger"]}
+            except Exception as e:
+                self.address = old
+                log.warning("pairing band %s gagal: %s: %s", address, type(e).__name__, e)
+                raise PairError("Band tidak mau dipasangkan. Bila band sudah punya pasangan, tahan tombol BOOT di band 5 detik, lalu cari lagi.") from e
+            finally:
+                self._got_hr = None
+                if client:
+                    await self._close(client)
+                self._resume()
+
+    async def release(self) -> None:
+        if self._busy.locked():
+            raise PairError("Vest masih mencari atau memasangkan band.")
+        async with self._busy:
+            await self._pause()
+            old, self.address = self.address, ""
+            if self.db:
+                await self.db.set_setting(SETTING, "")
+            self.state.update("band", enabled=False, online=False, offline_reason=None, batt_pct=None, rssi=None)
+            if old and not old.startswith("tcp:"):      # hapus kuncinya dari BlueZ; band sendiri dihapus lewat tombol BOOT
+                try:
+                    from bleak import BleakClient
+                    await asyncio.wait_for(BleakClient(old).unpair(), 10)
+                except Exception as e:
+                    log.info("kunci band lama tidak terhapus dari BlueZ: %s", e)
+
+    async def _keep(self) -> None:
         last_err = None
         while True:
             try:
@@ -145,10 +250,14 @@ class BandClient:
                         raise ConnectionError(f"band tidak mengirim data selama {SILENT_S:.0f} s")
             log.warning("band terputus")
         finally:
-            try:
-                await client.disconnect()
-            except Exception as e:
-                log.debug("putus band: %s", e)
+            await self._close(client)
+
+    @staticmethod
+    async def _close(client) -> None:
+        try:
+            await client.disconnect()
+        except Exception as e:
+            log.debug("putus band: %s", e)
 
     # ---- notifikasi (berjalan di event loop) ----
     def _on_hr(self, _char, data) -> None:
@@ -163,6 +272,8 @@ class BandClient:
         self.state.update("band", last_data=now)
         self.state.update("raw", band_hr={"hex": bytes(data).hex(), "ts": now})
         self.bus.publish("hr", {"bpm": bpm, "finger": finger, "ts": now})
+        if self._got_hr:
+            self._got_hr.set()
 
     def _on_diag(self, _char, data) -> None:
         try:

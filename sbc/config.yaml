@@ -7,7 +7,7 @@ timezone: Asia/Jakarta
 
 band:                      # band detak jantung (BLE)
   enabled: true
-  address: null            # alamat band dari tools/pair_band.py, mis. "AA:BB:CC:DD:EE:FF"; null = tidak disambung
+  address: null            # cadangan; biasanya null dan band dipasangkan dari aplikasi (menu Perangkat), yang tersimpan di database
                            # simulator: "tcp:127.0.0.1:8092" (tools/fake_vest.py)
   offline_timeout_s: 30
   startup_grace_s: 60      # jeda setelah boot sebelum "belum pernah tersambung" dianggap offline

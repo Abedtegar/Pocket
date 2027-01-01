@@ -113,6 +113,39 @@
   })));
   $("#invite-close").addEventListener("click", () => { $("#invite").classList.add("hidden"); $("#invite-code").textContent = ""; loadDevices(); });
 
+  // ---------------- band: dicari dan dipasangkan oleh vest, bukan oleh HP ----------------
+  const bandMsg = (t) => { $("#band-msg").textContent = t; };
+  const bandBusy = (on) => $$("#band-card button").forEach((b) => { b.disabled = on; });
+  async function bandWork(text, fn) {
+    bandMsg(text);
+    bandBusy(true);
+    try { await fn(); } catch (e) { bandMsg(errText(e)); } finally { bandBusy(false); }
+  }
+  $("#band-search").addEventListener("click", () => bandWork("Vest sedang mencari band, ±10 detik…", async () => {
+    $("#band-found").innerHTML = "";
+    const r = await api("/api/band/search", { method: "POST", signal: AbortSignal.timeout(40000) });
+    bandMsg(r.bands.length ? "Pilih band Anda. Sinyal paling kuat biasanya yang paling dekat."
+      : "Band tidak ditemukan. Nyalakan band dan dekatkan ke vest. Bila band sudah punya pasangan, tahan tombol BOOT di band 5 detik.");
+    $("#band-found").innerHTML = r.bands.map((b) => `<div class="dev"><span class="dot on"></span><div class="dev__main"><b>GUIDEO-Band</b>
+      <small>${esc(b.address)} · sinyal ${esc(b.rssi)} dBm</small></div><button class="btn btn--sm" data-band="${esc(b.address)}" type="button">Pasangkan</button></div>`).join("");
+  }));
+  $("#band-found").addEventListener("click", (e) => {
+    const address = e.target.dataset.band;
+    if (!address) return;
+    bandWork("Memasangkan, lalu menunggu detak pertama. Pakai band di pergelangan tangan…", async () => {
+      const r = await api("/api/band/pair", { method: "POST", body: { address }, signal: AbortSignal.timeout(80000) });
+      $("#band-found").innerHTML = "";
+      bandMsg(r.contact ? `Berhasil. Detak jantung terbaca: ${r.bpm} bpm.` : "Berhasil. Band tersambung, tetapi sensornya belum menempel di kulit.");
+    });
+  });
+  $("#band-remove").addEventListener("click", () => {
+    if (!confirm("Lepas band? Detak jantung tidak dipantau lagi sampai band dipasangkan kembali.")) return;
+    bandWork("Melepas…", async () => {
+      await api("/api/band", { method: "DELETE" });
+      bandMsg("Band dilepas. Untuk memasangkannya lagi, tahan tombol BOOT di band 5 detik supaya band melupakan vest ini.");
+    });
+  });
+
   // ---------------- perangkat vest ----------------
   window.renderVestParts = (s) => {
     if (currentTab !== "devices") return;
@@ -126,6 +159,8 @@
       [s.power.pct != null, "Baterai", s.power.pct != null ? `${s.power.pct}%` : "tidak terbaca"],
       [s.internet, "Modem 4G", s.internet ? [s.net.modem.carrier, "internet tersedia"].filter(Boolean).join(" · ") : "internet putus"],
     ];
+    $("#band-remove").classList.toggle("hidden", !s || !s.band.enabled);
+    $("#band-search").textContent = s && s.band.enabled ? "Ganti band" : "Cari band";
     $("#dev-vest").innerHTML = rows.map((r) => dev(...r)).join("");
   };
 })();

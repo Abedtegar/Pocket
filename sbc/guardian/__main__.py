@@ -214,10 +214,10 @@ async def amain() -> None:
         ctx.power = PowerMonitor(cfg, state, bus)
         tasks.append(asyncio.create_task(ctx.power.run(), name="power"))
 
-    if cfg.get("band.enabled", True) and cfg.get("band.address"):
-        state.update("band", enabled=True)
+    if cfg.get("band.enabled", True):
+        ctx.band = BandClient(cfg, state, bus, db)
     else:
-        log.warning("band detak jantung nonaktif (band.enabled / band.address di config.yaml)")
+        log.warning("band detak jantung nonaktif (band.enabled di config.yaml)")
 
     # ---- HP anak + lokasi terpilih ----
     ctx.child = ChildLink(cfg, state, db)
@@ -249,8 +249,8 @@ async def amain() -> None:
         asyncio.create_task(status_log_task(ctx), name="status_log"),
         asyncio.create_task(ctx.automation.tick_loop(), name="automation"),
     ]
-    if state.value("band", "enabled"):
-        tasks.append(asyncio.create_task(BandClient(cfg, state, bus).run(), name="band"))
+    if ctx.band:
+        tasks.append(asyncio.create_task(ctx.band.run(), name="band"))
     ctx.automation.on_start()
 
     ctx.recorder = DatasetRecorder(cfg.path(cfg.get("recorder.dir", "dataset_raw")),

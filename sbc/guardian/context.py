@@ -33,6 +33,7 @@ class AppContext:
     listen: Any = None
     child: Any = None
     emergency: Any = None  # panggilan darurat
+    band: Any = None       # BandClient
     devices: Any = None    # HP yang memantau (login)
     speedtest: Any = None
     extra: dict = field(default_factory=dict)

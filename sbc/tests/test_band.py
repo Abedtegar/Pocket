@@ -8,8 +8,9 @@ import pytest
 
 from guardian.bus import Bus
 from guardian.config import Config
-from guardian.sensors.band import BandClient, parse_diag, parse_hr
+from guardian.sensors.band import BandClient, PairError, parse_diag, parse_hr
 from guardian.state import State
+from guardian.storage.db import Database
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
@@ -66,7 +67,89 @@ def test_connect_lift_disconnect_reconnect():
     asyncio.run(run())
 
 
-def test_no_address_means_no_connection():
+def test_pair_switch_and_release_from_app(tmp_path):
+    """Tanpa alamat -> dipasangkan -> tersimpan dan dipakai lagi setelah restart -> gagal ganti -> dilepas."""
+    from fake_vest import FakeBand
+
+    async def until(cond, timeout=5):
+        for _ in range(int(timeout / 0.02)):
+            if cond():
+                return
+            await asyncio.sleep(0.02)
+        raise AssertionError("waktu habis")
+
     async def run():
-        await asyncio.wait_for(BandClient(Config({"band": {"address": None}}), State(), Bus()).run(), 1)
+        sim = FakeBand(port=0, interval=0.02)
+        sim.start()
+        addr = f"tcp:127.0.0.1:{sim.port}"
+        db = Database(tmp_path / "g.db", Config({}).tz)
+        await db.init()
+
+        async def scan(seconds):
+            return [{"address": "AA:BB:CC:DD:EE:FF", "rssi": -80}, {"address": addr, "rssi": -40}]
+
+        def make(cfg):
+            state, bus = State(), Bus()
+            bus.bind(asyncio.get_running_loop())
+            b = BandClient(Config({"band": {"reconnect_s": 0.05, "pair_wait_s": 1, **cfg}}), state, bus, db, scan)
+            return b, state, asyncio.create_task(b.run())
+
+        async def stop(task):
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        b, state, task = make({})
+        await asyncio.sleep(0.05)
+        assert state.value("band", "enabled") is False and not task.done()       # menunggu dipasangkan, bukan berhenti
+        assert [x["address"] for x in await b.search()] == [addr, "AA:BB:CC:DD:EE:FF"]
+        r = await b.pair(addr)
+        assert 70 < r["bpm"] < 90 and r["contact"]
+        await until(lambda: state.value("band", "connected"))
+        assert state.value("band", "enabled") is True
+        with pytest.raises(PairError):
+            await b.pair("tcp:127.0.0.1:1")                                      # gagal: band lama tetap dipakai
+        await until(lambda: state.value("band", "connected"))
+        assert b.address == addr
+        await stop(task)
+        b, state, task = make({"address": "tcp:127.0.0.1:1"})                    # restart: hasil pairing mengalahkan config
+        await until(lambda: state.value("band", "connected"))
+        await b.release()
+        assert state.value("band", "enabled") is False and state.value("band", "connected") is False
+        await stop(task)
+        b, state, task = make({"address": addr})
+        await asyncio.sleep(0.1)
+        assert state.value("band", "enabled") is False                           # dilepas lewat aplikasi: config tidak menghidupkannya
+        await stop(task)
+        sim.stop()
+        await db.close()
     asyncio.run(run())
+
+
+def test_band_api_only_for_admin_and_reports_reason(tmp_path):
+    import bcrypt
+    from starlette.testclient import TestClient
+
+    from guardian.api.main import create_app
+    from guardian.context import AppContext
+    cfg = Config({"storage": {"db": str(tmp_path / "g.db")}}, tmp_path)
+    (tmp_path / "web").mkdir()
+    cfg.env.update(WEB_PASSWORD_HASH=bcrypt.hashpw(b"rahasia", bcrypt.gensalt(4)).decode(), SESSION_SECRET="uji")
+    db = Database(tmp_path / "g.db", cfg.tz)
+    ctx = AppContext(cfg=cfg, state=State(), bus=Bus(), db=db, snapshots=None)
+
+    async def no_bluetooth(seconds):
+        raise RuntimeError("No Bluetooth adapters found.")
+    ctx.band = BandClient(cfg, ctx.state, ctx.bus, db, no_bluetooth)
+    app = create_app(ctx)
+    with TestClient(app) as c:
+        c.portal.call(db.init)
+        assert c.post("/api/band/search").status_code == 401
+        c.post("/api/login", json={"password": "rahasia", "name": "A"})
+        r = c.post("/api/band/search")
+        assert r.status_code == 409 and "No Bluetooth" in r.json()["detail"]
+        assert c.post("/api/band/pair", json={"address": "tcp:10.0.0.1:80"}).status_code == 422
+        code = c.post("/api/devices/invite", json={"role": "monitor"}).json()["code"]
+        m = TestClient(app)
+        m.portal = c.portal
+        m.post("/api/login", json={"password": code, "name": "B"})
+        assert m.post("/api/band/search").status_code == 403 and m.delete("/api/band").status_code == 403
+        c.portal.call(db.close)

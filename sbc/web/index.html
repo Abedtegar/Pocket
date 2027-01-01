@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#08366a">
-  <meta name="guideo-web" content="23"> <!-- naik bersama CACHE di sw.js: APK memakai versi yang lebih baru antara miliknya dan milik vest -->
+  <meta name="guideo-web" content="24"> <!-- naik bersama CACHE di sw.js: APK memakai versi yang lebih baru antara miliknya dan milik vest -->
   <title>GUIDEO</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -373,6 +373,12 @@
       <div class="card"><h3 class="card__title card__title--dark">Perangkat vest</h3>
         <div id="dev-vest" class="dev-list"></div></div>
 
+      <div class="card admin-only" id="band-card"><h3 class="card__title card__title--dark">Pairing band</h3>
+        <p class="note" id="band-msg">Nyalakan band di dekat vest, lalu cari. Lakukan di rumah, karena pairing tidak memakai PIN.</p>
+        <div id="band-found" class="dev-list"></div>
+        <div class="btn-row btn-row--top"><button class="btn btn--sm" id="band-search" type="button">Cari band</button>
+          <button class="btn btn--danger btn--sm hidden" id="band-remove" type="button">Lepas band</button></div></div>
+
       <div class="card hidden" id="app-card"><h3 class="card__title card__title--dark">Aplikasi di HP ini</h3>
         <p class="note" id="app-ver"></p>
         <div class="btn-row btn-row--top"><button class="btn btn--ghost btn--sm" id="app-settings" type="button">Pengaturan aplikasi</button></div>
@@ -479,6 +485,6 @@
   <script src="/talk.js?v=11"></script>
   <script src="/listen.js?v=3"></script>
   <script src="/call.js?v=1"></script>
-  <script src="/devices.js?v=1"></script>
+  <script src="/devices.js?v=2"></script>
 </body>
 </html>
