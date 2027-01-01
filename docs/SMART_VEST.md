@@ -158,7 +158,8 @@ VEST PENUH --HP pengelola siap di hotspot--> UJI COBA --5 hasil bagus--> HP MEMB
   di vest.
 - Kembali ke vest penuh: langsung saat aplikasi ditutup, baterai HP < 20 % tanpa dicas, atau HP panas; paling lama ±3 s saat HP hilang atau terus
   terlambat; langsung saat vest melihat benda yang tidak dilaporkan HP (diuji lagi setelah 60 s).
-- Tidak dipakai lewat internet (kuota 4G), atau saat preset kamera memakai pengolahan gambar yang tidak ditiru HP.
+- Tidak dipakai lewat internet (kuota 4G), saat preset kamera memakai pengolahan gambar yang tidak ditiru HP, atau saat HP terlalu lambat
+  (tidak lulus uji dalam 20 s; dicoba lagi setelah 10 menit).
 
 ### 7.4 Perubahan dari sistem kacamata
 

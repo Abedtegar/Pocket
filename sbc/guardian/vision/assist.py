@@ -47,6 +47,7 @@ class PhoneAssist:
         self._seq = 0
         self._good = 0
         self._last_good = 0.0
+        self._trial_at = 0.0
         self._blocked_until = 0.0
         self._seen: deque[float] = deque(maxlen=20)               # kapan HP melaporkan kandidat
         self._publish()
@@ -91,7 +92,7 @@ class PhoneAssist:
             self._name = name or "HP"
             self._pending.clear()
             self._set(TRIAL)
-            self._last_good = self.clock()
+            self._last_good = self._trial_at = self.clock()
             self._publish()
             return True
 
@@ -113,7 +114,11 @@ class PhoneAssist:
                 return None
             if self.mode == OFF:
                 self._set(TRIAL)
-                self._last_good = now
+                self._last_good = self._trial_at = now
+            elif self.mode == TRIAL and now - self._trial_at > self._get("trial_max_s", 20):
+                self._blocked_until = now + self._get("slow_retry_s", 600)      # jangan menguras baterai HP tanpa hasil
+                self._set(OFF, "HP terlalu lambat")
+                return None
             self._seq += 1
             self._pending[self._seq] = (jpeg, now)
             return self._seq, jpeg

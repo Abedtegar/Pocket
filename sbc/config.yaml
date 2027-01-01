@@ -45,6 +45,8 @@ vision:
     fps: 3                 # frame per detik yang dikirim ke HP
     vest_fps: 0.5          # tempo vest selama HP membantu
     trial: 5               # hasil bagus berturut-turut sebelum hasil HP dipakai
+    trial_max_s: 20        # belum lulus uji selama ini = HP terlalu lambat, dicoba lagi setelah slow_retry_s
+    slow_retry_s: 600
     late_s: 1.0            # jawaban lebih lambat dari ini dibuang
     timeout_s: 3.0         # tanpa jawaban bagus selama ini -> vest penuh lagi
     agree_s: 1.5           # benda yang dilihat vest harus dilaporkan HP dalam sekian detik terakhir

@@ -87,6 +87,19 @@ def test_vest_overrules_phone_that_misses_a_knife(tmp_path):
     assert a.next_frame(JPEG) and a.mode == TRIAL
 
 
+def test_slow_phone_is_left_alone(tmp_path):
+    clock = Clock()
+    _, state, _, a = make(tmp_path, clock)
+    a.attach("HP lama")
+    for _ in range(14):
+        answer(a, clock, after=1.5)
+    assert a.next_frame(JPEG) is None and state.value("vision", "assist")["reason"] == "HP terlalu lambat"
+    clock.t += 599
+    assert a.next_frame(JPEG) is None
+    clock.t += 2
+    assert a.next_frame(JPEG) and a.mode == TRIAL
+
+
 def test_image_processing_preset_stays_on_vest(tmp_path):
     clock = Clock()
     _, _, pre, a = make(tmp_path, clock)

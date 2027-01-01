@@ -343,7 +343,7 @@ class ChildActivity : Activity() {
         val phone = field("Nomor telepon orang tua (boleh kosong)", "", InputType.TYPE_CLASS_PHONE)
         vestDialog("Pasangkan ke vest",
             "Dilakukan oleh orang tua. Kode undangan dibuat di HP orang tua, menu Perangkat. Bila sudah ada HP anak lain, HP itu otomatis dilepas.",
-            "Pasangkan", "Kode undangan atau password dashboard", listOf(name, phone),
+            "Pasangkan", "Kode atau password", listOf(name, phone),
             { api, path, password ->
                 val p = api.pair(path, password, name.text.toString().trim(), phone.text.toString().trim())
                 prefs.parentPhone = p.phone

@@ -20,7 +20,10 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > Rancangan dan hasil ukur: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md).
 > 01-01-2027: APK 1.0.3 dan vest: semua halaman terbuka saat vest offline, login per HP (pengelola/pemantau), panggilan darurat dua arah
 > dengan sirene di HP orang tua (vest diam), pairing band dari aplikasi, dan YOLO dibantu HP di hotspot. Menggantikan keputusan
-> lama "vest berbunyi saat darurat". 226 unit test vest + 16 test inti APK lulus; dashboard dicoba di Chromium dengan vest simulasi.
+> lama "vest berbunyi saat darurat". 227 unit test vest + 16 test inti APK lulus; dashboard dicoba di Chromium dengan vest simulasi.
+> APK dicoba di emulator Android 14: pilih peran, HP anak (pairing, darurat dua arah, toggle, "Telepon orang tua"), sirene + notifikasi
+> Jawab, rekaman tak terjawab tersimpan di HP, dan rantai YOLO dengan model mini. Dashboard **di dalam APK** belum pernah terlihat jalan:
+> WebView emulator itu crash bahkan di halaman kosong, jadi periksa itu pertama kali di HP.
 > **Belum diuji di perangkat**, urutannya di TODO.md bagian H.
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
