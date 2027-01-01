@@ -33,12 +33,21 @@ android {
         }
     }
     buildFeatures { buildConfig = true }
+    androidResources { noCompress += "onnx" }
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/web"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+// dashboard ikut di dalam APK, supaya semua halaman terbuka walau vest mati
+val copyWeb by tasks.registering(Sync::class) {
+    from("../../sbc/web") { exclude("lama/**") }
+    into(layout.buildDirectory.dir("generated/web/web"))
+}
+tasks.named("preBuild") { dependsOn(copyWeb) }
 
 dependencies {
     implementation(project(":core"))

@@ -29,11 +29,21 @@ class Prefs(context: Context) : AlarmStore {
         get() = p.getBoolean("background", true)
         set(v) = p.edit().putBoolean("background", v).apply()
 
-    /** Token HP anak dari vest; kosong = HP orang tua. */
+    /** "" = belum dipilih, lalu [PARENT] atau [CHILD]. Versi lama tidak menyimpannya: token anak berarti HP anak. */
+    var role: String
+        get() = p.getString("role", null) ?: if (childToken.isNotEmpty()) CHILD else ""
+        set(v) = p.edit().putString("role", v).apply()
+    val isChild get() = role == CHILD
+
+    /** Nomor orang tua untuk tombol telepon di HP anak; diisi dari balasan vest. */
+    var parentPhone: String
+        get() = p.getString("parent_phone", "")!!
+        set(v) = p.edit().putString("parent_phone", v).apply()
+
+    /** Token HP anak dari vest; kosong = belum dipasangkan. */
     var childToken: String
         get() = p.getString("child_token", "")!!
         set(v) = p.edit().putString("child_token", v).apply()
-    val isChild get() = childToken.isNotEmpty()
 
     var askedBattery: Boolean
         get() = p.getBoolean("asked_battery", false)
@@ -49,6 +59,8 @@ class Prefs(context: Context) : AlarmStore {
     val vest get() = Vest(host)
 
     companion object {
+        const val PARENT = "parent"
+        const val CHILD = "child"
         const val DEFAULT_HOST = "guardian.tail872fdf.ts.net"
         val HOST = Regex("[a-z0-9-]+(\\.[a-z0-9-]+)+")
         val IP = Regex("(25[0-5]|2[0-4]\\d|1?\\d?\\d)(\\.(25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}")

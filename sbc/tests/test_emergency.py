@@ -139,6 +139,7 @@ def test_ulaw_roundtrip_and_queue_keeps_state():
 def test_phone_call_both_ways_with_second_listener(app):
     with app.websocket_connect("/ws/alarm") as alarm:
         until(alarm, is_state(type="hello"))
+        assert until(alarm, is_state(type="call"))["phase"] == "idle"
         r = panic(app, lat=-7.2, lon=112.7)
         assert r["ok"] and panic(app)["id"] == r["id"]                              # tekanan ganda = kejadian yang sama
         assert app.ctx.child is not None and until(alarm, is_state(type="alarm"))["id"] == r["id"]

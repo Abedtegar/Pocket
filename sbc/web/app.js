@@ -28,7 +28,7 @@ const isMonitor = () => !!me && me.role === "monitor";
 // `guideoApp` dipasang APK (MainActivity.kt) untuk alamat vest saja. Kedua arah berupa JSON; balasannya selalu keadaan penuh.
 const IN_APK = /GUIDEO-APK/.test(navigator.userAgent); // alarm diterima aplikasi sendiri (/ws/alarm), tanpa Web Push
 const App = {
-  state: {},               // {mode, route, plain, reason, version, device, ...}
+  state: {},               // {mode, route, plain, reason, version, device, answer}
   ready: !!window.guideoApp,
   send(cmd, data = {}) { if (this.ready) window.guideoApp.postMessage(JSON.stringify({ cmd, ...data })); },
 };

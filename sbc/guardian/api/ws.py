@@ -63,7 +63,7 @@ async def alarm_endpoint(ws: WebSocket, since: str = ""):
 
     `since` = `ts` alarm terakhir yang diterima HP: yang terlewat dan belum ditangani dikirim ulang (`missed`).
     Pesan: {"type": "hello"}, {"type": "alarm", "missed", ...payload}, {"type": "ack", "id"} (id "*" = semua),
-    {"type": "call", ...} keadaan panggilan darurat (`phase` ringing | answered | ended), {"type": "recording", "id", "ts",
+    {"type": "call", ...} keadaan panggilan darurat (`phase` idle | ringing | answered | ended), {"type": "recording", "id", "ts",
     "title", "url"} rekaman yang tidak dijawab; HP mengunduhnya dan melewati yang sudah ada.
     Sambungan putus diketahui dari ping WebSocket, jadi tidak ada pesan berkala.
     """
@@ -87,8 +87,8 @@ async def _alarms(ws: WebSocket, ctx, since: str) -> None:
             sent.add(ev["id"])
             await ws.send_json({**build_payload(ev), "event": ev["type"], "type": "alarm", "missed": True})
         if ctx.emergency:
-            if call := ctx.emergency.view():
-                await ws.send_json({"type": "call", **call})
+            # selalu dikirim: HP yang sempat terputus tahu sirenenya masih perlu atau tidak
+            await ws.send_json({"type": "call", **(ctx.emergency.view() or {"phase": "idle"})})
             for r in await ctx.emergency.missed():
                 await ws.send_json({"type": "recording", **r})
         while True:

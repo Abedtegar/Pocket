@@ -7,66 +7,68 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.ArrayAdapter
+import android.view.WindowManager
 import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import id.guideo.core.Alarm
 import id.guideo.core.Mode
 import id.guideo.core.Route
 import id.guideo.core.RouteKeeper
 import id.guideo.core.RouteState
 import id.guideo.core.TunnelProxy
 import id.guideo.core.VestHttp
+import id.guideo.core.VestPath
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
-/** Dashboard vest di WebView + tombol jalur. Halamannya dimuat dari vest; jalurnya diatur TunnelProxy. */
+/** Dashboard di WebView. Berkasnya dari dalam APK ([WebFiles]), datanya dari vest lewat [TunnelProxy]. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var networks: PhoneNetworks
     private lateinit var keeper: RouteKeeper
     private lateinit var tunnel: TunnelProxy
     private lateinit var web: WebView
-    private lateinit var routeButton: TextView
+    private lateinit var files: WebFiles
+    private lateinit var http: VestHttp
     private lateinit var panel: View
     private lateinit var panelText: TextView
-    private lateinit var panelAuto: Button
 
     private val ui = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadScheduledExecutor()
@@ -75,6 +77,10 @@ class MainActivity : Activity() {
     @Volatile private var started = false
     private var loadedBase: String? = null
     private var loadFailed = false
+    private var page: JavaScriptReplyProxy? = null      // dashboard yang sedang terbuka
+    private var versionChecked = false
+    @Volatile private var inCall = false                // panggilan darurat sedang tersambung di dashboard
+    private var answer: String? = null                  // Jawab ditekan di notifikasi: id panggilannya
     private var stopWeb = false
     private var hadSession = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -88,15 +94,41 @@ class MainActivity : Activity() {
             return finish()
         }
         buildViews()
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             showPanel("Android System WebView di HP ini terlalu lama. Perbarui lewat Play Store, lalu buka lagi GUIDEO.")
             return
         }
-        val http = VestHttp(prefs.vest)
+        http = VestHttp(prefs.vest)
         networks = PhoneNetworks(this, prefs) { checkSoon() }
         keeper = RouteKeeper(networks, http::probe, ::isTalking)
         tunnel = TunnelProxy(prefs.vest)
-        firstRun()
+        ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {  // sisa versi 1.0.2
+            override fun shouldInterceptRequest(request: WebResourceRequest) = files.intercept(request)
+        })
+        fromNotification(intent)
+        open("https://${prefs.host}")
+        if (prefs.role.isEmpty()) chooseRole() else firstRun()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        fromNotification(intent)
+        pushState()
+    }
+
+    /** Dibuka dari notifikasi panggilan darurat, mungkin di atas layar kunci. */
+    private fun fromNotification(intent: Intent) {
+        val id = intent.getStringExtra(CALL) ?: return
+        overLock(true)
+        if (intent.getBooleanExtra(ANSWER, false)) { answer = id; AlarmService.silence() }
+    }
+
+    private fun overLock(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on) }
+        else @Suppress("DEPRECATION") {
+            val f = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(f) else window.clearFlags(f)
+        }
     }
 
     // ---------------- jalur ----------------
@@ -116,6 +148,11 @@ class MainActivity : Activity() {
         if (!::tunnel.isInitialized) return
         visible = false
         started = false
+        if (!inCall) background() // panggilan darurat tetap terdengar walau aplikasi lain dibuka
+    }
+
+    private fun background() {
+        overLock(false)
         // latar belakang: hentikan video dan status 1 Hz (kuota); alarm tetap lewat AlarmService
         web.onPause()
         web.pauseTimers()
@@ -154,34 +191,88 @@ class MainActivity : Activity() {
     }
 
     private fun apply(mode: Mode, state: RouteState) {
-        val now = when (state.route) { Route.LOCAL -> "Lokal"; Route.INTERNET -> "Internet"; null -> "mencari vest…" }
-        val plain = if (state.path?.plain != null) " (tanpa enkripsi)" else ""
-        routeButton.text = (if (mode == Mode.AUTO) "Otomatis · $now" else if (state.route == null) "${label(mode)} · terputus" else label(mode)) + plain + "  ▾"
         val path = state.path
         tunnel.use(path)
         if (stopWeb) return
-        if (path == null) {
-            showPanel(when (mode) {
-                Mode.LOCAL -> "Vest tidak ditemukan di jaringan lokal.\n${state.reason}\n\nSambungkan HP ke Wi-Fi GUIDEO."
-                Mode.INTERNET -> "Vest tidak terjangkau lewat internet.\n${state.reason}"
-                Mode.AUTO -> "Mencari vest…\n${state.reason}"
-            })
-            return
-        }
+        visible = path != null
+        pushState()
+        if (path == null) return
         val base = path.baseUrl(prefs.vest)
-        if (loadedBase != base) {
-            loadedBase = base
-            useProxy { web.loadUrl("$base/") }
-        } else if (loadFailed) {
-            loadFailed = false
-            web.loadUrl("$base/")
-        }
-        panel.visibility = View.GONE
-        visible = true
+        if (loadedBase != base) open(base) else if (loadFailed) { loadFailed = false; web.loadUrl("$base/") }
+        if (!versionChecked) worker.execute { checkVersion(path) }
         // baru masuk: layanan alarm tidak perlu menunggu jedanya
         val session = AlarmService.sessionCookie(base) != null
         if (session && !hadSession) AlarmService.sync(this)
         hadSession = session
+    }
+
+    private fun open(base: String) {
+        loadedBase = base
+        loadFailed = false
+        files.origin = base
+        page = null
+        if (listening) WebViewCompat.removeWebMessageListener(web, "guideoApp")
+        listening = true
+        WebViewCompat.addWebMessageListener(web, "guideoApp", setOf(base)) { _, message, _, mainFrame, reply ->
+            if (mainFrame) { page = reply; message.data?.let { command(JSONObject(it)) } }
+        }
+        useProxy { web.loadUrl("$base/") }
+    }
+    private var listening = false
+
+    /** Vest yang lebih baru daripada APK membawa dashboardnya sendiri. */
+    private fun checkVersion(path: VestPath) {
+        val theirs = try {
+            http.client(path).newCall(Request.Builder().url(path.baseUrl(prefs.vest) + "/").build()).execute().use { WebFiles.version(it.body!!.string()) }
+        } catch (_: IOException) { return }
+        versionChecked = true
+        if (theirs > files.version) ui.post { useVestPage() }
+    }
+
+    private fun useVestPage() {
+        if (files.fromVest || inCall) return
+        files.fromVest = true
+        web.reload()
+    }
+
+    /** Perintah dari dashboard (App.send di sbc/web/app.js). */
+    private fun command(m: JSONObject) {
+        when (m.getString("cmd")) {
+            "hello" -> pushState()
+            "mode" -> { prefs.mode = Mode.valueOf(m.getString("mode")); keeperReason = "Menyambung…"; pushState(); checkSoon() }
+            "settings" -> appSettings {
+                stopService(Intent(this, AlarmService::class.java)) // dinyalakan lagi dengan pengaturan baru di onStart
+                recreate()
+            }
+            "child" -> becomeChild()
+            "login" -> AlarmService.sync(this)
+            "logout", "revoked" -> signedOut()
+            "live_page" -> useVestPage()
+            "silence" -> { AlarmService.silence(); overLock(false) }
+            "call" -> {
+                inCall = m.getBoolean("live")
+                if (inCall) { answer = null; AlarmService.silence(); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+                else { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); if (!started) background() }
+            }
+        }
+    }
+
+    private var keeperReason: String? = null
+    private fun pushState() {
+        val s = keeper.state
+        val state = JSONObject().put("mode", prefs.mode.name).put("route", s.route?.name ?: JSONObject.NULL).put("plain", s.path?.plain != null)
+            .put("reason", keeperReason ?: s.reason).put("version", BuildConfig.VERSION_NAME).put("device", Build.MODEL).put("answer", answer ?: JSONObject.NULL)
+        keeperReason = null
+        page?.postMessage(state.toString())
+    }
+
+    /** Keluar atau dicabut: sesi dan rekaman anak tidak boleh tertinggal di HP ini. */
+    private fun signedOut() {
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        Recordings(this).clear()
+        hadSession = false
+        AlarmService.sync(this)
     }
 
     /** Hanya alamat vest yang lewat terowongan; gambar peta memakai jaringan biasa HP. */
@@ -199,6 +290,7 @@ class MainActivity : Activity() {
 
     /** Dipanggil dari [worker]. Tombol bicara dan dengar di dashboard (talk.js, listen.js) memakai kelas live/wait. */
     private fun isTalking(): Boolean {
+        if (inCall) return true
         val done = CountDownLatch(1)
         var talking = false
         ui.post {
@@ -211,51 +303,23 @@ class MainActivity : Activity() {
         return talking
     }
 
-    private fun label(m: Mode) = when (m) { Mode.AUTO -> "Otomatis"; Mode.LOCAL -> "Lokal"; Mode.INTERNET -> "Internet" }
-
-    private fun setMode(m: Mode) {
-        prefs.mode = m
-        routeButton.text = getString(R.string.pindah, label(m))
-        checkSoon()
-    }
-
-    private fun chooseMode() {
-        val modes = Mode.entries
-        val items = arrayOf("Otomatis\nHotspot bila ada, selain itu internet", "Lokal\nHanya lewat Wi-Fi GUIDEO, tanpa internet",
-            "Internet\nLewat Tailscale; di hotspot memakai data seluler HP")
-        AlertDialog.Builder(this).setTitle("Jalur ke vest")
-            .setSingleChoiceItems(items, modes.indexOf(prefs.mode)) { d, i -> d.dismiss(); setMode(modes[i]) }
-            .setNeutralButton("Pengaturan") { _, _ -> settings() }
-            .setNegativeButton("Tutup", null).show()
-    }
-
     // ---------------- tampilan ----------------
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildViews() {
         val blue = getColor(R.color.biru)
-        routeButton = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            gravity = Gravity.CENTER
-            minHeight = dp(44)
-            setBackgroundColor(blue)
-            contentDescription = "Jalur ke vest"
-            text = "Mencari vest…"
-            setOnClickListener { chooseMode() }
-        }
         panelText = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER; setTextColor(blue) }
-        panelAuto = Button(this).apply { text = "Kembali ke Otomatis"; setOnClickListener { setMode(Mode.AUTO) } }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(32), dp(32), dp(32), dp(32))
             setBackgroundColor(getColor(R.color.latar))
             isClickable = true
+            visibility = View.GONE
             addView(panelText)
-            addView(panelAuto, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(20) })
-            addView(Button(context).apply { text = "Pengaturan"; setOnClickListener { settings() } },
-                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(Button(context).apply { text = "Pengaturan"; setOnClickListener { appSettings { recreate() } } },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(20) })
         }
+        files = WebFiles(this)
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -266,15 +330,10 @@ class MainActivity : Activity() {
             webViewClient = Pages()
             webChromeClient = Chrome()
         }
-        showPanel("Mencari vest…")
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val root = FrameLayout(this).apply {
             setBackgroundColor(blue) // di belakang bilah status
-            addView(routeButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(FrameLayout(context).apply {
-                addView(web, MATCH_PARENT, MATCH_PARENT)
-                addView(panel, MATCH_PARENT, MATCH_PARENT)
-            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(web, MATCH_PARENT, MATCH_PARENT)
+            addView(panel, MATCH_PARENT, MATCH_PARENT)
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
@@ -286,12 +345,13 @@ class MainActivity : Activity() {
 
     private fun showPanel(text: String) {
         panelText.text = text
-        panelAuto.visibility = if (prefs.mode == Mode.AUTO) View.GONE else View.VISIBLE
         panel.visibility = View.VISIBLE
         visible = false
     }
 
     private inner class Pages : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = files.intercept(request)
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (loadedBase?.let { request.url.toString().startsWith("$it/") } == true) return false
             // tautan luar (Google Maps) dibuka di aplikasinya sendiri
@@ -303,9 +363,10 @@ class MainActivity : Activity() {
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
+            // hanya terjadi bila halamannya dari vest dan vest hilang: kembali ke yang ada di dalam APK
             loadFailed = true
-            showPanel("Dashboard belum bisa dimuat. Mencoba lagi…")
-            schedule(2)
+            files.fromVest = false
+            ui.post { loadedBase?.let { web.loadUrl("$it/") } }
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -394,70 +455,23 @@ class MainActivity : Activity() {
             .setPositiveButton("Lanjut") { _, _ -> openBattery() }.setNegativeButton("Nanti", null).show()
     }
 
-    private fun settings() {
-        fun field(hint: String, value: String, type: Int) = EditText(this).apply {
-            this.hint = hint; setText(value); inputType = type; isSingleLine = true
-        }
-        fun title(t: String) = TextView(this).apply { text = t; setPadding(0, dp(12), 0, 0) }
-        val host = field("nama.tailnet.ts.net", prefs.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        val ip = field("kosong = otomatis", prefs.manualIp, InputType.TYPE_CLASS_PHONE)
-        val http = CheckBox(this).apply {
-            text = "Izinkan HTTP tanpa enkripsi (hanya uji coba). Password bisa terbaca orang lain di Wi-Fi yang sama, dan bicara langsung tidak jalan."
-            isChecked = prefs.allowHttp
-        }
-        val bg = CheckBox(this).apply { text = "Terima alarm saat aplikasi ditutup"; isChecked = prefs.background }
-        val role = Spinner(this).apply {
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
-                listOf("HP orang tua", "HP anak"))
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(8), dp(24), 0)
-            listOf(title("Peran HP ini"), role, title("Nama vest"), host, title("IP vest di jaringan lokal"), ip, http, bg,
-                Button(context).apply {
-                    text = if (batteryFree()) "Izin baterai: sudah" else "Izinkan latar belakang (baterai)"
-                    isEnabled = !batteryFree()
-                    setOnClickListener { openBattery() }
-                },
-                Button(context).apply {
-                    text = "Coba bunyi alarm di HP ini"
-                    setOnClickListener { Notifier(context).alarm(Alarm("uji", "", 2, "GUIDEO: uji alarm", "Beginilah alarm akan berbunyi.", false), quiet = false) }
-                },
-                title("Versi ${BuildConfig.VERSION_NAME}")).forEach(::addView)
-        }
-        val dialog = AlertDialog.Builder(this).setTitle("Pengaturan aplikasi").setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Simpan", null).setNegativeButton("Batal", null).show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val h = host.text.toString().trim().lowercase().removePrefix("https://").trimEnd('/')
-            val a = ip.text.toString().trim()
-            when {
-                !Prefs.HOST.matches(h) -> host.error = "Nama tidak benar"
-                a.isNotEmpty() && !Prefs.IP.matches(a) -> ip.error = "Contoh: 192.168.60.1"
-                else -> {
-                    prefs.host = h; prefs.manualIp = a; prefs.allowHttp = http.isChecked; prefs.background = bg.isChecked
-                    dialog.dismiss()
-                    if (role.selectedItemPosition == 1) return@setOnClickListener becomeChild()
-                    stopService(Intent(this, AlarmService::class.java)) // dinyalakan lagi dengan pengaturan baru di onStart
-                    recreate()
-                }
-            }
-        }
+    /** Pertama kali dibuka. Bisa diganti lagi lewat menu Perangkat, atau di HP anak lewat menunya. */
+    private fun chooseRole() {
+        if (AlarmService.sessionCookie("https://${prefs.host}") != null) { prefs.role = Prefs.PARENT; return firstRun() }   // dari versi lama
+        AlertDialog.Builder(this).setTitle("HP ini dipakai siapa?").setCancelable(false)
+            .setMessage("HP orang tua membuka dashboard dan menerima alarm. HP anak mengirim lokasinya saat dekat vest dan punya tombol darurat.")
+            .setPositiveButton("Orang tua") { _, _ -> prefs.role = Prefs.PARENT; firstRun() }
+            .setNegativeButton("Anak") { _, _ -> prefs.role = Prefs.CHILD; recreate() }.show()
     }
 
-    /** HP anak dipasangkan dengan password dashboard; sesudahnya dashboard tidak bisa dibuka di HP ini. */
     private fun becomeChild() {
-        val name = EditText(this).apply { hint = "Nama HP, mis. HP Budi"; setText(Build.MODEL); isSingleLine = true }
-        vestDialog("Jadikan HP anak",
-            "HP ini hanya akan mengirim lokasinya saat dekat vest dan punya tombol darurat. Dashboard dan alarm tidak tersedia. " +
-                "Bila sudah ada HP anak lain, HP itu otomatis dilepas.",
-            "Pasangkan", name, { stopService(Intent(this, AlarmService::class.java)); recreate() },
-            { api, path, password -> prefs.childToken = api.pair(path, password, name.text.toString().trim()) }) {
-            // sesi orang tua tidak boleh tertinggal di HP anak
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-            AlarmService.sync(this)
-            recreate()
-        }
+        AlertDialog.Builder(this).setTitle("Jadikan HP anak?")
+            .setMessage("Dashboard dan alarm tidak lagi tersedia di HP ini. Setelah dipasangkan ke vest, HP ini hanya mengirim lokasinya saat dekat vest dan punya tombol darurat.")
+            .setPositiveButton("Jadikan HP anak") { _, _ ->
+                prefs.role = Prefs.CHILD
+                signedOut()
+                recreate()
+            }.setNegativeButton("Batal", null).show()
     }
 
     companion object {
@@ -466,6 +480,8 @@ class MainActivity : Activity() {
         /** Dashboard sedang terlihat, jadi pop-up alarmnya sendiri yang muncul. */
         @Volatile var visible = false
             private set
+        const val CALL = "call"
+        const val ANSWER = "answer"
         private const val REQ_MIC = 1
         private const val REQ_FILE = 2
         private const val REQ_NOTIFY = 3

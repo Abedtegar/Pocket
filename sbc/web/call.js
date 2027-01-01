@@ -17,6 +17,7 @@
     if (call && quiet === call.id && call.phase === "ringing" && call.on && lastOn === false) { quiet = null; show(); }   // ditekan lagi
     lastOn = call ? call.on : null;
     render();
+    autoAnswer();
   });
 
   /** Munculkan kartunya, juga bila halaman baru dibuka setelah kejadian. */
@@ -53,6 +54,9 @@
       : phone ? "Tersambung dua arah dengan HP anak." : "Suara dari mikrofon vest. Saat Anda bicara, suara dari sana berhenti sebentar.";
     text.textContent = [state, note].filter(Boolean).join("\n");
   }
+  // tombol Jawab di notifikasi APK: langsung tersambung begitu panggilannya diketahui
+  function autoAnswer() { if (call && !L && App.state.answer === call.id) { quiet = null; show(); join(); } }
+  document.addEventListener("appstate", autoAnswer);
   new MutationObserver(render).observe($("#alarm"), { attributes: true, attributeFilter: ["data-id", "class"] });
 
   // ---- sambungan suara ----

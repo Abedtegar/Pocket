@@ -46,7 +46,7 @@ async def _run(ws: WebSocket, q: asyncio.Queue, receive) -> None:
             t.cancel()
         try:
             await ws.close()
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):     # sudah putus duluan
             pass
 
 

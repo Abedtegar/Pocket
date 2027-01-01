@@ -109,8 +109,9 @@ class VestIntegrationTest {
             open()
             assertTrue(q.poll(5, TimeUnit.SECONDS)!!.contains("hello"))
             t.use(path(key = "a"))                                                                     // jalur sama: tetap
+            assertTrue(q.poll(5, TimeUnit.SECONDS)!!.contains("idle"))                                 // tidak ada panggilan darurat
             command("alarm x1")
-            assertTrue(q.poll(5, TimeUnit.SECONDS)!!.contains("x1"))
+            repeat(2) { assertTrue(q.poll(5, TimeUnit.SECONDS)!!.contains("x1")) }                     // alarm dan panggilannya
             t.use(path(key = "b"))
             assertEquals("putus", q.poll(5, TimeUnit.SECONDS))
             open()
@@ -150,6 +151,11 @@ class VestIntegrationTest {
         val client = AlarmClient(vest, http, keeper, { cookie }, store, object : AlarmListener {
             override fun onAlarm(alarm: Alarm) { log += "alarm ${alarm.id} ${alarm.severity} ${alarm.missed}" }
             override fun onHandled(id: String) { log += "ditangani $id" }
+            override fun onCall(id: String, ringing: Boolean, on: Boolean) { if (id.isNotEmpty()) log += "panggilan $id $ringing" }
+            override fun onRecording(r: Recording, http: OkHttpClient, baseUrl: String, cookie: String) {
+                val req = Request.Builder().url(baseUrl + r.url).header("Cookie", cookie).build()
+                log += "rekaman ${r.id} " + http.newCall(req).execute().use { it.body!!.string().take(4) }
+            }
             override fun onConnected(route: Route) { log += "tersambung $route" }
             override fun onDisconnected(reason: String, needLogin: Boolean) { log += if (needLogin) "masuk" else "putus" }
         }, backoffS = listOf(1))
@@ -161,8 +167,10 @@ class VestIntegrationTest {
         assertEquals("masuk", next())                                                                  // ditolak server
         cookie = login(http.client(path()), path().baseUrl(vest)); client.kick()
         until("tersambung LOCAL")
-        command("alarm a1"); assertEquals("alarm a1 3 false", next())
-        command("ack a1"); assertEquals("ditangani a1", next())
+        command("alarm a1")
+        assertEquals(setOf("alarm a1 3 false", "panggilan a1 true"), setOf(next(), next()))
+        command("ack a1")
+        assertEquals(setOf("ditangani a1", "panggilan a1 false"), setOf(next(), next()))
         stopServer()
         assertEquals("putus", next())
         // alarm terjadi saat HP tidak tersambung
@@ -172,6 +180,9 @@ class VestIntegrationTest {
         if (seen.size < 2) { client.kick(); fail("yang terlewat tidak datang: $seen") }
         assertEquals("tersambung LOCAL", seen[0])
         assertTrue(seen[1].startsWith("alarm a2"))                                                     // a1 tidak terulang
+        // rekaman yang tidak dijawab, diunduh dengan sesi yang sama
+        command("rekam a2")
+        assertEquals("rekaman a2 OggS", next())
         client.stop(); t.join(5000)
         assertTrue(!t.isAlive)
     }
@@ -182,7 +193,7 @@ class VestIntegrationTest {
         val http = VestHttp(vest)
         val api = ChildApi(vest, http)
         try { api.pair(p, "salah", "HP"); fail("password salah diterima") } catch (_: WrongPasswordException) { }
-        val token = api.pair(p, "rahasia", "HP Budi")
+        val token = api.pair(p, "rahasia", "HP Budi", "0812-345").also { assertEquals("0812345", it.phone) }.token
         val child = Request.Builder().url(p.baseUrl(vest) + "/api/status").header("Authorization", "Bearer $token").build()
         assertEquals(401, http.client(p).newCall(child).execute().use { it.code })                     // bukan kunci dashboard
 
@@ -192,6 +203,13 @@ class VestIntegrationTest {
             override fun local() = emptyList<VestPath>()
             override fun internet() = if (online) p else throw NoPathException("HP tidak punya internet, nyalakan data seluler")
         }, http::probe)
+        val heard = LinkedBlockingQueue<ByteArray>()
+        val mic = java.util.concurrent.atomic.AtomicReference<((ByteArray) -> Unit)?>()
+        val audio = object : CallAudio {
+            override fun mic(send: ((ByteArray) -> Unit)?) { mic.set(send) }
+            override fun play(ulaw: ByteArray) { heard += ulaw }
+            override fun stop() { mic.set(null) }
+        }
         val client = ChildClient(api, keeper, token, object : ChildSource {
             override fun fix() = Fix(-7.25, 112.75, 12.0, 1.0)
             override fun battery() = 77
@@ -199,7 +217,7 @@ class VestIntegrationTest {
             override fun onNearHint(near: Boolean) { log += near }
             override fun onState(state: ChildState) { log += state }
             override fun onPanic(state: PanicState) { log += state }
-        }, farEveryS = 30.0, settleS = 0.2, panicWaitS = listOf(1))
+        }, audio, farEveryS = 30.0, settleS = 0.2, panicWaitS = listOf(1))
         fun <T> until(what: String, pick: (Any) -> T?): T {
             val end = System.nanoTime() + 10_000_000_000
             while (System.nanoTime() < end) pick(log.poll(10, TimeUnit.SECONDS) ?: break)?.let { return it }
@@ -218,26 +236,57 @@ class VestIntegrationTest {
         hp().run { assertEquals(-7.25, getDouble("lat"), 0.0); assertEquals("ble", getString("near_via")) }
 
         online = false; client.kick(); keeper.check(Mode.AUTO); keeper.check(Mode.AUTO)
-        client.panic(); client.panic()                                                                 // ketukan ganda
+        client.panic.on(); client.panic.on()                                                              // ketukan ganda
         until("gagal dilaporkan") { (it as? PanicState.Retrying)?.also { r -> assertTrue(r.reason.contains("seluler")) } }
         assertTrue(hp().isNull("panic"))
         online = true
-        until("terkirim") { it as? PanicState.Delivered }
+        fun live(answered: String?) = until("suara tersambung, dijawab $answered") { (it as? PanicState.Live)?.takeIf { l -> l.connected && l.answeredBy == answered } }
+        live(null)
         hp().getJSONObject("panic").run {
             assertEquals("phone", getString("loc_src")); assertEquals(112.75, getDouble("lon"), 0.0)
         }
 
+        // dua arah
+        assertEquals("True", ask("jawab"))
+        live("HP Ibu")
+        assertEquals(0x33.toByte(), heard.poll(5, TimeUnit.SECONDS)!![0])
+        mic.get()!!(ByteArray(320) { 0x22 })
+        assertEquals("34", ask("suara"))
+        // dimatikan lalu dinyalakan lagi: kejadian yang sama, berdering lagi
+        fun call() = org.json.JSONObject(ask("panggilan"))
+        fun waitCall(what: String, f: (org.json.JSONObject) -> Boolean) {
+            repeat(100) { if (f(call())) return; Thread.sleep(50) }
+            fail("tidak terjadi: $what, ${call()}")
+        }
+        val id = call().getString("id")
+        client.panic.off()
+        until("dimatikan") { it as? PanicState.Off }
+        waitCall("mati di vest") { !it.getBoolean("on") }
+        assertEquals(null, mic.get())
+        client.panic.on()
+        live(null)
+        assertEquals(id, call().getString("id"))
+        // vest mati di tengah panggilan, lalu hidup lagi: dilanjutkan
+        stopServer()
+        until("terputus") { (it as? PanicState.Live)?.takeIf { l -> !l.connected } }
+        startServer()
+        live(null)
+        assertEquals(id, call().getString("id"))
+        command("ack $id")
+        until("ditandai aman") { it as? PanicState.Ended }
+
         assertEquals("lepas", ask("lepas")); client.kick()
         state("dilepas") { it.revoked }
         t.join(5000); assertTrue(!t.isAlive)
-        client.panic()
+        client.panic.on()
         until("darurat ditolak") { it as? PanicState.Failed }
+        client.stop()
         api.unpair(p, token, "apa saja")                                                               // sudah lepas: boleh keluar
     }
 
     @Test fun `di hotspot hp anak dianggap dekat tanpa bluetooth, dan keluar butuh password`() {
         val api = ChildApi(vest, VestHttp(vest, trusting))
-        val token = api.pair(path(), "rahasia", "HP")
+        val token = api.pair(path(), "rahasia", "HP").token
         assertTrue(api.location(path(), token, null, null, null).near)
         try { api.unpair(path(), token, "salah"); fail("password salah diterima") } catch (_: WrongPasswordException) { }
         assertTrue(api.location(path(), token, null, null, null).near)
@@ -252,4 +301,10 @@ class VestIntegrationTest {
     }
 
     private fun assertThrowsIo(f: () -> Unit) { try { f() } catch (_: IOException) { return }; fail("harus gagal") }
+
+    @Test fun `ulaw sama dengan vest`() {
+        val x = shortArrayOf(0, 1, -1, 100, -100, 5000, -5000, 32767, -32768)
+        assertEquals(listOf(0xFF, 0xFF, 0x7F, 0xF2, 0x72, 0xAB, 0x2B, 0x80, 0x00), Ulaw.encode(x).map { it.toInt() and 0xFF })
+        x.zip(Ulaw.decode(Ulaw.encode(x)).toList()).forEach { (a, b) -> assertTrue("$a $b", kotlin.math.abs(a - b) <= maxOf(8, kotlin.math.abs(a.toInt()) / 16)) }
+    }
 }

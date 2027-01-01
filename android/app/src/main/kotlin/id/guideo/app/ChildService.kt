@@ -57,7 +57,7 @@ class ChildService : Service(), ChildListener, ChildSource {
         val prefs = Prefs(this)
         val http = VestHttp(prefs.vest)
         networks = PhoneNetworks(this, prefs) { client.kick() }
-        client = ChildClient(ChildApi(prefs.vest, http), RouteKeeper(networks, http::probe), prefs.childToken, this, this)
+        client = ChildClient(ChildApi(prefs.vest, http), RouteKeeper(networks, http::probe), prefs.childToken, this, this, PhoneAudio(this))
         networks.start()
         thread(name = "anak") { client.run() }
         main.post(upkeep)
@@ -67,7 +67,7 @@ class ChildService : Service(), ChildListener, ChildSource {
         // izin lokasi bisa baru diberikan setelah layanan berjalan
         foreground(lastText)
         main.post { restartSensors() }
-        if (intent?.action == PANIC) client.panic() else client.kick()
+        when (intent?.action) { PANIC -> client.panic.on(); PANIC_OFF -> client.panic.off(); else -> client.kick() }
         return START_STICKY
     }
 
@@ -90,10 +90,12 @@ class ChildService : Service(), ChildListener, ChildSource {
         if (Build.VERSION.SDK_INT < 29) return startForeground(Notifier.ID_SERVICE, n)
         var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         if (has(Manifest.permission.ACCESS_FINE_LOCATION)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        // hanya selama panggilan; tanpa jenis ini Android mematikan mikrofon begitu layar mati
+        if (Build.VERSION.SDK_INT >= 30 && panic?.isOn == true && has(Manifest.permission.RECORD_AUDIO)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         try {
             startForeground(Notifier.ID_SERVICE, n, types)
-        } catch (e: SecurityException) { // dinyalakan dari latar belakang tanpa izin lokasi "sepanjang waktu"
-            Log.w(TAG, "lokasi latar belakang tidak diizinkan", e)
+        } catch (e: SecurityException) { // dinyalakan dari latar belakang: lokasi tanpa izin "sepanjang waktu", atau mikrofon
+            Log.w(TAG, "lokasi atau mikrofon latar belakang tidak diizinkan", e)
             startForeground(Notifier.ID_SERVICE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         }
     }
@@ -205,13 +207,20 @@ class ChildService : Service(), ChildListener, ChildSource {
     }
 
     override fun onPanic(state: PanicState) {
+        val wasOn = panic?.isOn == true
         panic = state
-        main.post { notifier.panic(state) }
+        main.post {
+            notifier.panic(state)
+            if (wasOn && !state.isOn) foreground(lastText)      // lepaskan jenis mikrofon
+        }
     }
+
+    override fun onPhone(number: String) { Prefs(this).run { if (parentPhone != number) parentPhone = number } }
 
     companion object {
         private const val TAG = "guideo-anak"
         private const val PANIC = "id.guideo.PANIC"
+        private const val PANIC_OFF = "id.guideo.PANIC_OFF"
 
         /** Dibaca ChildActivity tiap detik; null = layanan belum melapor. */
         @Volatile var state: ChildState? = null
@@ -223,12 +232,18 @@ class ChildService : Service(), ChildListener, ChildSource {
 
         fun sync(context: Context) {
             val intent = Intent(context, ChildService::class.java)
-            if (Prefs(context).isChild) context.startForegroundService(intent) else context.stopService(intent)
+            if (Prefs(context).run { isChild && childToken.isNotEmpty() }) context.startForegroundService(intent) else context.stopService(intent)
         }
 
-        fun sendPanic(context: Context) {
-            panic = PanicState.Sending
-            context.startForegroundService(Intent(context, ChildService::class.java).setAction(PANIC))
+        /** Setelah dipasangkan atau alamat vest diganti: mulai lagi dengan pengaturan baru. */
+        fun restart(context: Context) {
+            context.stopService(Intent(context, ChildService::class.java))
+            sync(context)
+        }
+
+        fun setPanic(context: Context, on: Boolean) {
+            if (on) panic = PanicState.Sending
+            context.startForegroundService(Intent(context, ChildService::class.java).setAction(if (on) PANIC else PANIC_OFF))
         }
     }
 }

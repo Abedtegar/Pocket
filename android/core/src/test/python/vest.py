@@ -1,7 +1,8 @@
 """Vest sungguhan (API + login + HTTPS guardian) tanpa sensor, untuk menguji modul core APK.
 
-argumen: FOLDER PORT_HTTPS PORT_HTTP. Perintah lewat stdin: "alarm ID" | "ack ID" | "simpan ID" (hanya ke riwayat),
-"kode x" (kode BLE baru), "lepas x" (HP anak), "hp x" (state HP anak + panic terakhir); tiga ini menjawab satu baris.
+argumen: FOLDER PORT_HTTPS PORT_HTTP. Perintah lewat stdin: "alarm ID" | "ack ID" | "simpan ID" (hanya ke riwayat) | "rekam ID",
+"kode x" (kode BLE baru), "lepas x" (HP anak), "hp x" (state HP anak + panic terakhir), "jawab x", "suara x", "panggilan x"
+(panggilan darurat); semua ini menjawab satu baris.
 """
 import asyncio
 import json
@@ -20,6 +21,9 @@ from guardian.bus import Bus  # noqa: E402
 from guardian.child import ChildLink  # noqa: E402
 from guardian.config import Config  # noqa: E402
 from guardian.context import AppContext  # noqa: E402
+from guardian import emergency as em  # noqa: E402
+from guardian.storage.snapshots import AudioStore  # noqa: E402
+from guardian.devices import Devices  # noqa: E402
 from guardian.engine.event_engine import EventEngine  # noqa: E402
 from guardian.state import State  # noqa: E402
 from guardian.storage.db import Database  # noqa: E402
@@ -40,10 +44,20 @@ async def main():
     ctx = AppContext(cfg=cfg, state=State(), bus=Bus(), db=Database(d / "g.db", cfg.tz), snapshots=None)
     ctx.bus.bind(asyncio.get_running_loop())
     await ctx.db.init()
+    ctx.devices = Devices(ctx.db)
+    await ctx.devices.load()
     ctx.child = ChildLink(cfg, ctx.state, ctx.db)
     await ctx.child.load()
     ctx.engine = EventEngine(cfg, ctx.state, ctx.bus, ctx.db, snapshots=None, telegram=None, speaker=None,
                              frame_source=lambda: None)
+    async def fake_opus(data, fmt="s16le"):     # tanpa ffmpeg
+        return b"OggS" + bytes(data)
+    em.encode_opus = fake_opus
+    ctx.audio = AudioStore(d / "audio")
+    ctx.emergency = ctx.engine.emergency = em.Emergency(cfg, ctx.db, ctx.bus, store=ctx.audio)
+    ctx.bus.on("event", ctx.emergency.on_event)
+    ctx.bus.on("event_update", ctx.emergency.on_update)
+    parent = None                                # HP orang tua yang menjawab
     app = create_app(ctx)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=1))
     asyncio.create_task(server.serve())
@@ -61,10 +75,27 @@ async def main():
         if cmd == "ack":
             ctx.bus.publish("event_update", {"id": id_, "acknowledged": True})
             continue
+        if cmd == "rekam":
+            rel = ctx.audio.save(b"OggS", id_, cfg.now())
+            ctx.bus.publish("recording", em.recording({"id": id_, "ts": cfg.now_iso(), "type": "panic", "audio": rel}))
+            continue
         if cmd == "kode":
             code = ctx.child.new_code()
             ctx.child.code_sent(code)
             print(code.hex(), flush=True)
+            continue
+        if cmd == "jawab":                       # orang tua menjawab dan mengirim 320 byte suara
+            parent = ctx.emergency.join({"id": "u", "name": "HP Ibu"})
+            ctx.emergency.answer(parent)
+            print(ctx.emergency.to_child(parent, b"\x33" * 320), flush=True)
+            continue
+        if cmd == "suara":                       # byte pertama suara anak yang sampai ke orang tua
+            while not isinstance(x := await parent.queue.get(), bytes):
+                pass
+            print(x[0], flush=True)
+            continue
+        if cmd == "panggilan":
+            print(json.dumps(ctx.emergency.view()), flush=True)
             continue
         if cmd == "lepas":
             await ctx.child.unpair()

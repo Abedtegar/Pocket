@@ -14,9 +14,12 @@ import android.webkit.CookieManager
 import id.guideo.core.Alarm
 import id.guideo.core.AlarmClient
 import id.guideo.core.AlarmListener
+import id.guideo.core.Recording
 import id.guideo.core.Route
 import id.guideo.core.RouteKeeper
 import id.guideo.core.VestHttp
+import okhttp3.OkHttpClient
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /** Menerima alarm walau aplikasi ditutup. Jalurnya selalu otomatis, tidak mengikuti tombol di dashboard. */
@@ -28,6 +31,13 @@ class AlarmService : Service(), AlarmListener {
     private val main = Handler(Looper.getMainLooper())
     private var reason = ""
     private var waiting = false
+    private val siren by lazy { Siren(this) }
+    private val recordings by lazy { Recordings(this) }
+    private val saver = Executors.newSingleThreadExecutor()
+    private var call: Alarm? = null             // panggilan darurat yang sedang diketahui (thread utama)
+    private var silenced = false
+    private var sounding = false
+    private var wasOn = true
     private val warn = Runnable { notifier.linkLost("$reason. Alarm dari vest tidak akan muncul di HP ini sampai tersambung lagi.") }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -47,15 +57,19 @@ class AlarmService : Service(), AlarmListener {
         networks = PhoneNetworks(this, prefs) { client.kick() }
         client = AlarmClient(prefs.vest, http, RouteKeeper(networks, http::probe), ::sessionCookie, prefs, this)
         networks.start()
+        running = this
         thread(name = "alarm") { client.run() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        client.kick()
+        if (intent?.action == SILENCE) silence() else client.kick()
         return START_STICKY
     }
 
     override fun onDestroy() {
+        running = null
+        siren.stop()
+        saver.shutdown()
         client.stop()
         thread { networks.stop() } // bisa menunggu pemeriksaan yang sedang berjalan
         main.removeCallbacks(warn)
@@ -63,8 +77,53 @@ class AlarmService : Service(), AlarmListener {
         super.onDestroy()
     }
 
-    override fun onAlarm(alarm: Alarm) = notifier.alarm(alarm, quiet = MainActivity.visible)
-    override fun onHandled(id: String) = notifier.handled(id)
+    override fun onAlarm(alarm: Alarm) {
+        // panggilan darurat langsung berbunyi, tanpa menunggu kabar berikutnya dari vest
+        if (alarm.isCall && !alarm.missed) main.post { ring(alarm) } else notifier.alarm(alarm, quiet = MainActivity.visible)
+        if (alarm.isCall && alarm.missed) main.post { if (call == null) call = alarm }
+    }
+
+    override fun onHandled(id: String) {
+        main.post { if (id == "*" || id == call?.id) { quiet(); call = null } }
+        notifier.handled(id)
+    }
+
+    // ---------------- sirene panggilan darurat ----------------
+    override fun onCall(id: String, ringing: Boolean, on: Boolean) {
+        main.post {
+            if (id == call?.id && on && !wasOn) silenced = false        // tombolnya ditekan lagi
+            wasOn = on
+            if (ringing) ring(call?.takeIf { it.id == id } ?: Alarm(id, "", 3, "Panggilan darurat", "Buka GUIDEO untuk menjawab.", false, "panic"))
+            else { quiet(); if (id.isEmpty()) call = null }
+        }
+    }
+
+    private fun ring(a: Alarm) {
+        if (a.id != call?.id) { silenced = false; wasOn = true }
+        call = a
+        if (silenced) return
+        sounding = true
+        siren.start()
+        notifier.ringing(a)
+    }
+
+    /** Dijawab, didiamkan, atau selesai: notifikasinya tinggal tanpa suara sampai ditandai aman. */
+    private fun quiet() {
+        if (!sounding) return
+        sounding = false
+        siren.stop()
+        call?.let { notifier.alarm(it, quiet = true) }
+    }
+
+    private fun silence() {
+        if (call == null) return
+        silenced = true
+        quiet()
+    }
+
+    override fun onRecording(r: Recording, http: OkHttpClient, baseUrl: String, cookie: String) {
+        saver.execute { if (recordings.save(r, http, baseUrl, cookie)) notifier.recording(r.title, r.ts) }
+    }
 
     override fun onConnected(route: Route) {
         if (route == Route.LOCAL) networks.releaseCellular()
@@ -89,6 +148,12 @@ class AlarmService : Service(), AlarmListener {
     }
 
     companion object {
+        const val SILENCE = "id.guideo.SILENCE"
+        private var running: AlarmService? = null
+
+        /** Dari dashboard: dijawab atau didiamkan di HP ini, tanpa menunggu kabar dari vest. Panggil di thread utama. */
+        fun silence() { running?.silence() }
+
         /** Cookie login dipakai bersama dengan dashboard di WebView, jadi cukup masuk sekali. */
         fun sessionCookie(baseUrl: String): String? = CookieManager.getInstance().getCookie(baseUrl)
             ?.split(";")?.map { it.trim() }?.firstOrNull { it.startsWith("guardian_session=") }

@@ -3,12 +3,12 @@ package id.guideo.core
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.concurrent.thread
 import kotlin.math.cos
 import kotlin.math.hypot
 
@@ -33,10 +33,14 @@ class WrongPasswordException : IOException("Password salah")
 
 /** Pintu HP anak di vest (sbc/guardian/api/child.py). Memblokir; panggil dari thread latar belakang. */
 class ChildApi(private val vest: Vest, private val http: VestHttp) {
-    data class Reply(val near: Boolean, val moveS: Double, val idleS: Double)
+    /** [phone]: nomor orang tua untuk tombol telepon. */
+    data class Reply(val near: Boolean, val moveS: Double, val idleS: Double, val phone: String)
+    data class Paired(val token: String, val phone: String)
 
-    fun pair(path: VestPath, password: String, name: String): String =
-        post(path, "/api/child/pair", null, JSONObject().put("password", password).put("name", name)).getString("token")
+    /** [password]: password dashboard atau kode undangan HP anak. [phone] kosong = nomor yang sudah ada di vest. */
+    fun pair(path: VestPath, password: String, name: String, phone: String = ""): Paired =
+        post(path, "/api/child/pair", null, JSONObject().put("password", password).put("name", name).put("phone", phone))
+            .let { Paired(it.getString("token"), it.optString("phone")) }
 
     /** Setelah dilepas orang tua, tidak ada lagi yang perlu dilepas dari sini. */
     fun unpair(path: VestPath, token: String, password: String) {
@@ -45,12 +49,19 @@ class ChildApi(private val vest: Vest, private val http: VestHttp) {
 
     fun location(path: VestPath, token: String, fix: Fix?, code: String?, battery: Int?): Reply {
         val r = post(path, "/api/child/location", token, body(fix, code, battery))
-        return Reply(r.getBoolean("near"), r.optDouble("move_s", 10.0), r.optDouble("idle_s", 20.0))
+        return Reply(r.getBoolean("near"), r.optDouble("move_s", 10.0), r.optDouble("idle_s", 20.0), r.optString("phone"))
     }
 
-    fun panic(path: VestPath, token: String, fix: Fix?, code: String?, battery: Int?) {
-        post(path, "/api/child/panic", token, body(fix, code, battery))
-    }
+    /** Hasilnya id kejadian; menekan lagi sebelum ditandai aman = kejadian yang sama. */
+    fun panic(path: VestPath, token: String, fix: Fix?, code: String?, battery: Int?): String =
+        post(path, "/api/child/panic", token, body(fix, code, battery)).getString("id")
+
+    fun panicOff(path: VestPath, token: String) { post(path, "/api/child/panic/off", token, JSONObject()) }
+
+    /** Suara panggilan darurat (sbc/guardian/api/call.py): biner = µ-law 16 kHz, teks = keadaan. */
+    fun call(path: VestPath, token: String, id: String, listener: WebSocketListener): WebSocket =
+        http.client(path).newBuilder().connectTimeout(8, TimeUnit.SECONDS).pingInterval(5, TimeUnit.SECONDS).build()
+            .newWebSocket(Request.Builder().url("${path.baseUrl(vest)}/ws/child/call?id=$id").header("Authorization", "Bearer $token").build(), listener)
 
     private fun body(fix: Fix?, code: String?, battery: Int?) = JSONObject().apply {
         if (fix != null) { put("lat", fix.lat); put("lon", fix.lon); put("acc_m", fix.accM); put("age_s", fix.ageS) }
@@ -86,35 +97,32 @@ interface ChildSource {
 data class ChildState(val hint: Boolean, val near: Boolean, val route: Route?, val okAt: Long?, val reason: String,
                       val revoked: Boolean = false)
 
-sealed class PanicState {
-    data object Sending : PanicState()
-    data class Retrying(val reason: String) : PanicState()
-    data object Delivered : PanicState()
-    data class Failed(val reason: String) : PanicState()
-}
-
 interface ChildListener {
     /** Nyalakan atau matikan pencarian lokasi; jauh dari vest, lokasi anak tidak diperlukan. */
     fun onNearHint(near: Boolean)
     fun onState(state: ChildState)
     fun onPanic(state: PanicState)
+    /** Nomor orang tua dari vest; dipakai saat vest tidak terjangkau. */
+    fun onPhone(number: String) {}
 }
 
-/** Mengirim lokasi HP anak selama dekat vest, dan panggilan darurat kapan saja. [run] memblokir. */
+/** Mengirim lokasi HP anak selama dekat vest. Tombol daruratnya di [panic]. [run] memblokir. */
 class ChildClient(
     private val api: ChildApi,
     private val keeper: RouteKeeper,
     private val token: String,
     private val source: ChildSource,
     private val listener: ChildListener,
+    audio: CallAudio,
     private val farEveryS: Double = 120.0,
     private val settleS: Double = 5.0,
     private val heardS: Double = 45.0,
-    private val panicWaitS: List<Long> = listOf(1, 2, 3, 5),
-    private val panicGiveUpS: Long = 600,
+    panicWaitS: List<Long> = listOf(1, 2, 3, 5),
+    panicGiveUpS: Long = 600,
 ) {
     private val events = LinkedBlockingQueue<Boolean>()     // true = jaringan berubah, periksa jalur lagi
-    private val panicking = AtomicBoolean(false)
+    val panic = PanicLine(api, keeper, token, { path -> api.panic(path, token, source.fix(), freshCode(), source.battery()) },
+        audio, listener::onPanic, panicWaitS, panicGiveUpS)
     @Volatile private var stopped = false
     @Volatile private var code: Pair<String, Long>? = null
     private var hint: Boolean? = null
@@ -124,7 +132,7 @@ class ChildClient(
     private var okAt: Long? = null
 
     fun kick() { events.offer(true) }
-    fun stop() { stopped = true; events.offer(false) }
+    fun stop() { stopped = true; events.offer(false); panic.stop() }
 
     /** Dari pemindai BLE, sering kali beberapa kali per detik. */
     fun heard(newCode: String) {
@@ -175,6 +183,7 @@ class ChildClient(
             throw IOException(if (e is java.io.InterruptedIOException) "Vest tidak menjawab" else e.message ?: "Sambungan terputus")
         }
         okAt = System.nanoTime()
+        listener.onPhone(reply.phone)
         listener.onState(ChildState(hint!!, reply.near, path.route, okAt, ""))
         if (!hint!!) return farEveryS
         nearReports++
@@ -182,37 +191,6 @@ class ChildClient(
         if (fix != null) lastSent = fix
         // vest baru memakai lokasi HP setelah dua laporan berturut-turut
         return if (fix == null || nearReports < 3) settleS else if (moved) reply.moveS else reply.idleS
-    }
-
-    /** Dicoba terus sampai vest menerima. Hasil yang dilaporkan selalu hasil sebenarnya, bukan perkiraan. */
-    fun panic() {
-        if (!panicking.compareAndSet(false, true)) return
-        thread(name = "darurat") {
-            try { sendPanic() } finally { panicking.set(false) }
-        }
-    }
-
-    private fun sendPanic() {
-        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(panicGiveUpS)
-        var tries = 0
-        listener.onPanic(PanicState.Sending)
-        while (!stopped) {
-            val reason = try {
-                // percobaan pertama memakai jalur yang sudah ada, tanpa menunggu pemeriksaan
-                val path = (if (tries == 0) keeper.state.path else null)
-                    ?: keeper.check(Mode.AUTO).let { it.path ?: throw IOException(it.reason) }
-                api.panic(path, token, source.fix(), freshCode(), source.battery())
-                return listener.onPanic(PanicState.Delivered)
-            } catch (e: RevokedException) {
-                return listener.onPanic(PanicState.Failed(e.message!!))
-            } catch (e: IOException) {
-                if (e is java.io.InterruptedIOException) "Vest tidak menjawab" else e.message ?: "Sambungan terputus"
-            }
-            if (System.nanoTime() > end) return listener.onPanic(PanicState.Failed(reason))
-            listener.onPanic(PanicState.Retrying(reason))
-            Thread.sleep(panicWaitS[minOf(tries++, panicWaitS.size - 1)] * 1000)
-        }
-        listener.onPanic(PanicState.Failed("GUIDEO dihentikan"))
     }
 
     private fun metres(a: Fix, b: Fix) =

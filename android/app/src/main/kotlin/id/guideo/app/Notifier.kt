@@ -26,6 +26,14 @@ class Notifier(private val context: Context) {
             vibrationPattern = longArrayOf(0, 600, 300, 600)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
+        // sirenenya dibunyikan Siren.kt, karena harus berulang sampai dijawab
+        channel(CALL, "Panggilan darurat", NotificationManager.IMPORTANCE_HIGH) {
+            description = "Tombol darurat anak atau teriakan minta tolong."
+            setSound(null, null)
+            enableVibration(false)
+            setBypassDnd(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
         channel(QUIET, "Alarm saat aplikasi terbuka", NotificationManager.IMPORTANCE_LOW)
         channel(LINK, "Sambungan dan panggilan darurat", NotificationManager.IMPORTANCE_DEFAULT)
         channel(SERVICE, "GUIDEO aktif", NotificationManager.IMPORTANCE_MIN)
@@ -49,6 +57,22 @@ class Notifier(private val context: Context) {
         nm.notify(a.id, ID_ALARM, n)
     }
 
+    /** Sedang berdering: layar penuh, tombol Jawab, tidak bisa digeser. */
+    fun ringing(a: Alarm) {
+        fun open(code: Int, answer: Boolean) = PendingIntent.getActivity(context, code, Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.CALL, a.id).putExtra(MainActivity.ANSWER, answer),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val silence = PendingIntent.getService(context, 12, Intent(context, AlarmService::class.java).setAction(AlarmService.SILENCE),
+            PendingIntent.FLAG_IMMUTABLE)
+        fun action(text: String, p: PendingIntent) = Notification.Action.Builder(null, text, p).build()
+        nm.notify(a.id, ID_ALARM, builder(CALL, a.title, a.body).setCategory(Notification.CATEGORY_CALL).setOngoing(true)
+            .setContentIntent(open(10, false)).setFullScreenIntent(open(10, false), true)
+            .addAction(action("Jawab", open(11, true))).addAction(action("Diamkan", silence)).build())
+    }
+
+    fun recording(title: String, ts: String) = nm.notify(ID_RECORDING, builder(LINK, "Rekaman darurat tersimpan di HP ini",
+        "$title, ${ts.substring(8, 10)}-${ts.substring(5, 7)} ${ts.substring(11, 16)}. Tidak ada yang menjawab. Dengarkan di Riwayat.").setAutoCancel(true).build())
+
     fun handled(id: String) {
         if (id != "*") return nm.cancel(id, ID_ALARM)
         nm.activeNotifications.filter { it.id == ID_ALARM }.forEach { nm.cancel(it.tag, ID_ALARM) }
@@ -57,12 +81,17 @@ class Notifier(private val context: Context) {
     fun service(text: String): Notification = builder(SERVICE, "GUIDEO aktif", text).setOngoing(true).build()
     fun updateService(text: String) = nm.notify(ID_SERVICE, service(text))
 
-    /** HP anak: hasil panggilan darurat, supaya terlihat walau aplikasi lain sedang dibuka. */
-    fun panic(s: PanicState) = when (s) {
-        PanicState.Sending -> {}
-        PanicState.Delivered -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat diterima vest", "Orang tua sedang diberi tahu.").setAutoCancel(true).build())
-        is PanicState.Retrying -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat BELUM terkirim", "Mencoba lagi… Telepon orang tua atau cari orang dewasa.").setOnlyAlertOnce(true).build())
-        is PanicState.Failed -> nm.notify(ID_PANIC, builder(LINK, "Panggilan darurat GAGAL", "Telepon orang tua atau cari orang dewasa.").build())
+    /** HP anak: keadaan panggilan darurat, supaya terlihat walau aplikasi lain sedang dibuka. */
+    fun panic(s: PanicState) {
+        val (title, text) = when (s) {
+            PanicState.Sending -> return
+            is PanicState.Retrying -> "Panggilan darurat BELUM terkirim" to "Mencoba lagi… Telepon orang tua atau cari orang dewasa."
+            is PanicState.Live -> "Darurat menyala" to (s.answeredBy?.let { "$it sedang mendengarkan." } ?: "Orang tua sedang dipanggil, suaramu direkam.")
+            is PanicState.Failed -> "Panggilan darurat GAGAL" to "Telepon orang tua atau cari orang dewasa."
+            PanicState.Off -> return nm.cancel(ID_PANIC)
+            PanicState.Ended -> "Ditandai aman" to "Orang tua sudah menandai kejadian ini aman."
+        }
+        nm.notify(ID_PANIC, builder(LINK, title, text).setOnlyAlertOnce(s.isOn).setOngoing(s is PanicState.Live).setAutoCancel(true).build())
     }
 
     fun linkLost(text: String) = nm.notify(ID_LINK, builder(LINK, "Alarm tidak bisa diterima", text).build())
@@ -73,7 +102,9 @@ class Notifier(private val context: Context) {
         private const val ID_ALARM = 2
         private const val ID_LINK = 3
         private const val ID_PANIC = 4
+        private const val ID_RECORDING = 5
         private const val ALARM = "alarm"
+        private const val CALL = "darurat"
         private const val QUIET = "alarm_senyap"
         private const val LINK = "sambungan"
         private const val SERVICE = "layanan"

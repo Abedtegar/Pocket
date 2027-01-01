@@ -1,6 +1,7 @@
 package id.guideo.core
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -9,7 +10,14 @@ import org.json.JSONObject
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
-data class Alarm(val id: String, val ts: String, val severity: Int, val title: String, val body: String, val missed: Boolean)
+data class Alarm(val id: String, val ts: String, val severity: Int, val title: String, val body: String, val missed: Boolean,
+                 val event: String = "") {
+    /** Membuka panggilan suara di vest. HARUS sama dengan TYPES di sbc/guardian/emergency.py. */
+    val isCall get() = event in setOf("panic", "help_call", "distress")
+}
+
+/** Rekaman darurat yang tidak dijawab siapa pun; [url] relatif terhadap alamat vest. */
+data class Recording(val id: String, val ts: String, val title: String, val url: String)
 
 /** Ingatan antar-restart: alarm terakhir yang diterima, supaya yang terlewat diminta ulang dan tidak ada yang ganda. */
 interface AlarmStore {
@@ -21,6 +29,10 @@ interface AlarmListener {
     fun onAlarm(alarm: Alarm)
     /** Alarm ditangani (di HP ini atau HP lain); "*" = semua. */
     fun onHandled(id: String)
+    /** Panggilan darurat [id] sedang berdering, atau sudah tidak (dijawab, selesai; id kosong = tidak ada). [on]: tombolnya masih menyala. */
+    fun onCall(id: String, ringing: Boolean, on: Boolean) {}
+    /** Dikirim ulang setiap tersambung; yang sudah tersimpan dilewati. [http] sudah memakai jalur yang sedang hidup. */
+    fun onRecording(r: Recording, http: OkHttpClient, baseUrl: String, cookie: String) {}
     fun onConnected(route: Route)
     /** [needLogin]: sesi habis atau belum pernah masuk, jadi alarm tidak akan datang sampai pengguna masuk lagi. */
     fun onDisconnected(reason: String, needLogin: Boolean)
@@ -96,7 +108,12 @@ class AlarmClient(
                         return End(false, wasConnected = connected)
                     }
                     is Ev.Opened -> if (e.id == id) { connected = true; listener.onConnected(path.route) }
-                    is Ev.Message -> if (e.id == id) handle(JSONObject(e.text))
+                    is Ev.Message -> if (e.id == id) {
+                        val m = JSONObject(e.text)
+                        if (m.optString("type") == "recording") listener.onRecording(Recording(m.getString("id"), m.getString("ts"),
+                            m.getString("title"), m.getString("url")), http.client(path), base, auth)
+                        else handle(m)
+                    }
                     is Ev.Closed -> if (e.id == id) {
                         listener.onDisconnected(e.reason, e.needLogin)
                         return End(true, wasConnected = connected)
@@ -113,9 +130,10 @@ class AlarmClient(
             // pertama kali: mulai dari sekarang, bukan dari seluruh riwayat
             "hello" -> if (store.lastTs.isEmpty()) store.lastTs = m.getString("now")
             "ack" -> listener.onHandled(m.optString("id"))
+            "call" -> listener.onCall(m.optString("id"), m.optString("phase") == "ringing", m.optBoolean("on"))
             "alarm" -> {
                 val a = Alarm(m.getString("id"), m.getString("ts"), m.optInt("severity"), m.getString("title"),
-                    m.optString("body"), m.optBoolean("missed"))
+                    m.optString("body"), m.optBoolean("missed"), m.optString("event"))
                 if (a.id !in store.seenIds) {
                     listener.onAlarm(a) // tampilkan dulu, baru dicatat: lebih baik ganda daripada hilang
                     store.seenIds = (store.seenIds + a.id).takeLast(50)
