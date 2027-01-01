@@ -22,11 +22,11 @@
 
   /** Munculkan kartunya, juga bila halaman baru dibuka setelah kejadian. */
   async function show() {
-    const id = call.id;
+    const id = call.id, was = quiet;
     if (!alarms.some((a) => a.id === id)) {
       const evs = await api("/api/events?limit=50").catch(() => []);
       const ev = evs.find((x) => x.id === id);
-      if (!ev || !call || call.id !== id) return;
+      if (!ev || !call || call.id !== id || quiet !== was) return;      // selesai atau didiamkan selama menunggu
       pushAlarm(ev);
     }
     render();
@@ -155,6 +155,7 @@
   $("#alarm-close").addEventListener("click", () => {          // sebelum pendengar di app.js menutup kartunya
     if (!mine() || !alarmTapOk()) return;
     quiet = bell();
+    note = "";
     if (want) { want = null; if (!L) App.send("call", { live: false }); }
     App.send("silence", { id: call.id });
     leave();
