@@ -7,6 +7,8 @@ import time
 import uuid
 from typing import Callable
 
+from ..state import HR_STALE_S
+
 log = logging.getLogger(__name__)
 
 SEVERITY = {
@@ -85,8 +87,8 @@ class EventEngine:
         ev_id = uuid.uuid4().hex[:12]
         loc = self.location()
         data = dict(data or {})
-        hr = self.state.get("hr")
-        if hr.get("finger") and hr.get("bpm"):
+        hr = self.state.live_hr(float(self.cfg.get("heart_rate.stale_s", HR_STALE_S)))
+        if hr and hr.get("finger") and hr.get("bpm"):
             data.setdefault("bpm", hr["bpm"])
         if loc["loc_age_s"] is not None:
             data["loc_age_s"] = loc["loc_age_s"]

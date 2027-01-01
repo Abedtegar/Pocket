@@ -1,6 +1,7 @@
 import asyncio
 import shutil
 import struct
+import time
 import wave
 from zoneinfo import ZoneInfo
 
@@ -227,7 +228,7 @@ def test_condition_rule_sustain_edge_cooldown(tmp_path):
                "inputs": {"COND": {"block": cmp("GT", sensor("bpm"), num(110))}, "DO": {"block": snd("hr.wav")}}}
         eng, run, sp, tg, state, _ = await make(tmp_path, True, ws(when_event("panic", {
             "type": "guardian_notify_event"}), hat))
-        state.update("hr", bpm=130, finger=True)
+        state.update("hr", bpm=130, finger=True, ts=time.time())
         assert run.tick(0) == [] and run.tick(4) == []
         assert run.tick(5) == ["c1"]
         assert run.tick(20) == []                     # masih benar: tidak memicu berulang
@@ -365,3 +366,18 @@ def test_enhance_idempotent_on_loud_sound(tmp_path):
     first = lib.reenhance("custom:keras")
     again = lib.reenhance("custom:keras")
     assert first["lufs_after"] >= -10.5 and again["gain_db"] == 0
+
+
+def test_stale_hr_is_not_used(tmp_path):
+    """Sensor putus: detak terakhir tidak boleh ikut ke event, teks, maupun aturan."""
+    async def main():
+        eng, run, _, _, state, _ = await make(tmp_path)
+        state.update("hr", bpm=135, finger=True, ts=time.time())
+        assert (await eng.emit("panic", force=True))["data"]["bpm"] == 135
+        assert run.sensor_number("bpm") == 135 and run.sensor_bool("finger")
+        state.update("hr", ts=time.time() - 31)
+        ev = await eng.emit("panic", force=True)
+        assert "bpm" not in ev["data"]
+        assert run.sensor_number("bpm") == 0 and not run.sensor_bool("finger")
+        assert run.template_vars(ev)["bpm"] == "-"
+    asyncio.run(main())

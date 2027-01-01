@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 
 VIEW_TIMEOUT_S = 3.0
+DETS_STALE_S = 3.0  # tanpa frame baru selama ini, deteksi terakhir dianggap tidak berlaku
 THERMAL_CHECK_S = 5.0
 
 
@@ -84,6 +85,7 @@ class VisionPipeline(threading.Thread):
         self._temporal = TemporalFilter(cfg.get("vision.temporal_n", 3), cfg.get("vision.temporal_m", 5))
         self._fps = 0.0
         self._last_done = 0.0
+        self._dets_at: float | None = None  # monotonic; hasil deteksi terakhir yang masih tercatat di state
         self._last_view = 0.0  # monotonic; terakhir kali ada yang mengambil JPEG
         self.thermal = ThermalGovernor()
 
@@ -126,12 +128,24 @@ class VisionPipeline(threading.Thread):
         except Exception:
             log.exception("on_dets gagal")
 
+    def _clear_dets(self) -> None:
+        """Hapus deteksi terakhir (state, kotak di web, riwayat temporal) saat tak ada lagi frame yang mendukungnya."""
+        self._dets_at = None
+        self._temporal.reset()
+        self.state.update("vision", detections=[])
+        self._send_dets([], 0, 0, set())
+
+    def _expire_dets(self, now: float) -> None:
+        if self._dets_at is not None and now - self._dets_at > DETS_STALE_S:
+            self._clear_dets()
+
     # ---- loop ----
     def run(self) -> None:
         last_seq = -1
         last_t = 0.0
         while not self._stop.is_set():
             jpeg, ts, seq = self.reader.wait_new(last_seq, timeout=1.0)
+            self._expire_dets(time.monotonic())
             if jpeg is None or seq == last_seq:
                 continue
             max_fps = self.thermal.max_fps(self.cfg, float(self.cfg.get("vision.max_fps", 5) or 5),
@@ -146,7 +160,7 @@ class VisionPipeline(threading.Thread):
             if self._paused.is_set():
                 # saat merekam dataset: tidak decode/deteksi, cukup teruskan JPEG mentah untuk pratinjau
                 self._store(jpeg, jpeg)
-                self._send_dets([], 0, 0, set())
+                self._clear_dets()
                 continue
             try:
                 self._process(jpeg)
@@ -200,5 +214,6 @@ class VisionPipeline(threading.Thread):
         self.state.update("vision", fps=round(self._fps, 2), thermal_throttled=self.thermal.throttled,
                           latency_ms={k: round(v, 1) for k, v in lat.items()},
                           detections=dets[:10], error=None)
+        self._dets_at = time.monotonic()
         if passed and best is not None and proc_bytes:
             self.on_trigger(best, proc_bytes)

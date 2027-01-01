@@ -16,6 +16,7 @@ from datetime import datetime
 
 from ..engine.rules import SustainTracker
 from ..outputs.telegram import TITLES
+from ..state import HR_STALE_S
 from . import blocks as B
 
 log = logging.getLogger(__name__)
@@ -332,7 +333,7 @@ class AutomationRunner:
     def sensor_number(self, key: str):
         st = self.state
         if key == "bpm":
-            hr = st.get("hr")
+            hr = self._live_hr()
             return float(hr.get("bpm") or 0) if hr.get("finger") else 0.0
         if key == "battery_pct":
             return st.value("power", "pct")
@@ -356,7 +357,7 @@ class AutomationRunner:
     def sensor_bool(self, key: str) -> bool:
         st = self.state
         if key == "finger":
-            return bool(st.value("hr", "finger"))
+            return bool(self._live_hr().get("finger"))
         if key == "glasses_online":
             return bool(st.value("glasses", "online"))
         if key == "gps_fix":
@@ -368,6 +369,9 @@ class AutomationRunner:
         if key == "object_detected":
             return self._best_detection() > 0
         raise StopRule(f"sensor tidak dikenal: {key}")
+
+    def _live_hr(self) -> dict:
+        return self.state.live_hr(float(self.cfg.get("heart_rate.stale_s", HR_STALE_S))) or {}
 
     def _best_detection(self) -> float:
         targets = set(self.cfg.get("vision.classes", []) or [])
@@ -392,7 +396,7 @@ class AutomationRunner:
             lat, lon = ev["lat"], ev["lon"]
         else:
             lat, lon = loc["lat"], loc["lon"]
-        hr = self.state.get("hr")
+        hr = self._live_hr()
         bpm = data.get("bpm") or (hr.get("bpm") if hr.get("finger") else None)
         pct = data.get("pct", self.state.value("power", "pct"))
         title = data.get("title") or (TITLES.get(ev["type"], ev["type"]) if ev else "")

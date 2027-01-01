@@ -184,3 +184,55 @@ def test_names_from_onnx_metadata_when_config_mismatch():
     det._names_cfg = det.names = ["a", "b"]  # config cocok jumlahnya -> config menang
     det._resolve_names(2)
     assert det.names == ["a", "b"]
+
+
+@pytest.mark.parametrize("cause", ["stream_putus", "dijeda"])
+def test_last_detection_cleared_without_new_frames(monkeypatch, cause):
+    """Stream putus / pipeline dijeda: deteksi terakhir tidak boleh terus dianggap ada."""
+    import time
+    import cv2
+    from guardian.vision import pipeline as pl
+    from guardian.state import State
+
+    monkeypatch.setattr(pl, "DETS_STALE_S", 0.05)
+    jpeg = cv2.imencode(".jpg", np.zeros((48, 64, 3), np.uint8))[1].tobytes()
+
+    class _Det:
+        def detect(self, img, conf, iou):
+            return [{"label": "pisau", "conf": 0.9, "box": [1, 2, 3, 4]}], {"infer": 1.0}
+
+    class _Reader:
+        seq = 1
+
+        def wait_new(self, last_seq, timeout):
+            time.sleep(0.01)
+            return jpeg, 0.0, self.seq
+
+        def latest(self):
+            return jpeg, 0.0, self.seq
+
+    state, sent, reader = State(), [], _Reader()
+    p = pl.VisionPipeline(_Cfg({"vision.max_fps": 1000, "vision.thermal.enabled": False}), state, reader=reader,
+                          preprocessor=Preprocessor(PreprocessConfig()), detector=_Det(),
+                          on_trigger=lambda *a: None, on_dets=sent.append)
+
+    def wait(cond):
+        end = time.monotonic() + 3
+        while not cond() and time.monotonic() < end:
+            time.sleep(0.005)
+        return cond()
+
+    if cause == "dijeda":
+        monkeypatch.setattr(pl, "DETS_STALE_S", 60)
+    p.start()
+    try:
+        assert wait(lambda: sent and sent[0]["dets"])
+        if cause == "dijeda":
+            p.pause(True)
+            reader.seq = 2
+        assert wait(lambda: sent[-1]["dets"] == [])
+        assert state.value("vision", "detections") == []
+        assert not any(p._temporal._hits)
+    finally:
+        p.stop()
+        p.join(2)

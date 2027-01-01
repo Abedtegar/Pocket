@@ -6,6 +6,8 @@ import threading
 import time
 from typing import Any
 
+HR_STALE_S = 30.0  # detak lebih tua dari ini bukan detak saat ini (sama dengan HR_STALE_S di web/app.js)
+
 
 class State:
     def __init__(self) -> None:
@@ -53,6 +55,12 @@ class State:
     def value(self, section: str, key: str, default: Any = None) -> Any:
         with self._lock:
             return self._d.get(section, {}).get(key, default)
+
+    def live_hr(self, max_age_s: float = HR_STALE_S) -> dict[str, Any] | None:
+        """Data detak bila masih baru; None bila belum pernah ada atau basi (sensor mati/putus)."""
+        hr = self.get("hr")
+        ts = hr.get("ts")
+        return hr if ts is not None and time.time() - ts <= max_age_s else None
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         with self._lock:

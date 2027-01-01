@@ -85,6 +85,7 @@ heart_rate:
   low_bpm: 45
   sustain_s: 10
   require_finger: true
+  stale_s: 30              # detak lebih tua dari ini tidak dipakai (event, Telegram, otomasi)
 
 gps:
   enabled: true
