@@ -1,6 +1,6 @@
 /* Service worker: cache aset statis + notifikasi HP (Web Push). Data (/api, /ws, /snapshots, /audio) selalu live. */
-const CACHE = "guideo-v26";
-const ASSETS = ["/", "/index.html", "/app.js?v=22", "/style.css?v=16", "/manifest.webmanifest", "/automation.js?v=12", "/voice.js?v=1", "/talk.js?v=11", "/listen.js?v=3", "/call.js?v=2", "/devices.js?v=3", "/automation-default.json", "/talk-worklet.js",
+const CACHE = "guideo-v27";
+const ASSETS = ["/", "/index.html", "/app.js?v=23", "/style.css?v=17", "/manifest.webmanifest", "/automation.js?v=13", "/voice.js?v=1", "/talk.js?v=11", "/listen.js?v=3", "/call.js?v=2", "/devices.js?v=4", "/automation-default.json", "/talk-worklet.js",
   "/vendor/leaflet-1.9.4/leaflet.js", "/vendor/leaflet-1.9.4/leaflet.css", "/fonts/inter-latin.woff2",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -39,7 +39,7 @@ self.addEventListener("fetch", (e) => {
   );
 });
 
-// ---- Notifikasi HP: dikirim pocket device untuk setiap event yang memunculkan pop-up alarm ----
+// ---- Notifikasi HP: dikirim vest untuk setiap event yang memunculkan pop-up alarm ----
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : "" }; }
@@ -72,7 +72,7 @@ self.addEventListener("notificationclick", (e) => {
   })());
 });
 
-// Browser mengganti langganan (jarang): daftarkan yang baru ke pocket device
+// Browser mengganti langganan (jarang): daftarkan yang baru ke vest
 self.addEventListener("pushsubscriptionchange", (e) => {
   e.waitUntil((async () => {
     const key = e.oldSubscription && e.oldSubscription.options.applicationServerKey;

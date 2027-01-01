@@ -79,6 +79,7 @@ class ChildApi(private val vest: Vest, private val http: VestHttp) {
                 r.isSuccessful -> JSONObject(text)
                 r.code == 401 && token != null -> throw RevokedException()
                 r.code == 403 -> throw WrongPasswordException()
+                r.code == 400 -> throw IOException(JSONObject(text).optString("detail"))
                 r.code == 404 -> throw IOException("Program di vest belum mendukung HP anak, perbarui dulu")
                 else -> throw IOException("Vest menjawab galat ${r.code}")
             }

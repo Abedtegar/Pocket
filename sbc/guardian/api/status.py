@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 
+from ..engine.rules import faults
 from ..sysinfo import host_stats
 
 
@@ -47,6 +48,7 @@ def build_status(ctx) -> dict:
                 "modem": {k: v for k, v in st["modem"].items() if k != "ts"},
                 "speed": {**{k: v for k, v in st["speed"].items() if k != "ts"}, "age_s": _age(st["speed"]["ts"])}},
         "alarm": st["alarm"],
+        "faults": {k: text for k, (bad, text) in faults(ctx.cfg, st).items() if bad},
         "recorder": st["recorder"],
         "talk": {"active": st["talk"]["active"], "seconds": _age(st["talk"]["since"])},
         "host": host_stats(),

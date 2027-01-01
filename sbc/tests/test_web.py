@@ -95,3 +95,34 @@ def test_pages_and_assets_served(tmp_path, page, js):
             r = c.get(path)
             assert r.status_code == 200, path
             assert ("immutable" in r.headers["cache-control"]) == path.startswith("/vendor/")
+
+
+def test_every_field_has_a_label():
+    """Pembaca layar membaca label; tulisan contoh (placeholder) saja tidak cukup."""
+    html = read("index.html")
+    linked = set(re.findall(r'<label[^>]* for="([^"]+)"', html))
+    inside = "".join(re.findall(r"<label\b.*?</label>", html, re.S))
+    for tag in re.findall(r"<(?:input|select|textarea)\b[^>]*>", html):
+        field = re.search(r'id="([^"]+)"', tag)
+        ok = "aria-label" in tag or tag in inside or (field and field.group(1) in linked) or 'type="hidden"' in tag
+        assert ok, f"tanpa label: {tag}"
+
+
+def test_no_emoji_as_icons():
+    """Ikon dari satu set SVG; emoji dan simbol tampil berbeda di tiap HP."""
+    for name in ["index.html", *SCRIPTS]:
+        found = re.findall("[\u2600-\u27bf\u25a0-\u25ff\u23e9-\u23ff\u26f6\U0001f000-\U0001faff]", read(name))
+        assert not found, (name, found)
+
+
+def test_status_lists_broken_parts(tmp_path):
+    """Halaman Detail menaruh yang rusak di atas; kalimatnya dari vest."""
+    from guardian.api.status import build_status
+    ctx = AppContext(cfg=Config({"_root": str(tmp_path), "web": {}, "power": {"enabled": True}}), state=State(), bus=None, db=None, snapshots=None)
+    ctx.state.update("panic", enabled=True, ok=False)
+    ctx.state.update("power", level="unknown")
+    faults = build_status(ctx)["faults"]
+    assert set(faults) >= {"button", "power"} and "Tombol darurat" in faults["button"]
+    ctx.state.update("panic", ok=True)
+    ctx.state.update("power", level="normal", pct=80)
+    assert not {"button", "power"} & set(build_status(ctx)["faults"])

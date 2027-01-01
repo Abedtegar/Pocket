@@ -18,9 +18,11 @@
     try { const d = JSON.parse(e.message); return d; } catch (_) { return { errors: [e.message] }; }
   };
 
+  const ownSound = (s) => s.id.startsWith("custom:");        // katalog aturan hanya membawa id dan label
+
   // ---------------- definisi blok ----------------
   function soundOptions() {
-    const opts = AU.sounds.map((s) => [(s.builtin ? "" : "★ ") + s.label, s.id]);
+    const opts = AU.sounds.map((s) => [s.label + (ownSound(s) ? " (buatan sendiri)" : ""), s.id]);
     for (const id of AU.refSounds) if (!AU.sounds.some((s) => s.id === id)) opts.push([`(hilang) ${id}`, id]);
     return opts.length ? opts : [["(belum ada suara)", "test.wav"]];
   }
@@ -85,41 +87,41 @@
     } };
 
     B.guardian_play_sound = { init() {
-      this.appendDummyInput().appendField("🔊 putar").appendField(new F.FieldDropdown(soundOptions), "SOUND")
+      this.appendDummyInput().appendField("putar suara").appendField(new F.FieldDropdown(soundOptions), "SOUND")
         .appendField("prioritas").appendField(new F.FieldDropdown(pairs(cat.priorities)), "PRIORITY");
       stmt(this, C_ACTION, "Prioritas lebih tinggi menyela suara yang sedang diputar. Tambah suara di Pustaka suara.");
     } };
     B.guardian_stop_sound = { init() {
-      this.appendDummyInput().appendField("🔇 hentikan suara");
+      this.appendDummyInput().appendField("hentikan suara");
       stmt(this, C_ACTION, "Hentikan suara yang sedang diputar dan kosongkan antrean.");
     } };
     B.guardian_set_alarm = { init() {
-      this.appendDummyInput().appendField("🚨 nyalakan alarm (sampai ditangani)");
+      this.appendDummyInput().appendField("nyalakan alarm (sampai ditangani)");
       stmt(this, C_ACTION, "Sama seperti alarm default: pop-up alarm di aplikasi sampai ditandai ditangani.");
     } };
     B.guardian_wait = { init() {
-      this.appendDummyInput().appendField("⏱ tunggu").appendField(new F.FieldNumber(2, 0, 300), "SECONDS").appendField("detik");
+      this.appendDummyInput().appendField("tunggu").appendField(new F.FieldNumber(2, 0, 300), "SECONDS").appendField("detik");
       stmt(this, C_ACTION, "Jeda sebelum aksi berikutnya (total maks 300 detik per aturan).");
     } };
     B.guardian_record_event = { init() {
-      this.appendDummyInput().appendField("📝 catat event").appendField(new F.FieldTextInput("Judul event"), "TITLE")
+      this.appendDummyInput().appendField("catat kejadian").appendField(new F.FieldTextInput("Judul event"), "TITLE")
         .appendField("tingkat").appendField(new F.FieldDropdown([["1 info", "1"], ["2 penting", "2"], ["3 darurat", "3"]]), "LEVEL");
       stmt(this, C_ACTION, "Simpan ke Riwayat + muncul di aplikasi. Setelah ini 'kirim notifikasi event' memakai event ini. " + tplHelp);
     } };
     B.guardian_notify_event = { init() {
-      this.appendDummyInput().appendField("✉ kirim notifikasi event (teks + foto + lokasi)");
+      this.appendDummyInput().appendField("kirim notifikasi event (teks + foto + lokasi)");
       stmt(this, C_TG, "Notifikasi Telegram standar seperti sistem default.");
     } };
     B.guardian_telegram_text = { init() {
-      this.appendDummyInput().appendField("✉ Telegram teks").appendField(new F.FieldTextInput("⚠️ {event} pukul {jam}, lokasi {maps}"), "TEXT");
+      this.appendDummyInput().appendField("Telegram teks").appendField(new F.FieldTextInput("{event} pukul {jam}, lokasi {maps}"), "TEXT");
       stmt(this, C_TG, tplHelp);
     } };
     B.guardian_telegram_photo = { init() {
-      this.appendDummyInput().appendField("📷 Telegram foto kamera, keterangan").appendField(new F.FieldTextInput("{event} {waktu}"), "TEXT");
+      this.appendDummyInput().appendField("Telegram foto kamera, keterangan").appendField(new F.FieldTextInput("{event} {waktu}"), "TEXT");
       stmt(this, C_TG, "Foto dari kamera vest saat ini. " + tplHelp);
     } };
     B.guardian_send_location = { init() {
-      this.appendDummyInput().appendField("📍 Telegram lokasi GPS");
+      this.appendDummyInput().appendField("Telegram lokasi GPS");
       stmt(this, C_TG, "Kirim titik lokasi terakhir.");
     } };
   }
@@ -183,16 +185,19 @@
   }
 
   function showWarnings(warnings, errors) {
-    $("#au-warn").innerHTML = (errors || []).map((e) => `<div class="err-box">✖ ${esc(e)}</div>`).join("")
-      + (warnings || []).map((w) => `<div class="warn-box">⚠ ${esc(w)}</div>`).join("");
+    $("#au-warn").innerHTML = (errors || []).map((e) => `<div class="err-box">Salah: ${esc(e)}</div>`).join("")
+      + (warnings || []).map((w) => `<div class="warn-box">Perhatian: ${esc(w)}</div>`).join("");
   }
 
   function setMsg(t) { $("#au-msg").textContent = t; }
 
   async function loadFromServer() {
     let d;
-    try { d = await api("/api/automation"); AU.saved = true; }
-    catch (e) {
+    try {
+      if (!online) throw new Error("Vest offline");       // jangan menunggu: aturan di vest dimuat begitu tersambung
+      d = await api("/api/automation");
+      AU.saved = true;
+    } catch (e) {
       if (online || AU.ws) throw e;
       // vest offline: editor tetap bisa dicoba dengan template bawaan
       d = await (await fetch("/automation-default.json")).json();
@@ -221,7 +226,7 @@
       });
       // editor berada di dalam layar yang bisa digulir: beri tahu Blockly agar posisi sentuh tetap tepat
       $("#tab-automation").addEventListener("scroll", () => { Blockly.hideChaff(); AU.ws.updateInverseScreenCTM(); }, { passive: true });
-      AU.ws.addChangeListener((e) => { if (!e.isUiEvent && !AU.loadingWs) { AU.dirty = true; setMsg("ada perubahan belum disimpan"); } });
+      AU.ws.addChangeListener((e) => { if (!e.isUiEvent && !AU.loadingWs) { AU.dirty = true; setMsg("Ada perubahan yang belum disimpan."); } });
     }
     AU.loadingWs = true;
     Blockly.Events.disable(); // event Blockly tiba belakangan: tanpa ini langsung dianggap "belum disimpan"
@@ -232,8 +237,8 @@
     AU.loadingWs = false;
     AU.dirty = false;
     showWarnings(d.warnings, d.errors);
-    setMsg(!AU.saved ? "vest offline: ini template bawaan, bukan aturan yang tersimpan di vest" : d.is_default ? "template default (belum pernah diubah)" : "tersimpan");
-    if (!d.active && d.enabled && d.errors && d.errors.length) setMsg("aturan tersimpan rusak → sistem default dipakai");
+    setMsg(!AU.saved ? "Vest offline. Ini template bawaan, bukan aturan yang tersimpan di vest." : d.is_default ? "Template bawaan, belum pernah diubah." : "Tersimpan di vest.");
+    if (!d.active && d.enabled && d.errors && d.errors.length) setMsg("Aturan yang tersimpan rusak, jadi sistem bawaan yang dipakai.");
   }
 
   async function save(enabledOverride) {
@@ -244,20 +249,22 @@
       setMsg(online ? "Belum tersimpan. Tekan Batalkan dulu untuk memuat aturan yang ada di vest." : "Vest offline, belum tersimpan. Susunan blok tetap ada selama aplikasi tidak ditutup.");
       return;
     }
-    setMsg("menyimpan…");
-    try {
-      const body = { enabled, workspace: Blockly.serialization.workspaces.save(AU.ws) };
-      const d = await api("/api/automation", { method: "PUT", body });
-      AU.enabled = d.enabled; AU.dirty = false;
-      $("#au-enabled").checked = d.enabled;
-      showWarnings(d.warnings, []);
-      setMsg(`tersimpan ✓ — ${d.enabled ? "aturan kustom AKTIF" : "nonaktif, sistem default dipakai"} (${d.rules} aturan)`);
-    } catch (e) {
-      const d = apiErr(e);
-      $("#au-enabled").checked = AU.enabled;
-      showWarnings(d.warnings, d.errors || [String(e.message)]);
-      setMsg("gagal disimpan, perbaiki kesalahan di atas");
-    }
+    setMsg("Menyimpan…");
+    await once(["#au-save", "#au-revert", "#au-reset"].map($), async () => {
+      try {
+        const body = { enabled, workspace: Blockly.serialization.workspaces.save(AU.ws) };
+        const d = await api("/api/automation", { method: "PUT", body });
+        AU.enabled = d.enabled; AU.dirty = false;
+        $("#au-enabled").checked = d.enabled;
+        showWarnings(d.warnings, []);
+        setMsg(`Tersimpan. ${d.enabled ? `${d.rules} aturan di bawah yang dijalankan.` : "Aturan di bawah tidak aktif, sistem bawaan yang dijalankan."}`);
+      } catch (e) {
+        const d = apiErr(e), wrong = e.message.startsWith("{");      // vest menolak isinya; selain itu soal sambungan
+        $("#au-enabled").checked = AU.enabled;
+        showWarnings(d.warnings, wrong ? d.errors || [errText(e)] : []);
+        setMsg(wrong ? "Belum tersimpan. Perbaiki yang salah di bawah ini dulu." : `Gagal menyimpan: ${errText(e)}.`);
+      }
+    });
   }
 
   // ---------------- log ----------------
@@ -267,8 +274,8 @@
       const rows = await api("/api/automation/log");
       $("#au-log").innerHTML = rows.length ? rows.map((r) => `<div class="log-row">
         <b>${esc(r.ts.slice(11, 19))}</b> ${esc(r.rule)}${r.event ? ` <span class="muted">(${esc(r.event)})</span>` : ""}<br>
-        ${esc((r.actions || []).join(" → ") || "-")}${r.error ? `<div class="err">✖ ${esc(r.error)}</div>` : ""}</div>`).join("")
-        : "belum ada aturan yang dijalankan";
+        ${esc((r.actions || []).join(" → ") || "-")}${r.error ? `<div class="err">Gagal: ${esc(r.error)}</div>` : ""}</div>`).join("")
+        : "Belum ada aturan yang dijalankan";
     } catch (_) { /* abaikan */ }
   }
 
@@ -276,14 +283,14 @@
   async function loadSounds() {
     try {
       AU.sounds = await api("/api/sounds");
-      const fmt = (s) => (s.duration_s != null ? `${s.duration_s.toFixed(1)} s` : "");
+      const fmt = (s) => (s.duration_s != null ? `${num(s.duration_s)} s` : "");
       const btn = (act, s, title, ic) => `<button type="button" class="icon-btn" data-act="${act}" data-id="${esc(s.id)}" aria-label="${title}" title="${title}">${icon(ic)}</button>`;
       $("#snd-list").innerHTML = AU.sounds.map((s) => `<div class="sound">
-        <div><p class="sound__name">${s.builtin ? "" : "★ "}${esc(s.label)}</p><p class="sound__dur">${fmt(s)}</p></div>
-        <div class="sound__actions">${btn("preview", s, "Dengar di HP ini", "play")}${btn("device", s, "Putar di speaker perangkat", "speaker")}${
+        <div><p class="sound__name">${esc(s.label)}</p><p class="sound__dur">${[fmt(s), ownSound(s) ? "buatan sendiri" : ""].filter(Boolean).join(" · ")}</p></div>
+        <div class="sound__actions">${btn("preview", s, "Dengar di HP ini", "play")}${btn("device", s, "Putar di speaker vest", "speaker")}${
           s.builtin ? "" : btn("loud", s, "Keraskan", "loud") + btn("del", s, "Hapus", "trash")}</div>
       </div>`).join("") || `<p class="empty">Belum ada suara.</p>`;
-    } catch (e) { $("#snd-list").innerHTML = `<p class="empty">${online ? "Gagal dimuat: " + esc(e.message) : "Daftar suara tampil setelah vest tersambung."}</p>`; }
+    } catch (e) { $("#snd-list").innerHTML = `<p class="empty">${online ? "Gagal dimuat: " + esc(errText(e)) : "Daftar suara tampil setelah vest tersambung."}</p>`; }
   }
 
   $("#snd-list").addEventListener("click", async (e) => {
@@ -293,19 +300,19 @@
     if (b.dataset.act === "preview") {
       const p = $("#snd-player");
       p.src = `/api/sounds/${encodeURIComponent(id)}/file`;
-      p.play().catch((err) => { msg.textContent = "tidak bisa diputar: " + err.message; });
+      p.play().catch((err) => { msg.textContent = "Tidak bisa diputar: " + err.message; });
     } else if (b.dataset.act === "device") {
-      msg.textContent = "memutar di perangkat…";
-      try { const r = await api(`/api/sounds/${encodeURIComponent(id)}/play`, { method: "POST" }); msg.textContent = `diputar di perangkat (${r.duration_s} s)`; }
-      catch (err) { msg.textContent = "gagal: " + err.message; }
+      msg.textContent = "Memutar di vest…";
+      try { const r = await api(`/api/sounds/${encodeURIComponent(id)}/play`, { method: "POST" }); msg.textContent = `Diputar di vest, ${num(r.duration_s)} s.`; }
+      catch (err) { msg.textContent = "Gagal: " + errText(err); }
     } else if (b.dataset.act === "loud") {
-      msg.textContent = "mengeraskan…";
-      try { const r = await api(`/api/sounds/${encodeURIComponent(id)}/enhance`, { method: "POST" }); msg.textContent = "dikeraskan: " + loudTxt(r); await loadSounds(); }
-      catch (err) { msg.textContent = "gagal: " + err.message; }
+      msg.textContent = "Mengeraskan…";
+      try { const r = await api(`/api/sounds/${encodeURIComponent(id)}/enhance`, { method: "POST" }); msg.textContent = "Dikeraskan: " + loudTxt(r); await loadSounds(); }
+      catch (err) { msg.textContent = "Gagal: " + errText(err); }
     } else if (b.dataset.act === "del") {
       if (!confirm(`Hapus suara "${id.replace("custom:", "")}"?`)) return;
-      try { await api(`/api/sounds/${encodeURIComponent(id)}`, { method: "DELETE" }); msg.textContent = "dihapus"; await loadSounds(); }
-      catch (err) { msg.textContent = "gagal: " + (apiErr(err).errors || [err.message])[0]; }
+      try { await api(`/api/sounds/${encodeURIComponent(id)}`, { method: "DELETE" }); msg.textContent = "Dihapus."; await loadSounds(); }
+      catch (err) { msg.textContent = "Gagal: " + (apiErr(err).errors || [errText(err)])[0]; }
     }
   });
 
@@ -317,13 +324,13 @@
 
   async function uploadSound(name, blob) {
     const msg = $("#snd-msg");
-    if (!name) { msg.textContent = "isi nama suara dulu"; return false; }
-    msg.textContent = "mengunggah & mengonversi…";
+    if (!name) { msg.textContent = "Isi nama suara dulu"; return false; }
+    msg.textContent = "Mengunggah dan mengonversi…";
     const r = await fetch(`/api/sounds?name=${encodeURIComponent(name)}`, { method: "POST", body: blob,
       credentials: "same-origin", headers: { "Content-Type": blob.type || "application/octet-stream" } });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { msg.textContent = "gagal: " + (d.detail || r.status); return false; }
-    msg.textContent = `tersimpan sebagai "${d.label}" (${d.duration_s} s, ${loudTxt(d) || "tanpa penguatan"}) — pilih di blok 🔊 putar`;
+    if (!r.ok) { msg.textContent = "Gagal: " + (d.detail || r.status); return false; }
+    msg.textContent = `Tersimpan sebagai "${d.label}" (${num(d.duration_s)} s, ${loudTxt(d) || "tanpa penguatan"}). Pilih di blok "putar suara".`;
     await loadSounds();
     return true;
   }
@@ -334,7 +341,7 @@
   });
   $("#snd-upload").addEventListener("click", async () => {
     const f = $("#snd-file").files[0];
-    if (!f) { $("#snd-msg").textContent = "pilih file audio dulu"; return; }
+    if (!f) { $("#snd-msg").textContent = "Pilih file audio dulu"; return; }
     if (await uploadSound($("#snd-name").value.trim(), f)) { $("#snd-file").value = ""; $("#snd-name").value = ""; }
   });
 
@@ -343,7 +350,7 @@
   $("#snd-rec").addEventListener("click", async () => {
     const msg = $("#snd-msg");
     if (REC.rec && REC.rec.state === "recording") { REC.rec.stop(); return; }
-    if (!navigator.mediaDevices || !window.MediaRecorder) { msg.textContent = "browser ini tidak mendukung rekam (buka lewat https)"; return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) { msg.textContent = "Browser ini tidak bisa merekam. Buka lewat alamat https."; return; }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       REC.chunks = []; REC.blob = null;
@@ -356,36 +363,37 @@
         const pv = $("#snd-rec-preview");
         pv.src = URL.createObjectURL(REC.blob); pv.classList.remove("hidden");
         $("#snd-rec-save").classList.remove("hidden");
-        $("#snd-rec").textContent = "● Rekam ulang";
-        msg.textContent = "dengarkan hasilnya, isi nama, lalu Simpan rekaman";
+        setBtn($("#snd-rec"), "rec", "Rekam ulang");
+        msg.textContent = "Dengarkan hasilnya, isi nama, lalu tekan Simpan rekaman.";
       };
       REC.rec.start();
       REC.t0 = Date.now();
-      $("#snd-rec").textContent = "■ Stop";
+      setBtn($("#snd-rec"), "stop", "Stop");
       REC.timer = setInterval(() => {
         const s = (Date.now() - REC.t0) / 1000;
         $("#snd-rec-time").textContent = s.toFixed(0) + " s";
         if (s >= 60) REC.rec.stop();
       }, 250);
-      msg.textContent = "merekam… (maks 60 detik)";
-    } catch (e) { msg.textContent = "mikrofon tidak bisa dibuka: " + e.message; }
+      msg.textContent = "Merekam, paling lama 60 detik…";
+    } catch (e) { msg.textContent = "Mikrofon tidak bisa dibuka: " + e.message; }
   });
   $("#snd-rec-save").addEventListener("click", async () => {
     if (!REC.blob) return;
     if (await uploadSound($("#snd-name").value.trim() || "rekaman_" + Date.now() % 100000, REC.blob)) {
       $("#snd-rec-save").classList.add("hidden"); $("#snd-rec-preview").classList.add("hidden");
-      $("#snd-rec-time").textContent = ""; $("#snd-rec").textContent = "● Rekam"; $("#snd-name").value = ""; REC.blob = null;
+      $("#snd-rec-time").textContent = ""; setBtn($("#snd-rec"), "rec", "Rekam"); $("#snd-name").value = ""; REC.blob = null;
     }
   });
 
   // ---------------- tombol ----------------
   $("#au-save").addEventListener("click", () => save());
   $("#au-tidy").addEventListener("click", () => { if (AU.ws) { AU.ws.cleanUp(); AU.ws.scrollCenter(); } });
-  $("#au-full").addEventListener("click", () => {
-    const on = $("#blockly-wrap").classList.toggle("full");
-    $("#au-full").textContent = on ? "✕ Tutup layar penuh" : "⛶ Layar penuh";
+  const setFull = (on) => {
+    $("#blockly-wrap").classList.toggle("full", on);
+    setBtn($("#au-full"), on ? "close" : "full", on ? "Tutup layar penuh" : "Layar penuh");
     if (AU.ws) setTimeout(() => Blockly.svgResize(AU.ws), 50);
-  });
+  };
+  $("#au-full").addEventListener("click", () => setFull(!$("#blockly-wrap").classList.contains("full")));
   $("#au-enabled").addEventListener("change", () => {
     const on = $("#au-enabled").checked;
     if (!AU.ws) return;
@@ -396,12 +404,12 @@
   });
   $("#au-revert").addEventListener("click", async () => {
     if (AU.dirty && !confirm("Buang perubahan yang belum disimpan?")) return;
-    await loadFromServer();
+    await loadFromServer().catch((e) => setMsg(`Gagal memuat: ${errText(e)}.`));
   });
   $("#au-reset").addEventListener("click", async () => {
     if (!confirm("Ganti semua blok dengan template default? Aturan kustom Anda akan hilang.")) return;
-    try { await api("/api/automation/reset", { method: "POST" }); await loadFromServer(); setMsg("direset ke template default ✓"); }
-    catch (e) { setMsg("gagal: " + e.message); }
+    try { await api("/api/automation/reset", { method: "POST" }); await loadFromServer(); setMsg("Kembali ke template bawaan."); }
+    catch (e) { setMsg(`Gagal: ${errText(e)}.`); }
   });
   window.addEventListener("beforeunload", (e) => { if (AU.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
@@ -417,7 +425,7 @@
       else Blockly.svgResize(AU.ws);
     } catch (e) {
       const l = $("#blockly-loading");
-      if (l) l.textContent = "Editor blok gagal dimuat: " + e.message + "";
+      if (l) l.textContent = "Editor blok gagal dimuat: " + errText(e);
     }
   };
 })();

@@ -38,6 +38,11 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > 267 unit test vest + 16 test inti APK lulus; dashboard dicoba di Chromium dengan vest simulasi; skrip hotspot dicoba dengan NetworkManager.
 > Emulator Android 14: sirene, diamkan, berdering lagi, dan panggilan HP anak yang dilanjutkan setelah aplikasinya dimatikan paksa.
 > Urusan hardware yang tersisa: shunt INA219 (PASANG.md bagian 0).
+> 01-01-2027: semua halaman dashboard diuji di browser dengan vest simulasi. 13 masalah ditemukan dan diperbaiki (APK 1.0.6): "Tandai semua"
+> tidak lagi mengakhiri panggilan darurat, ambang terbalik dan nomor telepon salah ditolak, ketukan ganda tidak mengirim dua kali, saat vest
+> offline perubahan langsung gagal dan tidak dikirim, dan pengaturan yang belum disimpan diingatkan. Halaman yang bertanda DESAIN SEMENTARA
+> dipoles tanpa mengubah warna, huruf, dan susunan prototipe; Detail Perangkat kini menaruh yang perlu diperiksa paling atas.
+> 286 unit test vest + 16 test inti APK lulus. **Belum diuji di perangkat.** Peta belum bisa dilihat di sini karena alamat petanya diblokir.
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
 ---

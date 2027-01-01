@@ -164,6 +164,12 @@ Mencabut HP pengelola tidak mengganti password: bila HP itu hilang, ganti juga `
   baterai HP anak di bawah 15%.
 - Program vest yang macet dihidupkan ulang systemd (`WatchdogSec`). Database yang rusak disisihkan (`guardian.db.rusak-<waktu>`) dan dibuat baru;
   pengaturan, zona, dan login HP diselamatkan bila masih terbaca.
+- `faults` di status berisi bagian yang rusak beserta kalimatnya untuk orang tua (`engine/rules.py`). Halaman Detail menaruhnya paling atas.
+- "Tandai semua ditangani" (`/api/events/ack_all`) melewati panggilan darurat yang masih berjalan dan menjawab `call_kept: true`.
+  Panggilan hanya ditutup lewat **Tandai aman** atau dari yang menyalakannya.
+- Ambang yang terbalik (misalnya detak rendah di atas detak tinggi) dan nomor telepon yang bukan nomor ditolak; kolomnya ditandai merah.
+- Selama vest offline dashboard tidak mengirim perubahan sama sekali, jadi "belum tersimpan" berarti pasti belum. Vest menjawab 503 untuk
+  bagian yang tidak siap (speaker, Telegram); 502 hanya berarti vest tidak terjangkau.
 - Percobaan login dibatasi, kiriman besar tanpa login ditolak, dan tanpa `WEB_PASSWORD_HASH` tidak ada yang bisa masuk.
 
 ### 7.3 YOLO dibantu HP (`vision/assist.py`, `/ws/assist`)
@@ -223,17 +229,18 @@ dalam preset. YOLO selalu memakai 320×256, jadi resolusi lebih besar hanya untu
 | 10 | Aplikasi 1.0.3: offline penuh, login per HP, panggilan darurat, pairing band, YOLO dibantu HP (bagian 7) | Kode jadi, diuji dengan simulator |
 | 11 | Aplikasi 1.0.4 dan fw kamera 3.2.0: YOLO di semua HP dengan pengaturan, stream kamera dari aplikasi (7.3, 7.4) | Kode jadi, diuji dengan simulator |
 | 12 | Perbaikan hasil pemeriksaan menyeluruh, aplikasi 1.0.5 (7.2, 7.2b) | Kode jadi, diuji dengan simulator |
-| 13 | Uji hardware | Menunggu hardware |
+| 13 | Perbaikan 13 temuan uji web dan tampilan halaman sementara, aplikasi 1.0.6 (7.2b) | Kode jadi, diuji dengan simulator |
+| 14 | Uji hardware | Menunggu hardware |
 
 ## 9. Urutan uji hardware
 Perintah lengkapnya di [PASANG.md](PASANG.md).
 
 1. `bash deploy/setup_arch.sh` (juga mematikan Mosquitto lama dan memasang izin batas CPU), reboot.
 2. `bash deploy/check_i2s.sh`. Ini risiko terbesar, jadi dahulukan. Setelah kartu suara muncul: `setup_audio.sh`, `tools/check_speaker.py`.
-3. Upload firmware kamera, colok ke hub, cek `/dev/guardian-cam`, fps dan `dropped` di layar Detail Perangkat.
+3. Upload firmware kamera, colok ke hub, cek `/dev/guardian-cam`, fps dan "frame kamera dibuang" di Detail Perangkat (Angka teknis).
 4. Upload firmware band, pasangkan dari aplikasi (menu Perangkat), kalibrasi IR di pergelangan.
 5. `setup_ap.sh`, uji internet dari HP di hotspot, baru `--matikan-wifi-internal`. Lalu `setup_https.sh`, dan uji bicara langsung dengan 4G dimatikan.
-6. Mikrofon dan HP anak: daftar uji di [TODO.md](TODO.md) bagian E. Aplikasi 1.0.5: bagian H.
+6. Mikrofon dan HP anak: daftar uji di [TODO.md](TODO.md) bagian E. Aplikasi 1.0.6: bagian H.
 7. Cabut-colok kamera, matikan band, tekan panic, lalu uji 1 jam.
 
 Kembali ke sistem lama: pakai branch `final` dan jalankan ulang `deploy/setup_arch.sh` miliknya (memasang Mosquitto lagi).

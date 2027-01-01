@@ -85,7 +85,8 @@ async def debug_sensors(request: Request):
             v["age_s"] = round(now - v.pop("ts"), 1)
     st = ctx.state.snapshot()
     return {"raw": dict(sorted(raw.items())), "stream": st["stream"], "power": st["power"], "gps": st["gps"],
-            "hr": st["hr"], "camera": st["camera"], "band": st["band"], "net": st["net"], "speaker": _speaker_diag(ctx, now)}
+            "hr": st["hr"], "camera": st["camera"], "band": st["band"], "net": st["net"], "panic": st["panic"],
+            "mic": st["mic"], "beacon": st["child"]["beacon"], "speaker": _speaker_diag(ctx, now)}
 
 
 def _speaker_diag(ctx, now: float) -> dict:
@@ -123,7 +124,9 @@ async def events(request: Request, limit: int = Query(100, gt=0, le=1000), type:
 
 @router.post("/api/events/ack_all")
 async def ack_all(request: Request):
-    return {"acknowledged": await ctx_of(request).engine.ack_all()}
+    ctx = ctx_of(request)
+    call = ctx.emergency.call if ctx.emergency else None
+    return {"acknowledged": await ctx.engine.ack_all(call and call.id), "call_kept": call is not None}
 
 
 @router.post("/api/events/{ev_id}/ack")
@@ -396,7 +399,7 @@ async def test_speaker(request: Request, body: dict = Body(default={})):
         raise HTTPException(400, "suara tidak dikenal")
     res = await asyncio.to_thread(ctx.speaker.self_test, sound)
     if not res.get("ok"):
-        raise HTTPException(502, res.get("error") or "speaker gagal")
+        raise HTTPException(503, res.get("error") or "speaker gagal")
     return res
 
 
@@ -411,7 +414,7 @@ async def net_speedtest(request: Request):
     try:
         return await st.run()
     except Exception:
-        raise HTTPException(502, "uji kecepatan gagal")
+        raise HTTPException(503, "uji kecepatan gagal")     # bukan 502: di HP itu berarti vest tidak terjangkau
 
 
 @router.post("/api/test/telegram")
@@ -422,7 +425,7 @@ async def test_telegram(request: Request):
     try:
         await ctx.telegram.send_text(f"✅ [UJI] Pesan uji Guardian\nWaktu: {ctx.cfg.now():%d-%m-%Y %H:%M:%S}")
     except Exception as e:
-        raise HTTPException(502, f"gagal: {e}")
+        raise HTTPException(503, f"gagal: {e}")
     return {"ok": True}
 
 
@@ -444,7 +447,7 @@ class PushEndpointBody(BaseModel):
 def _webpush(request: Request):
     wp = ctx_of(request).webpush
     if wp is None or not wp.enabled:
-        raise HTTPException(503, "notifikasi HP nonaktif di pocket device (webpush.enabled / log)")
+        raise HTTPException(503, "notifikasi HP nonaktif di vest (webpush.enabled / log)")
     return wp
 
 
@@ -593,7 +596,7 @@ async def play_sound(sound_id: str, request: Request):
         raise HTTPException(404, "suara tidak ditemukan")
     res = await asyncio.to_thread(ctx.speaker.self_test, sound_id)
     if not res.get("ok"):
-        raise HTTPException(502, res.get("error") or "speaker gagal")
+        raise HTTPException(503, res.get("error") or "speaker gagal")
     return res
 
 

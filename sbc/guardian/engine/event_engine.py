@@ -166,10 +166,12 @@ class EventEngine:
         self.bus.publish("event_update", {"id": ev_id, "acknowledged": True})
         return ok
 
-    async def ack_all(self) -> int:
-        n = await self.db.ack_all()
+    async def ack_all(self, keep: str | None = None) -> int:
+        """`keep` = panggilan darurat yang masih berjalan: hanya selesai lewat "Tandai aman" miliknya sendiri."""
+        n, alarms = await self.db.ack_all(keep)
         await self.refresh_alarm()
-        self.bus.publish("event_update", {"id": "*", "acknowledged": True})
+        for ev_id in alarms if keep else ["*"]:     # "*" ikut mematikan sirene di HP orang tua
+            self.bus.publish("event_update", {"id": ev_id, "acknowledged": True})
         return n
 
     async def refresh_alarm(self) -> None:

@@ -81,6 +81,33 @@ def test_settings_reject_null_out_of_range_and_unknown_class():
     assert cfg.check_overrides({"alerts": {"cooldown_s": None}}) == ({}, ["alerts.cooldown_s"])
 
 
+def test_settings_reject_swapped_limits():
+    cfg = load_config(SBC)                                                   # bawaan: detak 45 sampai 120, baterai 20/8/5
+    hr = ["heart_rate.low_bpm", "heart_rate.high_bpm"]
+    assert cfg.check_overrides({"heart_rate": {"low_bpm": 95, "high_bpm": 90, "sustain_s": 5}}) == ({"heart_rate": {"sustain_s": 5}}, hr)
+    assert cfg.check_overrides({"heart_rate": {"low_bpm": 90, "high_bpm": 90}}) == ({}, hr)
+    cfg.merge({"heart_rate": {"high_bpm": 80}})
+    assert cfg.check_overrides({"heart_rate": {"low_bpm": 95}}) == ({}, hr[:1])      # dibandingkan dengan yang sudah berlaku
+    assert cfg.check_overrides({"power": {"low_pct": 10, "critical_pct": 40}})[1] == ["power.critical_pct", "power.low_pct"]
+    assert cfg.check_overrides({"power": {"critical_pct": 6, "shutdown_pct": 7}})[1] == ["power.shutdown_pct", "power.critical_pct"]
+    assert cfg.check_overrides({"vision": {"temporal_n": 4, "temporal_m": 4}})[1] == []
+    assert cfg.check_overrides({"vision": {"temporal_n": 6, "temporal_m": 5}})[1] == ["vision.temporal_n", "vision.temporal_m"]
+
+
+@pytest.mark.parametrize("phone,ok", [("0812-3456 789", True), ("+62 812 3456", True), ("(031) 555.1234", True), (" ", True),
+                                      ("abc", False), ("12", False), ("0812345abc", False), ("++62812345", False)])
+def test_parent_phone_must_be_dialable(phone, ok):
+    clean, bad = load_config(SBC).check_overrides({"child": {"parent_phone": phone}})
+    assert (bad == []) is ok and (not ok or clean == {"child": {"parent_phone": phone.strip()}})
+
+
+@pytest.mark.parametrize("roi", ["abcd", ["abc"], [0.1, 0.1], [0.1, 0.1, 0.9, float("nan")], [0.1, 0.1, None, 0.5], 5])
+def test_bad_crop_area_is_explained(roi):
+    from guardian.vision.preprocess import PreprocessConfig
+    with pytest.raises(ValueError, match="empat angka dari 0 sampai 1"):
+        PreprocessConfig.from_dict({"roi": roi})
+
+
 def test_automation_text_keeps_stray_braces():
     from guardian.automation.runner import AutomationRunner
     r = AutomationRunner.__new__(AutomationRunner)

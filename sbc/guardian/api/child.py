@@ -58,10 +58,13 @@ def _view(ctx, near: bool | None = None) -> dict:
 
 @router.post("/pair")
 async def pair(body: PairBody, request: Request):
-    await _check_password(request, body.password, (CHILD,))
     ctx = request.app.state.ctx
+    clean, bad = ctx.cfg.check_overrides({"child": {"parent_phone": body.phone}})
+    if bad:
+        raise HTTPException(400, "nomor telepon orang tua tidak benar")     # sebelum kode undangan terpakai
+    await _check_password(request, body.password, (CHILD,))
     if body.phone.strip():
-        await ctx.save_overrides({"child": {"parent_phone": body.phone.strip()}})
+        await ctx.save_overrides(clean)
     return {"token": await ctx.child.pair(body.name.strip() or "HP anak"), "phone": _view(ctx)["phone"]}
 
 

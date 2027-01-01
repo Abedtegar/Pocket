@@ -7,6 +7,7 @@ cv2/numpy dimuat saat dipakai saja: proses utama hanya butuh konfigurasi dan box
 """
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
@@ -69,7 +70,12 @@ class PreprocessConfig:
             if roi in (None, "", [], "null"):
                 kw["roi"] = None
             else:
-                x, y, w, h = (float(v) for v in roi)
+                try:
+                    x, y, w, h = (float(v) for v in roi)
+                    if not all(map(math.isfinite, (x, y, w, h))):
+                        raise ValueError
+                except (TypeError, ValueError):
+                    raise ValueError("area gambar harus empat angka dari 0 sampai 1, misalnya 0.1,0.1,0.8,0.8") from None
                 x, y = min(max(x, 0.0), 0.95), min(max(y, 0.0), 0.95)
                 w, h = min(max(w, 0.05), 1.0 - x), min(max(h, 0.05), 1.0 - y)
                 kw["roi"] = (x, y, w, h)

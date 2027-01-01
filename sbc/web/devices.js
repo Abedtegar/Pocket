@@ -17,8 +17,9 @@
     $("#net-modes").classList.toggle("hidden", !a.mode);
     $$("#net-modes [data-mode]").forEach((b) => b.setAttribute("aria-checked", b.dataset.mode === a.mode));
   };
-  const openSheet = () => { App.send("hello"); renderNetSheet(); setDrawer(false); sheet.classList.remove("hidden"); $("#net-close").focus(); };
-  const closeSheet = () => sheet.classList.add("hidden");
+  const openSheet = () => { App.send("hello"); renderNetSheet(); setDrawer(false); sheet.classList.remove("hidden"); syncModal(); $("#net-close").focus(); };
+  const closeSheet = () => { sheet.classList.add("hidden"); syncModal(); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !sheet.inert) closeSheet(); });
   $("#conn").addEventListener("click", openSheet);
   $("#open-net").addEventListener("click", openSheet);
   $("#login-net").addEventListener("click", openSheet);
@@ -44,10 +45,10 @@
 
   // ---------------- HP yang memantau ----------------
   const ROLE = { admin: "Pengelola", monitor: "Pemantau" };
-  const dev = (on, name, sub, actions = "") => `<div class="dev"><span class="dot ${on ? "on" : "off"}"></span>
-    <div class="dev__text"><p class="dev__name">${esc(name)}</p><p class="dev__sub">${esc(sub)}</p></div><div class="dev__act">${actions}</div></div>`;
+  // HP yang tidak tersambung bukan gangguan, jadi titiknya abu-abu
+  const dev = (on, name, sub, actions = "") => devRow([name, on ? "on" : "", sub], actions);
   const mini = (act, id, text, cls = "") => `<button type="button" class="mini-btn admin-only ${cls}" data-dev="${esc(id)}" data-act="${act}">${text}</button>`;
-  let phones = [], oldPush = 0;
+  let phones = [], oldPush = 0, phoneTyped = false;        // phoneTyped: nomor sedang diisi, jangan ditimpa pembaruan berkala
 
   window.loadDevices = async () => {
     renderVestParts(online ? lastStatus : null);
@@ -67,7 +68,7 @@
       + (oldPush ? dev(false, `${oldPush} notifikasi browser lama`, "didaftarkan sebelum ada login per HP", mini("remove", "old", "Hapus", "mini-btn--danger")) : "");
     if (!isMonitor()) {
       const s = await api("/api/settings").catch(() => null);
-      if (s && document.activeElement !== $("#parent-phone")) $("#parent-phone").value = s.child.parent_phone || "";
+      if (s && !phoneTyped) $("#parent-phone").value = s.child.parent_phone || "";
     }
   };
 
@@ -97,7 +98,7 @@
     if (yoloKey(d) !== drawn) drawYolo(d);
     d.phones.forEach((p, i) => {
       const el = $("#yolo-list").children[i];
-      el.querySelector(".dot").className = `dot ${p.settings.on && p.state !== "off" ? "on" : "off"}`;
+      el.querySelector(".dot").className = `dot ${p.settings.on && ["active", "trial", "ready"].includes(p.state) ? "on" : ""}`;
       el.querySelector(".dev__sub").textContent = yoloState(p);
     });
   }
@@ -113,7 +114,7 @@
       el.className = "yolo";
       el.dataset.id = p.id;
       el.open = opened.includes(p.id);
-      el.innerHTML = `<summary class="dev"><span class="dot off"></span><span class="dev__text"><span class="dev__name">${esc(p.name)}</span><span class="dev__sub"></span></span>
+      el.innerHTML = `<summary class="dev"><span class="dot"></span><span class="dev__text"><span class="dev__name">${esc(p.name)}</span><span class="dev__sub"></span></span>
         <span class="mini-btn">${isMonitor() ? "Lihat" : "Atur"}</span></summary><div role="group" aria-label="Pengaturan YOLO ${esc(p.name)}"></div>`;
       const send = debounced(async (change) => {
         const ok = await act(() => api(`/api/assist/${encodeURIComponent(p.id)}`, { method: "PUT", body: change }), "Tersimpan");
@@ -154,9 +155,21 @@
     loadDevices();
   });
 
+  $("#parent-phone").addEventListener("input", () => { phoneTyped = true; });
   $("#parent-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    act(() => api("/api/settings", { method: "PUT", body: { child: { parent_phone: $("#parent-phone").value.trim() } } }), "Nomor disimpan");
+    const phone = $("#parent-phone").value.trim();
+    once($("#parent-form [type=submit]"), async () => {
+      try { await api("/api/settings", { method: "PUT", body: { child: { parent_phone: phone } } }); }
+      catch (err) {
+        const wrong = rejected(err).length;
+        if (wrong) $("#parent-phone").setAttribute("aria-invalid", "true");
+        return toast(wrong ? "Nomor telepon tidak benar. Contoh: 0812 3456 7890" : "Gagal: " + errText(err));
+      }
+      phoneTyped = false;
+      $("#parent-phone").removeAttribute("aria-invalid");
+      toast(phone ? "Nomor disimpan" : "Nomor dihapus");
+    });
   });
 
   // ---------------- undangan ----------------
@@ -165,7 +178,7 @@
     admin: ["Kode untuk pengelola", "Di HP yang baru: pasang aplikasi GUIDEO atau buka alamat dashboard, lalu ketik kode ini di kolom password."],
     child: ["Kode untuk HP anak", "Di HP anak: pasang aplikasi GUIDEO, pilih \"HP anak\", lalu ketik kode ini. HP anak sebelumnya otomatis dilepas."],
   };
-  $$("[data-invite]").forEach((b) => b.addEventListener("click", () => act(async () => {
+  $$("[data-invite]").forEach((b) => b.addEventListener("click", () => once(b, () => act(async () => {
     const r = await api("/api/devices/invite", { method: "POST", body: { role: b.dataset.invite } });
     const [title, how] = HOW[r.role];
     $("#invite-title").textContent = title;
@@ -173,7 +186,7 @@
     $("#invite-how").textContent = `${how} Berlaku ${r.expires_s / 60} menit dan hanya sekali pakai.`;
     $("#invite").classList.remove("hidden");
     $("#invite").scrollIntoView({ behavior: "smooth", block: "center" });
-  })));
+  }))));
   $("#invite-close").addEventListener("click", () => { $("#invite").classList.add("hidden"); $("#invite-code").textContent = ""; loadDevices(); });
 
   // ---------------- band: dicari dan dipasangkan oleh vest, bukan oleh HP ----------------
@@ -189,8 +202,8 @@
     const r = await api("/api/band/search", { method: "POST", signal: AbortSignal.timeout(40000) });
     bandMsg(r.bands.length ? "Pilih band Anda. Sinyal paling kuat biasanya yang paling dekat."
       : "Band tidak ditemukan. Nyalakan band dan dekatkan ke vest. Bila band sudah punya pasangan, tahan tombol BOOT di band 5 detik.");
-    $("#band-found").innerHTML = r.bands.map((b) => `<div class="dev"><span class="dot on"></span><div class="dev__main"><b>GUIDEO-Band</b>
-      <small>${esc(b.address)} · sinyal ${esc(b.rssi)} dBm</small></div><button class="btn btn--sm" data-band="${esc(b.address)}" type="button">Pasangkan</button></div>`).join("");
+    $("#band-found").innerHTML = r.bands.map((b) => dev(true, "GUIDEO-Band", `${b.address} · sinyal ${b.rssi} dBm`,
+      `<button class="btn btn--sm" data-band="${esc(b.address)}" type="button">Pasangkan</button>`)).join("");
   }));
   $("#band-found").addEventListener("click", (e) => {
     const address = e.target.dataset.band;
@@ -212,18 +225,9 @@
   // ---------------- perangkat vest ----------------
   window.renderVestParts = (s) => {
     if (currentTab !== "devices") return;
-    const why = (d) => OFFLINE_LABEL[d.offline_reason] || d.offline_reason || "offline";
-    const rows = !s ? ["Kamera", "Mikrofon", "Band detak jantung", "GPS", "Tombol darurat", "Baterai", "Modem 4G"].map((n) => [false, n, "vest offline"]) : [
-      [s.camera.online, "Kamera", s.camera.online ? `${s.stream.fps} fps` : why(s.camera)],
-      [s.mic.live, "Mikrofon", !s.mic.enabled ? "nonaktif di Pengaturan" : s.mic.live ? "aktif" : s.mic.error || "tidak ada suara"],
-      [s.band.online, "Band detak jantung", !s.band.enabled ? "belum dipasangkan" : s.band.online ? ["tersambung", s.band.batt_pct != null ? `baterai ${s.band.batt_pct}%` : ""].filter(Boolean).join(" · ") : why(s.band)],
-      [s.gps.fix, "GPS", s.gps.fix ? locSource(s.gps) : "menunggu lokasi"],
-      [s.panic.ok === true, "Tombol darurat", !s.panic.enabled ? "nonaktif" : s.panic.ok ? "siap" : s.panic.error || "belum siap"],
-      [s.power.pct != null, "Baterai", s.power.pct != null ? `${s.power.pct}%` : "tidak terbaca"],
-      [s.internet, "Modem 4G", s.internet ? [s.net.modem.carrier, "internet tersedia"].filter(Boolean).join(" · ") : "internet putus"],
-    ];
+    const rows = s ? vestParts(s) : PARTS.map((n) => [n, "", "vest offline"]);
     $("#band-remove").classList.toggle("hidden", !s || !s.band.enabled);
     $("#band-search").textContent = s && s.band.enabled ? "Ganti band" : "Cari band";
-    $("#dev-vest").innerHTML = rows.map((r) => dev(...r)).join("");
+    $("#dev-vest").innerHTML = rows.map((r) => devRow(r)).join("");
   };
 })();

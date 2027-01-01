@@ -102,13 +102,23 @@ def _default_rule(ev: str, x: int, y: int) -> dict | None:
             "fields": {"EVENT": ev}, "inputs": {"DO": {"block": _chain(body)}}}
 
 
+def _height(rule: dict) -> int:
+    """Tinggi aturan bawaan di editor (Blockly zelos) ditambah jarak ke aturan berikutnya."""
+    n, b = 0, rule["inputs"]["DO"]["block"]
+    while b:
+        n, b = n + 1, b.get("next", {}).get("block")
+    return 88 + 56 * n + 24
+
+
 def default_workspace() -> dict:
     """Workspace yang meniru persis aksi default EventEngine (_default_actions)."""
     tops: list[dict] = []
+    y = 20
     for ev in EVENT_LABELS:
-        rule = _default_rule(ev, 20, 20 + len(tops) * 150)
+        rule = _default_rule(ev, 20, y)
         if rule:
             tops.append(rule)
+            y += _height(rule)
     return {"blocks": {"languageVersion": 0, "blocks": tops}}
 
 
@@ -122,8 +132,11 @@ def add_new_events(ws: dict, known: list[str] | None) -> tuple[dict, list[str]]:
     known = [e for e in EVENT_LABELS if e not in ADDED_LATER] if known is None else known
     tops = ws["blocks"]["blocks"]
     used = {fieldv(t, "EVENT") for t in tops if isinstance(t, dict)}
-    added = [r for i, e in enumerate(EVENT_LABELS) if e not in known and e not in used
-             and (r := _default_rule(e, 860, 20 + i * 150))]
+    added, y = [], 20
+    for e in EVENT_LABELS:
+        if e not in known and e not in used and (r := _default_rule(e, 860, y)):
+            added.append(r)
+            y += _height(r)
     if not added:
         return ws, []
     return ({**ws, "blocks": {**ws["blocks"], "blocks": tops + added}},

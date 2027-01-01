@@ -191,8 +191,14 @@ def test_unanswered_is_recorded_toggle_off_keeps_alarm_and_rings_again(app):
         assert r2["id"] != r["id"] and until(alarm, is_state(type="call", on=True, id=r2["id"]))["phase"] == "ringing"
         assert until(alarm, is_state(type="alarm"))["id"] == r2["id"]
         assert app.portal.call(app.ctx.db.get_event, r2["id"])["lat"] == -7.9
-        app.post("/api/events/ack_all")
+        r3 = app.post("/api/events/ack_all").json()                                    # panggilan yang berjalan tidak ikut ditutup
+        assert r3 == {"acknowledged": 1, "call_kept": True} and app.ctx.emergency.call.id == r2["id"]
+        assert until(alarm, is_state(type="ack"))["id"] == r["id"]                     # bukan "*": sirene tetap berbunyi
+        assert app.ctx.state.get("alarm")["active"] is True
+        app.post(f"/api/events/{r2['id']}/ack")
         until(alarm, is_state(type="call", phase="ended"))
+        assert app.post("/api/events/ack_all").json() == {"acknowledged": 0, "call_kept": False}
+        assert until(alarm, lambda v: isinstance(v, dict) and v.get("type") == "ack" and v["id"] == "*")
     with app.websocket_connect("/ws/alarm") as again:                                # HP yang mati saat kejadian
         assert until(again, is_state(type="recording"))["id"] == r["id"]
 
@@ -257,6 +263,13 @@ def test_acked_event_cannot_be_resumed(app):
     app.post(f"/api/events/{r['id']}/ack")
     with app.websocket_connect(f"/ws/child/call?id={r['id']}", headers=hdr(app)) as kid:
         assert kid.receive_json()["ended"] is True
+
+
+def test_wrong_parent_phone_does_not_use_the_code(app):
+    code = app.post("/api/devices/invite", json={"role": "child"}).json()["code"]
+    bad = app.post("/api/child/pair", json={"password": code, "phone": "ibu"})
+    assert bad.status_code == 400 and "nomor" in bad.json()["detail"]
+    assert app.post("/api/child/pair", json={"password": code, "phone": "0812 999 000"}).json()["phone"] == "0812999000"
 
 
 def test_parent_phone_reaches_child(app):

@@ -6,7 +6,7 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const TYPE_LABEL = {
-  panic: "PANIC — tombol darurat", weapon: "Senjata tajam terdeteksi", hr_high: "Detak jantung tinggi",
+  panic: "Tombol darurat ditekan", weapon: "Senjata tajam terdeteksi", hr_high: "Detak jantung tinggi",
   hr_low: "Detak jantung rendah", zone_enter: "Masuk zona rawan", camera_offline: "Kamera terputus",
   band_offline: "Band terputus", glasses_offline: "Kacamata terputus (lama)",
   gps_lost: "GPS hilang", battery_low: "Baterai rendah", battery_critical: "Baterai kritis",
@@ -35,7 +35,27 @@ const App = {
 if (App.ready) window.guideoApp.onmessage = (e) => { App.state = JSON.parse(e.data); document.dispatchEvent(new Event("appstate")); };
 
 // ---------------- Bantuan UI ----------------
+const num = (x, digits = 1) => (x == null ? "–" : Number(x).toLocaleString("id-ID", { maximumFractionDigits: digits }));
 const icon = (name, cls = "") => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+/** Tombol berikon; dipakai saat ikon dan tulisannya berganti bersama. */
+function setBtn(btn, ic, text) { btn.innerHTML = `${icon(ic, "ic-18")}<span>${esc(text)}</span>`; }
+/** Kunci tombol selama `fn` berjalan, supaya ketukan kedua tidak mengirim dua kali. */
+async function once(btns, fn) {
+  const all = [].concat(btns);
+  if (all.some((b) => b.disabled)) return undefined;
+  all.forEach((b) => { b.disabled = true; });
+  try { return await fn(); } finally { all.forEach((b) => { b.disabled = false; }); }
+}
+/** Selama pop-up terbuka, isi di belakangnya tidak bisa difokus atau dibaca pembaca layar; setelah ditutup fokus kembali ke semula. */
+let behind = null;
+function syncModal() {
+  const top = [$("#alarm"), $("#net")].find((x) => !x.classList.contains("hidden"));
+  if (top && !behind) behind = document.activeElement;
+  for (const el of $(".device").children) if (el.id !== "toast") el.inert = !!top && el !== top;
+  if (top || !behind) return;
+  if (behind.isConnected) behind.focus({ preventScroll: true });
+  behind = null;
+}
 let toastTimer = null;
 function toast(msg) {
   const t = $("#toast");
@@ -44,10 +64,11 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove("is-on"), 3000);
 }
-// "vision.classes" atau "alerts.cooldown_s.panic" -> tulisan di formulir Pengaturan
+// "vision.classes" atau "alerts.cooldown_s.panic" -> kolomnya di formulir Pengaturan, atau tulisannya
+const settingField = (name) => $(`#settings-form [name="${CSS.escape(name)}"]`) || $(`[data-cooldown="${CSS.escape(name.split(".").pop())}"]`);
 function fieldLabel(name) {
-  const el = $(`#settings-form [name="${CSS.escape(name)}"]`);
-  return el ? el.closest(".field, label").textContent.trim().split("\n")[0] : TYPE_LABEL[name.split(".").pop()] || name;
+  const el = settingField(name);
+  return el ? el.closest(".field, label").textContent.trim().split("\n")[0] : name === "child.parent_phone" ? "nomor telepon" : name;
 }
 // pesan error API (detail JSON) -> teks yang bisa dibaca
 function errText(e) {
@@ -67,6 +88,9 @@ async function act(fn, okMsg) {
 const mapsUrl = (lat, lon) => `https://maps.google.com/?q=${lat},${lon}`;
 
 // ---------------- API ----------------
+let lost = false;               // vest tidak menjawab; permintaan baru langsung gagal daripada menunggu
+const flight = new Set();       // permintaan biasa yang belum dijawab, dibatalkan begitu sambungan ke vest putus
+function loseVest() { lost = true; flight.forEach((c) => c.abort()); }
 async function api(path, opts = {}) {
   const o = { credentials: "same-origin", ...opts };
   if (o.body && typeof o.body !== "string") {
@@ -74,16 +98,24 @@ async function api(path, opts = {}) {
     o.headers = { "Content-Type": "application/json", ...(o.headers || {}) };
   }
   // perubahan tidak diantre di HP: zona dan aturan dijalankan vest, jadi "tersimpan" hanya boleh dikatakan vest
-  const off = /^(PUT|PATCH)$/.test(o.method) || (o.method && /zones|presets|sounds|devices/.test(path)) ? "Vest offline, belum tersimpan" : "Vest offline";
-  let r;
+  const write = !!o.method && o.method !== "GET", auth = /^\/api\/(auth|login)$/.test(path);
+  const saves = /^(PUT|PATCH)$/.test(o.method) || (write && /zones|presets|sounds|devices/.test(path));
+  const off = saves ? "Vest offline, belum tersimpan" : "Vest offline";
+  if (lost && !auth) throw new Error(off);        // tidak dikirim sama sekali, jadi pasti belum tersimpan
   // suara uji ditunggu sampai selesai, pairing band sampai detak pertama
-  const limit = o.body instanceof Blob ? 120000 : /test\/speaker|speedtest|\/play$|band/.test(path) ? 90000 : 20000;
-  try { r = await fetch(path, { signal: AbortSignal.timeout(limit), ...o }); }
-  catch (_) { throw new Error(off); }
-  if (r.status === 502) throw new Error(off);           // terowongan APK atau Tailscale: vest tidak terjangkau
+  const slow = o.body instanceof Blob ? 120000 : /test\/speaker|speedtest|\/play$|band/.test(path) ? 90000 : 0;
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), slow || 20000);
+  if (!slow && !auth) flight.add(ctl);
+  let r, body;
+  try {
+    r = await fetch(path, { signal: ctl.signal, ...o });
+    body = (r.headers.get("content-type") || "").includes("json") ? await r.json() : await r.text();
+  } catch (_) {
+    // sudah terkirim tetapi tidak dijawab: vest yang macet bisa saja menjalankannya setelah pulih
+    throw new Error(!write ? off : saves ? "vest tidak menjawab, jadi belum pasti tersimpan. Periksa lagi setelah vest tersambung" : "vest tidak menjawab. Periksa lagi setelah vest tersambung");
+  } finally { clearTimeout(timer); flight.delete(ctl); }
+  if (r.status === 502) throw new Error(off);           // terowongan APK atau Tailscale: vest tidak terjangkau (vest sendiri tidak memakai 502)
   if (r.status === 401 && path !== "/api/login") { recheckAuth(); throw new Error("login diperlukan"); }
-  const ct = r.headers.get("content-type") || "";
-  const body = ct.includes("json") ? await r.json() : await r.text();
   if (!r.ok) throw new Error(typeof body === "object" ? JSON.stringify(body.detail ?? body) : body);
   return body;
 }
@@ -136,6 +168,7 @@ async function checkAuth(ms = 20000) {
     return false;
   }
   me = a.device;
+  lost = false;
   document.body.classList.toggle("is-monitor", isMonitor());
   $("#login").classList.add("hidden");
   return true;
@@ -171,15 +204,22 @@ function fmtWhen(ms) {
   const jam = d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
   return `${same ? "" : d.toLocaleDateString("id-ID", { day: "numeric", month: "short" }) + " "}${jam}, ${fmtAge(Math.max(0, (Date.now() - ms) / 1000))} yang lalu`;
 }
-async function keepHistory() {
+/** Banyak pembaruan berturut-turut (mis. semua ditandai sekaligus) cukup dimuat sekali. */
+function soon(fn) { let t; return () => { clearTimeout(t); t = setTimeout(fn, 300); }; }
+const keepHistory = soon(async () => {
   const evs = await api("/api/events?limit=50").catch(() => null);
   if (evs) remember({ events: evs });
-}
+});
+const reloadHistory = soon(() => {
+  // jangan memuat ulang daftar saat orang tua sedang memutar rekaman di sana
+  if (currentTab === "history" && !$$("#hist-list audio").some((a) => !a.paused)) loadHistory();
+});
 
 // ---------------- Sambungan ----------------
 function setOnline(v) {
   const changed = online !== v;
   online = v;
+  if (v) lost = false;
   $("#conn").className = "conn " + (v ? "on" : "off");
   $("#conn").setAttribute("aria-label", v ? "Vest tersambung" : "Vest offline");
   renderOffline();
@@ -220,6 +260,7 @@ async function loadDiag() {
 
 function showTab(name) {
   const changed = currentTab !== name, isMain = MAIN_TABS.includes(name);
+  if (changed && currentTab === "settings" && unsaved()) toast("Pengaturan belum disimpan");
   currentTab = name;
   if (isMain) mainTab = name;
   setDrawer(false);
@@ -227,6 +268,7 @@ function showTab(name) {
   $("#tabs").classList.toggle("is-hidden", !isMain);
   $("#screen-title").textContent = SUB_TITLE[name] || "";
   $$(".drawer__item").forEach((b) => b.classList.toggle("is-active", b.dataset.go === name));
+  if (name === "detail") renderDetail(online ? lastStatus : null);
   clearInterval(diagTimer);
   if (name === "settings") { loadDiag(); diagTimer = setInterval(loadDiag, 1000); }
   $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
@@ -354,6 +396,7 @@ function connectWs() {
   ws.onopen = () => { wsRefused = 0; wsHeard = Date.now(); setOnline(true); syncAlarms(); };
   ws.onclose = async (e) => {
     if (online && lastStatus) remember({ gps: lastStatus.gps, child: lastStatus.child });
+    loseVest();
     setOnline(false);
     renderDisconnected();
     // 4401: dicabut, sesi habis, atau perannya diganti. 1006: juga bila vest menolak sebelum tersambung, misalnya dicabut saat HP ini offline
@@ -374,8 +417,7 @@ function connectWs() {
       if (!msg.data.notified) keepHistory();
       if (msg.data.acknowledged) dropAlarm(msg.data.id); // ditangani, mungkin dari HP lain
       if (msg.data.audio) onClip(msg.data.id, msg.data.audio);
-      // jangan memuat ulang daftar saat orang tua sedang memutar rekaman di sana
-      if (currentTab === "history" && !$$("#hist-list audio").some((a) => !a.paused)) loadHistory();
+      reloadHistory();
     }
   };
 }
@@ -392,35 +434,15 @@ setInterval(() => {
 
 // ---------------- Status (Live + Detail) ----------------
 function chip(text, cls) { return `<span class="chip ${cls}">${esc(text)}</span>`; }
-function panicChip(p) {
-  if (!p || !p.enabled) return "";
-  const noise = p.noise_count ? ` · noise ${p.noise_count}×` : "";
-  if (p.ok === false) return chip(`tombol panic error: ${p.error || "?"}`, "bad");
-  if (p.ok == null) return chip("tombol panic belum siap", "warn");
-  if (p.pressed) return chip("tombol panic DITEKAN", "bad");
-  const last = p.last_press_age_s != null ? ` · terakhir ${fmtAge(p.last_press_age_s)} lalu` : "";
-  return chip(`tombol panic siap (${(p.type || "").toUpperCase()})${last}${noise}`, p.noise_count ? "warn" : "ok");
-}
 function fmtAge(s) {
   return s < 60 ? `${Math.round(s)} dtk` : s < 3600 ? `${Math.round(s / 60)} mnt` : `${Math.round(s / 3600)} jam`;
 }
-function renderNet(s) {
-  const n = s.net;
-  if (!n) return;
-  const m = n.modem, sp = n.speed;
-  $("#s-signal").textContent = m.signal_dbm ?? "–";
-  $("#s-bars").className = `bars ${m.bars >= 3 ? "" : m.bars === 2 ? "mid" : "low"}`;
-  $$("#s-bars i").forEach((b, i) => b.classList.toggle("on", i < m.bars));
-  $("#s-signal-sub").textContent = !m.configured ? "isi MODEM_PASSWORD di .env vest"
-    : m.error ? m.error
-    : !m.ok ? "membaca…"
-    : [!m.sim_ok ? "SIM tidak terbaca" : null, m.carrier, m.lte_online ? "LTE online" : "LTE terputus",
-       m.signal_dbm == null ? "sinyal tidak terbaca" : ["sangat lemah", "lemah", "cukup", "baik", "sangat baik"][m.bars],
-      ].filter(Boolean).join(" · ");
-  $("#s-speed").textContent = sp.down_mbps ?? "–";
+function renderSpeed(n) {
+  const sp = n.speed;
+  $("#s-speed").textContent = num(sp.down_mbps);
   $("#s-speed-sub").textContent = [
     sp.running ? "sedang menguji…" : sp.error || (sp.age_s == null ? "belum diuji" : null),
-    sp.up_mbps != null ? `unggah ${sp.up_mbps} Mbps` : null,
+    sp.up_mbps != null ? `unggah ${num(sp.up_mbps)} Mbps` : null,
     n.latency_ms != null ? `ping ${Math.round(n.latency_ms)} ms` : null,
     sp.age_s != null && !sp.running ? `diuji ${fmtAge(sp.age_s)} lalu` : null,
   ].filter(Boolean).join(" · ");
@@ -433,6 +455,7 @@ $("#speed-btn").addEventListener("click", async () => {
   await api("/api/net/speedtest", { method: "POST" }).catch(() => {});
 });
 const HR_STALE_S = 30; // data lebih tua dari ini tidak ditampilkan sebagai detak saat ini
+// arti titik di semua halaman: hijau = bekerja, merah = perlu diperiksa, abu-abu = tidak dipakai atau belum diketahui
 function setDot(id, on) { $(id).className = "dot " + (on ? "on" : "off"); }
 // Jangan biarkan angka lama terlihat seperti kondisi sekarang saat koneksi ke vest putus
 function renderDisconnected() {
@@ -441,9 +464,9 @@ function renderDisconnected() {
   $("#s-bpm").textContent = "–"; $("#s-finger").textContent = "terputus";
   setDot("#live-dot", false);
   updateMapPosition();
-  for (const id of ["#s-camera", "#s-band", "#s-mic", "#s-pct", "#s-signal", "#s-speed", "#s-vfps", "#s-cputemp"]) { $(id).textContent = "–"; $(id).style.color = ""; }
-  for (const id of ["#s-camera-sub", "#s-band-sub", "#s-mic-sub", "#s-power", "#s-signal-sub", "#s-speed-sub", "#s-dets", "#s-host", "#s-gps"]) $(id).textContent = "";
-  $("#s-chips").innerHTML = chip("vest offline", "bad");
+  for (const id of ["#s-speed", "#s-vfps", "#s-cputemp"]) $(id).textContent = "–";
+  for (const id of ["#s-speed-sub", "#s-dets", "#s-host"]) $(id).textContent = "";
+  renderDetail(null);
   renderChild(last && last.child);
   if (window.renderVestParts) renderVestParts(null);
   renderStream(null);
@@ -463,65 +486,94 @@ function renderLive(s) {
   if (noVideo) $("#live-overlay").classList.remove("hidden"); // jangan tampilkan gambar beku
   $("#alarm-strip").classList.toggle("hidden", !s.alarm.active);
 }
+const SIGNAL = ["sangat lemah", "lemah", "cukup", "baik", "sangat baik"];
+const upper = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+/** Bagian vest untuk halaman Detail dan Perangkat: [nama, titik ("on" | "off" | ""), keterangan]. Kalimat gangguan datang dari
+ *  vest (`faults` di engine/rules.py); sebab teknisnya hanya ada di Diagnostik. */
+function vestParts(s) {
+  const f = s.faults || {}, cam = s.camera, band = s.band, mic = s.mic, p = s.power, g = s.gps, c = s.child, m = s.net.modem, h = s.host || {};
+  const lostPart = (d) => d.offline_reason === "starting" ? ["", "menunggu tersambung"]
+    : ["off", upper(OFFLINE_LABEL[d.offline_reason] || "tidak terhubung") + "."];
+  const seen = c.seen_age_s != null && c.seen_age_s < CHILD_SEEN_S;
+  const left = p.remaining_h != null ? `±${num(p.remaining_h)} jam` : "";
+  return [
+    ["Kamera", ...(cam.online ? ["on", `${num(s.stream.fps)} fps`] : lostPart(cam))],
+    ["Band detak jantung", ...(!band.enabled ? ["", "belum dipasangkan"] : band.online ? ["on", band.batt_pct != null ? `${band.batt_pct}%` : "tersambung"] : lostPart(band))],
+    ["Mikrofon", ...(!mic.enabled ? ["", "nonaktif"] : f.mic ? ["off", f.mic] : !mic.live ? (cam.online ? ["off", "Tidak ada suara dari mikrofon vest."] : ["", "menunggu kamera"])
+      : f.sound || f.ffmpeg ? ["off", [f.sound, f.ffmpeg].filter(Boolean).join(" ")] : ["on", mic.sensitivity === "mati" ? "aktif, deteksi teriakan mati" : "aktif"])],
+    ["Tombol darurat", ...(!s.panic.enabled ? ["", "nonaktif"] : f.button ? ["off", f.button] : s.panic.ok ? ["on", s.panic.pressed ? "sedang ditekan" : "siap"] : ["", "belum siap"])],
+    ["Baterai", ...(f.power ? ["off", f.power] : p.pct == null ? ["", "belum terbaca"]
+      : p.level === "critical" || p.level === "low" ? ["off", `Tinggal ${p.pct}%${left ? `, cukup untuk ${left}` : ""}. Isi daya ${p.level === "critical" ? "sekarang" : "segera"}.`]
+      : ["on", [`${p.pct}%`, left, p.fake ? "nilai uji" : ""].filter(Boolean).join(", ")])],
+    ["Lokasi", ...(!g.enabled ? ["", "nonaktif"] : g.fix ? ["on", g.src === "phone" ? "dari HP anak" : "dari GPS vest"] : ["", "mencari lokasi"])],
+    ["HP anak", ...(!c.paired ? ["", "belum dipasangkan"] : c.beacon && c.beacon !== "ok" ? ["off", "Bluetooth vest tidak memancar, jadi HP anak tidak tahu kapan dekat vest."]
+      : !seen ? ["", "tidak melapor"] : [c.near ? "on" : "", (c.near ? "dekat vest" : "jauh dari vest") + (c.battery != null ? `, ${c.battery}%` : "")])],
+    ["Modem 4G", ...(s.internet ? ["on", m.ok && m.signal_dbm != null ? [m.carrier, `sinyal ${SIGNAL[m.bars]}`].filter(Boolean).join(", ") : "tersambung"]
+      : ["off", (m.ok && !m.sim_ok ? "Kartu SIM tidak terbaca." : "Internet putus.") + " HP di luar hotspot GUIDEO tidak bisa tersambung ke vest."])],
+    f.vision ? ["Deteksi benda tajam", "off", f.vision] : null,
+    s.vision.thermal_throttled || h.cpu_temp_c >= 80 ? ["Suhu vest", "off", `${num(h.cpu_temp_c)} °C. ${s.vision.thermal_throttled ? "Deteksi diperlambat supaya vest tidak makin panas." : "Terlalu panas."}`] : null,
+  ].filter(Boolean);
+}
+const PARTS = ["Kamera", "Band detak jantung", "Mikrofon", "Tombol darurat", "Baterai", "Lokasi", "HP anak", "Modem 4G"];
+function devRow([name, state, text], actions = "") {
+  return `<div class="dev"><span class="dot ${state}"></span><div class="dev__text"><p class="dev__name">${esc(name)}</p><p class="dev__sub">${esc(text)}</p></div>${
+    actions && `<div class="dev__act">${actions}</div>`}</div>`;
+}
+/** Angka yang hanya berguna saat mencari sebab masalah. */
+function techRows(s) {
+  const p = s.power, h = s.host || {}, g = s.gps, m = s.net.modem, t = s.panic;
+  return [
+    ["Daya", p.voltage != null && p.level !== "unknown" ? `${num(p.voltage, 2)} V, ${num(p.current_a, 2)} A, ${num(p.power_w)} W` : "tidak terbaca"],
+    ["Beban", h.load1 == null ? "–" : `${num(h.load1, 2)} dari ${h.cpus} inti, RAM ${num(h.mem_used_pct, 0)}%` + (h.cpu_mhz ? `, ${h.cpu_mhz} MHz` : "")],
+    ["Frame kamera dibuang", num(s.camera.dropped || 0, 0)],
+    ["Sinyal band", s.band.rssi != null ? `${s.band.rssi} dBm` : "–"],
+    ["Sinyal modem", !m.configured ? "password modem belum diisi di vest" : m.signal_dbm != null ? `${m.signal_dbm} dBm` : m.error || "membaca…"],
+    ["Suara sekitar", s.mic.noise_db != null ? `±${Math.round(s.mic.noise_db)} dB` : "–"],
+    ["Satelit GPS", g.sats != null ? `${g.sats}` + (g.hdop != null ? `, HDOP ${num(g.hdop)}` : "") : "–"],
+    ["Koordinat", g.lat != null ? `${g.lat.toFixed(5)}, ${g.lon.toFixed(5)}, ${fmtAge(g.fix_age_s || 0)} lalu` : "–"],
+    ["Tombol darurat", [(t.type || "").toUpperCase(), t.last_press_age_s != null ? `ditekan ${fmtAge(t.last_press_age_s)} lalu` : "", t.noise_count ? `${t.noise_count} gangguan` : ""].filter(Boolean).join(", ") || "–"],
+  ];
+}
+function renderDetail(s) {
+  if (currentTab !== "detail") return;
+  const parts = s ? vestParts(s) : PARTS.map((n) => [n, "", "–"]);
+  const bad = parts.filter((x) => x[1] === "off");
+  $("#d-bad").classList.toggle("hidden", !bad.length);
+  $("#d-bad-list").innerHTML = bad.map((x) => devRow(x)).join("");
+  $("#d-title").textContent = !s ? "Bagian vest" : bad.length ? "Lainnya" : "Tidak ada yang perlu diperiksa";
+  $("#d-list").innerHTML = parts.filter((x) => x[1] !== "off").map(([name, state, text]) =>
+    `<div class="row"><dt>${esc(name)}</dt><dd>${esc(text)}<span class="dot ${state}"></span></dd></div>`).join("");
+  const now = !s ? [] : [
+    s.alarm.active ? chip("Ada alarm yang belum ditangani", "bad") : "",
+    s.mic.listening ? chip("Mikrofon vest sedang didengarkan", "warn") : "",
+    s.talk && s.talk.active ? chip("Orang tua sedang bicara lewat vest", "warn") : "",
+    s.recorder.active ? chip(`Merekam dataset, ${s.recorder.frames} frame`, "warn") : "",
+  ].filter(Boolean);
+  $("#d-now").innerHTML = now.join("");
+  $("#d-now").classList.toggle("hidden", !now.length);
+  $("#d-tech").innerHTML = (s ? techRows(s) : []).map(([k, v]) => `<div class="row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("");
+}
 function renderStatus(s) {
-  renderNet(s);
   lastStatus = s;
+  renderSpeed(s.net);
   if (Date.now() - lastSaved > SAVE_EVERY_MS) remember({ gps: s.gps, child: s.child });
   renderLive(s);
+  renderDetail(s);
   if (window.renderVestParts) renderVestParts(s);
   renderStream(s);
-  const cam = s.camera, band = s.band;
-  const link = (id, d, on, sub) => {
-    $(id).textContent = on ? (d.online ? "Online" : "Offline") : "Nonaktif";
-    $(id).style.color = !on ? "" : d.online ? "var(--ok)" : "var(--bad)";
-    $(`${id}-sub`).textContent = !on || d.online ? sub : (OFFLINE_LABEL[d.offline_reason] || d.offline_reason || "");
-  };
-  link("#s-camera", cam, true, `${s.stream.fps} fps` + (cam.dropped ? ` · ${cam.dropped} frame dibuang` : ""));
-  link("#s-band", band, band.enabled, !band.enabled ? "pasangkan lewat menu Perangkat"
-    : [band.batt_pct != null ? `baterai ${band.batt_pct}%` : "", band.rssi != null ? `sinyal ${band.rssi} dBm` : ""].filter(Boolean).join(" · "));
-  renderMic(s.mic);
   renderChild(s.child);
-  const p = s.power;
-  $("#s-pct").textContent = p.pct ?? "–";
-  $("#s-pct").style.color = p.level === "critical" ? "var(--bad)" : p.level === "low" ? "var(--warn)" : "";
-  const f = (x, n) => (x == null ? "?" : x.toFixed(n));
-  $("#s-power").textContent = p.level === "invalid"
-    ? `bacaan tidak valid (${f(p.voltage, 2)} V) · cek wiring INA219, lihat Pengaturan, bagian Diagnostik`
-    : p.voltage == null ? (p.enabled ? "membaca…" : "INA219 nonaktif")
-    : `${f(p.voltage, 2)} V · ${f(p.current_a, 2)} A · ${f(p.power_w, 1)} W` +
-      (p.remaining_h != null ? ` · sisa ±${p.remaining_h} jam` : "") + (p.fake ? " · NILAI PALSU" : "");
-  const h = s.host || {};
-  $("#s-cputemp").textContent = h.cpu_temp_c ?? "–";
-  $("#s-cputemp").style.color = h.cpu_temp_c >= 80 ? "var(--bad)" : h.cpu_temp_c >= 70 ? "var(--warn)" : "";
-  $("#s-host").textContent = h.cpu_temp_c == null ? "sensor suhu tidak tersedia"
-    : `beban ${h.load1 ?? "?"} / ${h.cpus ?? "?"} core · RAM ${h.mem_used_pct ?? "?"}%` +
-      (h.cpu_mhz ? ` · ${h.cpu_mhz} MHz` : "") +
-      (s.vision.thermal_throttled ? " · vision diperlambat (panas)" : h.cpu_temp_c >= 80 ? " · PANAS, risiko throttling" : "");
-  const v = s.vision;
-  $("#s-vfps").textContent = v.paused ? "jeda" : v.fps;
-  $("#s-dets").textContent = !v.model_ok ? (v.error || "model belum ada") :
-    (v.detections.length ? v.detections.map((d) => `${d.label} ${(d.conf * 100).toFixed(0)}%`).join(", ") : v.saving ? "tidak ada objek · mode hemat" : "tidak ada objek");
-  $("#s-chips").innerHTML = [
-    chip(cam.online ? "kamera online" : "kamera offline", cam.online ? "ok" : "bad"),
-    band.enabled ? chip(band.online ? "band online" : "band offline", band.online ? "ok" : "bad") : chip("band belum dipasangkan", "warn"),
-    chip(s.internet ? "internet ok" : "internet putus", s.internet ? "ok" : "warn"),
-    s.gps.enabled ? chip(s.gps.fix ? (s.gps.src === "phone" ? "lokasi dari HP anak" : `GPS fix (${s.gps.sats} sat)`) : "lokasi belum ada", s.gps.fix ? "ok" : "warn") : "",
-    s.mic.listening ? chip("sedang didengarkan", "warn") : "",
-    panicChip(s.panic),
-    s.alarm.active ? chip("ALARM belum ditangani", "bad") : "",
-    s.vision.thermal_throttled ? chip("vision diperlambat: CPU panas", "warn") : "",
-    v.enabled && v.assist ? chip(v.assist.mode === "active" ? `YOLO: ${v.assist.name}` : v.assist.mode === "trial" ? "YOLO: vest (HP diuji)" : "YOLO: vest",
-      v.assist.mode === "active" ? "ok" : "") : "",
-    s.recorder.active ? chip(`REC ${s.recorder.frames} frame`, "bad") : "",
-    s.talk && s.talk.active ? chip(`🎙 orang tua bicara ${Math.round(s.talk.seconds || 0)} s`, "warn") : "",
-  ].join("");
-  $("#s-gps").textContent = s.gps.lat != null
-    ? `Lokasi: ${s.gps.lat.toFixed(5)}, ${s.gps.lon.toFixed(5)} (${s.gps.fix_age_s}s lalu, ${locSource(s.gps)})` : "Lokasi: belum ada";
+  const v = s.vision, h = s.host || {}, a = v.assist;
+  $("#s-cputemp").textContent = num(h.cpu_temp_c);
+  $("#s-host").textContent = h.cpu_temp_c == null ? "tidak terbaca" : h.cpu_temp_c >= 80 ? "terlalu panas" : h.cpu_temp_c >= 70 ? "hangat" : "normal";
+  $("#s-vfps").textContent = v.paused || !v.model_ok ? "–" : num(v.fps);
+  $("#s-dets").textContent = !v.enabled ? "nonaktif" : !v.model_ok ? "tidak berjalan" : v.paused ? "dihentikan sebentar"
+    : v.detections.length ? v.detections.map((d) => `${d.label} ${(d.conf * 100).toFixed(0)}%`).join(", ")
+    : [a && a.mode === "active" ? `oleh ${a.name}` : a && a.mode === "trial" ? "oleh vest, HP sedang diuji" : "oleh vest", v.saving ? "mode hemat" : ""].filter(Boolean).join(", ");
   updateMapPosition();
   if (currentTab === "camera") {
     const lat = v.latency_ms || {};
-    const by = !v.assist ? "" : v.assist.mode === "active" ? ` oleh ${v.assist.name}` : ` oleh vest${v.assist.reason ? ` (${v.assist.reason})` : ""}`;
-    $("#cam-latency").textContent = `Deteksi${by} ${v.fps} fps · ` + Object.entries(lat).map(([k, x]) => `${k} ${x} ms`).join(" · ") +
+    const by = !a ? "" : a.mode === "active" ? ` oleh ${a.name}` : ` oleh vest${a.reason ? ` (${a.reason})` : ""}`;
+    $("#cam-latency").textContent = `Deteksi${by} ${num(v.fps)} fps · ` + Object.entries(lat).map(([k, x]) => `${k} ${num(x)} ms`).join(" · ") +
       ` · preset: ${s.camera_preset}`;
     renderRecStatus(s.recorder);
   }
@@ -529,26 +581,12 @@ function renderStatus(s) {
 
 const locSource = (g) => g.src === "phone" ? "HP anak" + (g.acc_m != null ? ` ±${Math.round(g.acc_m)} m` : "")
   : "GPS vest" + (g.hdop != null ? `, HDOP ${g.hdop}` : "");
-function renderMic(m) {
-  const ok = m.enabled && m.live;
-  $("#s-mic").textContent = !m.enabled ? "Nonaktif" : ok ? "Aktif" : "Tidak ada suara";
-  $("#s-mic").style.color = !m.enabled ? "" : ok ? "var(--ok)" : "var(--bad)";
-  $("#s-mic-sub").textContent = !m.enabled ? "dimatikan di Pengaturan"
-    : m.hw_ok === false ? "mikrofon kamera gagal dinyalakan" : !ok ? "menunggu suara dari kamera"
-    : m.sensitivity === "mati" ? "deteksi teriakan dimatikan"
-    : !m.model_ok ? "deteksi teriakan tidak jalan" + (m.error ? ": " + m.error : "")
-    : "deteksi teriakan aktif" + (m.noise_db != null ? ` · sekitar ${Math.round(m.noise_db)} dB` : "");
-}
+const CHILD_SEEN_S = 300;       // jauh dari vest, HP anak melapor tiap 2 menit
 function renderChild(c) {
   c = c || { paired: false, unknown: true };
-  const seen = online && c.seen_age_s != null && c.seen_age_s < 300;   // jauh dari vest, HP melapor tiap 2 menit
+  const seen = online && c.seen_age_s != null && c.seen_age_s < CHILD_SEEN_S;
   const where = !online ? "vest offline" : !seen ? "tidak melapor" + (c.seen_age_s != null ? ` sejak ${fmtAge(c.seen_age_s)}` : "")
     : c.near ? "di dekat vest" : "tidak di dekat vest";
-  $("#s-child").textContent = c.unknown || !online ? "–" : !c.paired ? "Belum ada" : !seen ? "Tidak melapor" : c.near ? "Dekat vest" : "Jauh";
-  $("#s-child").style.color = !online || !c.paired ? "" : seen && c.near ? "var(--ok)" : "var(--warn)";
-  const beacon = c.paired && c.beacon && c.beacon !== "ok" ? "pancaran Bluetooth vest gagal: " + c.beacon : "";
-  $("#s-child-sub").textContent = c.unknown ? "" : !c.paired ? "pasangkan lewat menu Perangkat"
-    : [c.name, seen && c.battery != null ? `baterai ${c.battery}%` : "", beacon].filter(Boolean).join(" · ");
   $("#child-state").textContent = c.unknown ? "Belum ada data." : c.paired ? `${c.name} dipasangkan, ${where}.` : "Belum ada HP anak yang dipasangkan.";
   $("#child-remove").classList.toggle("hidden", !c.paired);
 }
@@ -621,6 +659,7 @@ function dropAlarm(id) { alarms = id === "*" ? [] : alarms.filter((a) => a.id !=
 function renderAlarm() {
   const ev = alarms[0], box = $("#alarm");
   box.classList.toggle("hidden", !ev);
+  syncModal();
   if (!ev) { box.dataset.id = ""; setClip($("#alarm-audio"), null); return; }
   $("#alarm-more").classList.toggle("hidden", alarms.length < 2);
   $("#alarm-more").textContent = `${alarms.length - 1} kejadian lain menunggu`;
@@ -648,7 +687,7 @@ const alarmTapOk = () => alarms.length && performance.now() - alarmShownAt > 500
 $("#alarm-ack").addEventListener("click", async () => {
   if (!alarmTapOk()) return;
   const id = alarms[0].id;
-  if (!await act(() => api(`/api/events/${id}/ack`, { method: "POST" }), "Ditandai sudah ditangani")) return;
+  if (!await once($("#alarm-ack"), () => act(() => api(`/api/events/${id}/ack`, { method: "POST" }), "Ditandai sudah ditangani"))) return;
   dropAlarm(id);
   if (currentTab === "history") loadHistory();
 });
@@ -774,7 +813,7 @@ $("#zone-list").addEventListener("click", async (e) => {
     if (!confirm(`Hapus zona "${z.name}"?`)) return;
     if (await act(() => api(`/api/zones/${z.id}`, { method: "DELETE" }), "Zona dihapus") && zoneEditId === z.id) setZoneForm(null);
   } else {
-    await act(() => api(`/api/zones/${z.id}`, { method: "PUT", body: { active: !z.active } }), `Zona ${z.name} ${z.active ? "dinonaktifkan" : "diaktifkan"}`);
+    await once(b, () => act(() => api(`/api/zones/${z.id}`, { method: "PUT", body: { active: !z.active } }), `Zona ${z.name} ${z.active ? "dinonaktifkan" : "diaktifkan"}`));
   }
   loadZones();
 });
@@ -786,7 +825,7 @@ $("#zone-form").addEventListener("submit", async (e) => {
   if (!(body.radius_m >= 10 && body.radius_m <= 50000)) return toast("Radius harus 10 sampai 50000 m");
   if (isNaN(body.lat) || isNaN(body.lon)) return toast("Ketuk peta untuk memilih titik pusat");
   const id = zoneEditId;
-  if (await act(() => api(id == null ? "/api/zones" : `/api/zones/${id}`, { method: id == null ? "POST" : "PUT", body }), "Zona disimpan")) {
+  if (await once($("#zone-submit"), () => act(() => api(id == null ? "/api/zones" : `/api/zones/${id}`, { method: id == null ? "POST" : "PUT", body }), "Zona disimpan"))) {
     setZoneForm(null);
     loadZones();
   }
@@ -795,13 +834,20 @@ $("#zone-form").addEventListener("submit", async (e) => {
 // ---------------- Riwayat ----------------
 async function loadHistory() {
   const type = $("#hist-type").value;
-  let evs, saved = false;
+  if (!online) drawHistory(type);                 // yang tersimpan dulu, supaya tidak kosong selama menunggu vest
+  let evs;
   try { evs = await api(`/api/events?limit=100${type ? "&type=" + type : ""}`); }
   catch (e) {
-    if (online) { $("#hist-list").innerHTML = `<p class="empty">Riwayat gagal dimuat: ${esc(errText(e))}</p>`; return; }
-    evs = ((last && last.events) || []).filter((ev) => !type || ev.type === type);
-    saved = true;
+    if (online) $("#hist-list").innerHTML = `<p class="empty">Riwayat gagal dimuat: ${esc(errText(e))}</p>`;
+    else drawHistory(type);
+    return;
   }
+  if (type === $("#hist-type").value) drawHistory(type, evs);
+}
+/** Tanpa `evs` = kejadian terakhir yang tersimpan di HP ini. */
+function drawHistory(type, evs) {
+  const saved = !evs;
+  if (saved) evs = ((last && last.events) || []).filter((ev) => !type || ev.type === type);
   $("#hist-saved").classList.toggle("hidden", !saved || !evs.length);
   if (saved && last) $("#hist-saved").textContent = `${evs.length} kejadian terakhir yang tersimpan di HP ini. Foto tampil setelah vest tersambung.`;
   $("#hist-list").innerHTML = evs.length ? evs.map((ev) => {
@@ -835,14 +881,18 @@ $("#hist-list").addEventListener("error", (e) => {
   if (e.target.tagName === "AUDIO") e.target.replaceWith(Object.assign(document.createElement("p"), { className: "note", textContent: online ? "Rekaman sudah dihapus dari vest." : "Rekaman ada di vest." }));
 }, true);
 $("#hist-refresh").addEventListener("click", async () => { await loadHistory(); toast("Riwayat dimuat ulang"); });
-$("#hist-ackall").addEventListener("click", async () => {
-  if (await act(() => api("/api/events/ack_all", { method: "POST" }), "Semua kejadian ditandai ditangani")) dropAlarm("*");
-  loadHistory();
-});
+$("#hist-ackall").addEventListener("click", () => once($("#hist-ackall"), async () => {
+  await act(async () => {
+    const r = await api("/api/events/ack_all", { method: "POST" });
+    if (!r.call_kept) dropAlarm("*");
+    toast(r.call_kept ? "Ditandai, kecuali panggilan darurat yang masih berjalan" : "Semua kejadian ditandai ditangani");
+  });
+  await loadHistory();
+}));
 $("#hist-list").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-ack]");
   if (!b) return;
-  if (await act(() => api(`/api/events/${b.dataset.ack}/ack`, { method: "POST" }), "Ditandai sudah ditangani")) dropAlarm(b.dataset.ack);
+  if (await once(b, () => act(() => api(`/api/events/${b.dataset.ack}/ack`, { method: "POST" }), "Ditandai sudah ditangani"))) dropAlarm(b.dataset.ack);
   loadHistory();
 });
 
@@ -874,7 +924,7 @@ const CTRL_LABEL = {
   ae_level: "Tingkat eksposur", agc: "Gain otomatis", agc_gain: "Nilai gain", gainceiling: "Batas gain", hmirror: "Cermin horizontal",
   vflip: "Balik vertikal", lenc: "Koreksi lensa", bpc: "Koreksi piksel hitam", wpc: "Koreksi piksel putih", raw_gma: "Gamma sensor", dcw: "Perkecil gambar (DCW)",
   enabled: "Aktifkan pra-pemrosesan", rotate: "Putar (derajat)", flip: "Balik gambar", gamma: "Gamma", clahe: "Kontras adaptif (CLAHE)",
-  clahe_clip: "Batas CLAHE", sharpen: "Pertajam", denoise: "Kurangi derau", roi: "Area gambar (ROI)",
+  clahe_clip: "Batas CLAHE", sharpen: "Pertajam", denoise: "Kurangi derau", roi: "Area gambar: kiri, atas, lebar, tinggi (0 sampai 1)",
 };
 
 function buildControls(container, defs, values, onChange) {
@@ -893,7 +943,7 @@ function buildControls(container, defs, values, onChange) {
       a.forEach((opt, i) => input.add(new Option(b ? b[i] : opt, opt)));
       input.value = v;
     } else {
-      input = Object.assign(document.createElement("input"), { type: "text", placeholder: "x,y,w,h (0-1)", value: Array.isArray(v) ? v.join(",") : "" });
+      input = Object.assign(document.createElement("input"), { type: "text", placeholder: "0.1,0.1,0.8,0.8", value: Array.isArray(v) ? v.join(",") : "" });
     }
     const out = document.createElement("output");
     out.textContent = kind === "range" ? v ?? "–" : "";
@@ -920,12 +970,14 @@ function debounced(sender) {
     timer = setTimeout(() => { const p = pending; pending = {}; sender(p); }, 300);
   };
 }
-const sendSensor = debounced(async (p) => {
+const names = (obj) => Object.keys(obj || {}).map((k) => CTRL_LABEL[k] || k).join(", ");
+const sensorSender = (msg) => debounced(async (p) => {
   try {
     const r = await api("/api/camera/sensor", { method: "PUT", body: p });
-    $("#sensor-msg").textContent = Object.keys(r.errors || {}).length ? "Ditolak: " + JSON.stringify(r.errors) : "Terkirim ke kamera: " + Object.keys(r.applied).join(", ");
-  } catch (e) { $("#sensor-msg").textContent = "Gagal: " + errText(e); }
+    $(msg).textContent = names(r.errors) ? `Ditolak kamera: ${names(r.errors)}` : `Terkirim ke kamera: ${names(r.applied)}`;
+  } catch (e) { $(msg).textContent = "Gagal: " + errText(e); }
 });
+const sendSensor = sensorSender("#sensor-msg"), sendStream = sensorSender("#stream-msg");
 const sendPre = debounced(async (p) => {
   try { await api("/api/camera/preprocess", { method: "PUT", body: p }); $("#pre-msg").textContent = "Diterapkan"; }
   catch (e) { $("#pre-msg").textContent = "Gagal: " + errText(e); }
@@ -934,17 +986,17 @@ let oldCamera = false;      // firmware kamera belum mengenal "fps"
 function renderStream(s) {
   $("#stream-now").textContent = !s ? "" : !s.camera.online ? "Kamera offline. Pengaturan dikirim saat kamera tersambung lagi."
     : oldCamera ? "Firmware kamera perlu diperbarui ke 3.2.0 supaya fps bisa diatur."
-    : `Sekarang ${s.stream.fps} fps` + (s.camera.dropped ? `, ${s.camera.dropped} frame dibuang. Bila terus bertambah, turunkan resolusi atau fps.` : ".");
+    : `Sekarang ${num(s.stream.fps)} fps` + (s.camera.dropped ? `, ${s.camera.dropped} frame dibuang. Bila terus bertambah, turunkan resolusi atau fps.` : ".");
 }
 async function loadCamera() {
   if (!online && !$("#sensor-controls").children.length) {      // tampil lengkap, nilainya masih kosong
-    buildControls($("#stream-controls"), STREAM_CTRL, {}, sendSensor);
+    buildControls($("#stream-controls"), STREAM_CTRL, {}, sendStream);
     buildControls($("#sensor-controls"), SENSOR_CTRL, {}, sendSensor);
     buildControls($("#pre-controls"), PRE_CTRL, {}, sendPre);
     $("#sensor-msg").textContent = $("#pre-msg").textContent = "";
   }
   const [sensor, pre, presets] = await Promise.all([api("/api/camera/sensor"), api("/api/camera/preprocess"), api("/api/camera/presets")]);
-  buildControls($("#stream-controls"), STREAM_CTRL, sensor.sensor, sendSensor);
+  buildControls($("#stream-controls"), STREAM_CTRL, sensor.sensor, sendStream);
   oldCamera = !!sensor.esp_state && !("fps" in sensor.esp_state);
   renderStream(lastStatus);
   buildControls($("#sensor-controls"), SENSOR_CTRL, sensor.sensor, sendSensor);
@@ -954,10 +1006,11 @@ async function loadCamera() {
   sel.innerHTML = "";
   presets.presets.forEach((p) => sel.add(new Option(p.name, p.name)));
   sel.value = presets.active;
+  if (sel.selectedIndex < 0) sel.selectedIndex = 0;       // preset yang aktif sudah dihapus
   renderRecStatus(lastStatus?.recorder);
 }
 const presetPath = (name) => `/api/camera/presets/${encodeURIComponent(name)}`;
-async function presetAct(fn, okMsg) { if (await act(fn, okMsg)) await act(loadCamera); }
+const presetAct = (fn, okMsg) => once(["apply", "reset", "delete", "save"].map((x) => $(`#preset-${x}`)), async () => { if (await act(fn, okMsg)) await act(loadCamera); });
 $("#preset-apply").addEventListener("click", () => presetAct(() => api(`${presetPath($("#preset-select").value)}/apply`, { method: "POST" }), "Preset diterapkan"));
 $("#preset-save").addEventListener("click", () => {
   const name = $("#preset-name").value.trim();
@@ -975,8 +1028,8 @@ $("#preset-reset").addEventListener("click", () => {
 // rekam dataset
 function renderRecStatus(r) {
   if (!r) return;
-  $("#rec-status").textContent = r.active ? `● Merekam ${r.session} — ${r.frames} frame, ${r.fps} fps` :
-    (r.session ? `Terakhir: ${r.session} — ${r.frames} frame, ${r.fps} fps` : "");
+  $("#rec-status").textContent = r.active ? `Merekam ${r.session}: ${r.frames} frame, ${num(r.fps)} fps` :
+    (r.session ? `Terakhir: ${r.session}, ${r.frames} frame, ${num(r.fps)} fps` : "");
   $("#rec-start").disabled = r.active; $("#rec-stop").disabled = !r.active;
 }
 $("#rec-start").addEventListener("click", async () => {
@@ -991,13 +1044,19 @@ $("#rec-stop").addEventListener("click", async () => {
 });
 
 // ---------------- Pengaturan ----------------
-let settingsLoaded = false;
+let settings = null;            // yang sedang berlaku di vest; null = belum pernah dibaca
+const settingInputs = () => $$("#settings-form input, #settings-form select");
+const unsaved = () => settingInputs().some((el) => el._touched);
 const cooldownFields = (c) => Object.entries(c).map(([k, v]) =>
-  `<div class="field"><label>${esc(TYPE_LABEL[k] || k)}</label><input type="number" min="0" max="86400" data-cooldown="${esc(k)}" value="${esc(v)}"></div>`).join("");
-async function loadSettings() {
-  if (!settingsLoaded && !$("#cooldowns").children.length) $("#cooldowns").innerHTML = cooldownFields({ panic: "", weapon: "", hr_high: "", hr_low: "", zone_enter: "" });
-  const s = await api("/api/settings");
-  // kolom yang sedang diisi pengguna (mis. saat vest offline) tidak ditimpa
+  `<div class="field"><label for="cd-${esc(k)}">${esc(TYPE_LABEL[k] || k)}</label><input id="cd-${esc(k)}" type="number" min="0" max="86400" data-cooldown="${esc(k)}" value="${esc(v)}"></div>`).join("");
+function renderUnsaved() {
+  const on = unsaved();
+  $("#settings-dirty").classList.toggle("hidden", !on);
+  $("#settings-sub").textContent = on ? "Belum disimpan" : "";
+}
+/** Isi formulir dari `settings`; kolom yang sedang diisi pengguna (mis. saat vest offline) tidak ditimpa. */
+function fillSettings() {
+  const s = settings || { alerts: { cooldown_s: { panic: "", weapon: "", hr_high: "", hr_low: "", zone_enter: "" } } };
   $$("#settings-form [name]").forEach((el) => {
     if (el._touched) return;
     const [sec, key] = el.name.split(".");
@@ -1008,10 +1067,24 @@ async function loadSettings() {
   const typed = Object.fromEntries($$("[data-cooldown]").filter((el) => el._touched).map((el) => [el.dataset.cooldown, el.value]));
   $("#cooldowns").innerHTML = cooldownFields({ ...s.alerts.cooldown_s, ...typed });
   $$("[data-cooldown]").forEach((el) => { el._touched = el.dataset.cooldown in typed; });
-  settingsLoaded = true;
 }
-$("#settings-form").addEventListener("input", (e) => { e.target._touched = true; });
-$("#settings-form").addEventListener("submit", async (e) => {
+async function loadSettings() {
+  if (!settings) fillSettings();
+  settings = await api("/api/settings");
+  fillSettings();
+}
+function settled() {
+  settingInputs().forEach((el) => { el._touched = false; el.removeAttribute("aria-invalid"); });
+  renderUnsaved();
+}
+$("#settings-form").addEventListener("input", (e) => {
+  e.target._touched = true;
+  e.target.removeAttribute("aria-invalid");
+  $("#settings-msg").textContent = "";
+  renderUnsaved();
+});
+$("#settings-revert").addEventListener("click", () => { settled(); fillSettings(); $("#settings-msg").textContent = ""; toast("Perubahan dibatalkan"); });
+$("#settings-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const body = {};
   $$("#settings-form [name]").forEach((el) => {
@@ -1021,13 +1094,24 @@ $("#settings-form").addEventListener("submit", async (e) => {
   });
   body.alerts = { cooldown_s: {} };
   $$("[data-cooldown]").forEach((el) => body.alerts.cooldown_s[el.dataset.cooldown] = Number(el.value));
-  try {
-    if (!settingsLoaded) throw new Error("Vest offline, belum tersimpan");    // kolom lain masih kosong
-    await api("/api/settings", { method: "PUT", body });
-    $$("#settings-form input, #settings-form select").forEach((el) => { el._touched = false; });
-    $("#settings-msg").textContent = "Tersimpan ✓"; toast("Pengaturan disimpan ke vest");
-  } catch (err) { $("#settings-msg").textContent = "Gagal: " + errText(err); toast("Gagal: " + errText(err)); }
+  once($$("#settings-form [type=submit]"), async () => {
+    const msg = $("#settings-msg");
+    try {
+      if (!settings) throw new Error("Vest offline, belum tersimpan");    // kolom lain masih kosong
+      await api("/api/settings", { method: "PUT", body });
+      settled();
+      await loadSettings().catch(() => {});
+      msg.textContent = "Tersimpan di vest."; toast("Pengaturan disimpan ke vest");
+    } catch (err) {
+      msg.textContent = "Gagal: " + errText(err); toast("Gagal: " + errText(err));
+      const wrong = rejected(err).map(settingField).filter(Boolean);
+      wrong.forEach((el) => el.setAttribute("aria-invalid", "true"));
+      if (wrong[0]) { wrong[0].focus({ preventScroll: true }); wrong[0].scrollIntoView({ block: "center" }); }     // jangan tertutup bilah "belum disimpan"
+    }
+  });
 });
+/** Nama kolom yang ditolak vest. */
+function rejected(e) { try { return JSON.parse(e.message).fields || []; } catch (_) { return []; } }
 async function test(path, body) {
   try { const r = await api(path, { method: "POST", body: body || {} }); $("#test-msg").textContent = "OK" + (r && r.type ? ": " + (TYPE_LABEL[r.type] || r.type) : ""); }
   catch (e) { $("#test-msg").textContent = "Gagal: " + errText(e); }
@@ -1036,11 +1120,11 @@ async function loadTestSounds() {
   try {
     const list = await api("/api/sounds");
     const sel = $("#test-sound"), cur = sel.value;
-    sel.innerHTML = list.map((s) => `<option value="${esc(s.id)}">${esc(s.builtin ? s.label : "★ " + s.label)}</option>`).join("");
+    sel.innerHTML = list.map((s) => `<option value="${esc(s.id)}">${esc(s.builtin ? s.label : s.label + " (buatan sendiri)")}</option>`).join("");
     if (list.some((s) => s.id === cur)) sel.value = cur;
   } catch (e) { /* biarkan opsi bawaan */ }
 }
-$("#test-speaker").addEventListener("click", async () => {
+$("#test-speaker").addEventListener("click", () => once($("#test-speaker"), async () => {
   const msg = $("#test-msg");
   msg.textContent = "Memutar suara uji…";
   try {
@@ -1049,12 +1133,12 @@ $("#test-speaker").addEventListener("click", async () => {
     const vol = v.volume_pct != null ? ` · volume ${v.volume_pct}% (${v.control})` : (v.error ? ` · volume gagal: ${v.error}` : "");
     msg.textContent = `Speaker OK: ${r.sound} diputar ${r.duration_s} s di ${r.card || r.device}${vol}. Pastikan suaranya terdengar.`;
   } catch (e) { msg.textContent = "Speaker gagal: " + errText(e); }
-});
-$("#test-telegram").addEventListener("click", () => test("/api/test/telegram"));
-$("#test-event-btn").addEventListener("click", () => test("/api/test/event", { type: $("#test-event").value }));
+}));
+$("#test-telegram").addEventListener("click", (e) => once(e.currentTarget, () => test("/api/test/telegram")));
+$("#test-event-btn").addEventListener("click", (e) => once(e.currentTarget, () => test("/api/test/event", { type: $("#test-event").value })));
 
 // ---------------- Notifikasi HP (Web Push) ----------------
-// Pocket device mengirim notifikasi untuk setiap event yang memunculkan pop-up alarm (severity >= 2, lihat onEvent).
+// Vest mengirim notifikasi untuk setiap event yang memunculkan pop-up alarm (severity >= 2, lihat onEvent).
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { /* mode privat */ } return null; };
 function b64uBytes(s) {
   const b = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
@@ -1080,7 +1164,7 @@ function sameKey(sub, key) {
   const a = new Uint8Array(k), b = b64uBytes(key);
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
-// langganan HP ini (dibuat bila belum ada / kunci pocket device berganti) lalu didaftarkan ke pocket device
+// langganan HP ini (dibuat bila belum ada / kunci vest berganti) lalu didaftarkan ke vest
 async function pushRegister(info, create) {
   let { reg, sub } = await pushSub();
   if (sub && !sameKey(sub, info.public_key)) { await sub.unsubscribe(); sub = null; }
@@ -1114,7 +1198,7 @@ async function pushEnable() {
   await pushRegister(info, true);
   store("guideo_push", "1");
 }
-// tiap aplikasi dibuka: daftarkan ulang HP yang pernah mengaktifkan (mis. setelah DB/kunci pocket device berganti)
+// tiap aplikasi dibuka: daftarkan ulang HP yang pernah mengaktifkan (mis. setelah DB/kunci vest berganti)
 async function pushResync() {
   if (store("guideo_push") !== "1" || pushSupport() || Notification.permission !== "granted") return;
   try {
@@ -1179,6 +1263,7 @@ async function boot() {
       if (await checkAuth()) start();
       return;
     } catch (e) {
+      loseVest();
       setOnline(false);
       await sleep(3000);
     }

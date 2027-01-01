@@ -96,6 +96,6 @@ def test_speedtest_endpoint_and_status(tmp_path, monkeypatch):
 def test_speedtest_failure_clears_running(tmp_path, monkeypatch):
     app, ctx = _app(tmp_path, monkeypatch, lambda req: httpx.Response(429))
     with TestClient(app) as c:
-        assert c.post("/api/net/speedtest").status_code == 502
+        assert c.post("/api/net/speedtest").status_code == 503      # 502 dibaca aplikasi sebagai "vest offline"
         sp = c.get("/api/status").json()["net"]["speed"]
         assert sp["running"] is False and sp["error"] and ctx.speedtest.running is False

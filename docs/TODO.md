@@ -40,7 +40,7 @@ Rancangan: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md). **B
 
 Urutan uji di perangkat:
 1. Upload firmware kamera 3.2.0 (bunyi pembuka dengar langsung dibuat oleh `setup_arch.sh`).
-2. Detail Perangkat → kartu Mikrofon: naik saat bertepuk tangan, `mic_dropped` tidak terus bertambah, fps video tidak turun.
+2. Detail Perangkat → Angka teknis → Suara sekitar: naik saat bertepuk tangan, `mic_dropped` tidak terus bertambah, fps video tidak turun.
 3. Dengar langsung, lalu teriak dari pemakai vest di kelas dan di tempat ramai. Catat yang terdeteksi dan alarm palsu per jam.
 4. Pasangkan HP anak. Lihat "Di dekat vest" dengan Bluetooth saja (di luar hotspot), dan band tidak ikut terputus.
 5. Kunci HP anak 2 jam, periksa jeda laporan di dashboard. Coba tombol darurat dari dekat dan dari jauh.
@@ -71,10 +71,12 @@ Keputusan user 01-01-2027. **Kode jadi, belum diuji di perangkat.**
 - [x] G6. Menu **Perangkat** (menggantikan Pairing di F5): HP yang memantau, HP anak, perangkat vest. Login per HP dengan nama,
   bisa dicabut satu per satu. Dua tingkat: **pengelola** dan **pemantau** (melihat, menerima alarm, menjawab). Semua HP login ulang sekali.
 
-## H. Urutan uji APK 1.0.5 di perangkat
+## H. Urutan uji APK 1.0.6 di perangkat
 Pemasangannya: [PASANG.md](PASANG.md).
 Vest, firmware kamera (3.2.0), dan semua HP diperbarui **bersama**. Semua HP login ulang sekali; yang memakai password dashboard menjadi pengelola.
 1. Tanpa vest: pilih "HP orang tua", buka semua halaman. Titik merah, tidak ada permintaan password.
+   Buka Detail Perangkat setelah vest tersambung: bagian yang memang belum dipasang akan muncul di "Perlu diperiksa". Yang tidak dipakai
+   dimatikan di `config.yaml` (`enabled: false`).
 2. Dengan vest: login, titik hijau. Menu Perangkat → undang pemantau dengan kode di HP kedua, lalu cabut.
 3. HP anak: pasangkan, tahan tombol darurat 2 s. HP orang tua berbunyi sirene walau terkunci, Jawab, bicara dua arah. Dengarkan gema:
    coba berjauhan dan berdekatan. Tahan 2 s lagi untuk mematikan.
@@ -85,12 +87,13 @@ Vest, firmware kamera (3.2.0), dan semua HP diperbarui **bersama**. Semua HP log
    a. Jawab, lalu matikan Wi-Fi dan data HP penjawab: setelah ±25 detik semua HP orang tua berbunyi lagi, dan HP anak tidak lagi menulis
       "mendengarmu". Nyalakan lagi: HP penjawab tersambung sendiri.
    b. Jawab, lalu Tutup telepon: HP berbunyi lagi setelah 10 detik sampai ditandai aman.
-   c. Pengaturan → Simulasikan kejadian → "Teriakan + tanda bahaya", lalu tekan tombol vest: harus ada Telegram kedua dengan lokasi baru.
-   d. Di tengah panggilan, geser aplikasi HP anak dari daftar aplikasi: suaranya tersambung lagi dalam ±15 detik. Bila muncul notifikasi
+   c. Saat panggilan masih berjalan, Diamkan lalu Riwayat → Tandai semua ditangani: panggilannya harus tetap berjalan.
+   d. Pengaturan → Simulasikan kejadian → "Teriakan + tanda bahaya", lalu tekan tombol vest: harus ada Telegram kedua dengan lokasi baru.
+   e. Di tengah panggilan, geser aplikasi HP anak dari daftar aplikasi: suaranya tersambung lagi dalam ±15 detik. Bila muncul notifikasi
       "Ketuk supaya suaramu terdengar", ketuk, lalu pastikan suaranya kembali. Perilakunya berbeda tiap merek HP.
 6. Matikan vest: HP anak menampilkan "Telepon orang tua". Dashboard menjadi merah dalam ±8 detik. Hidupkan lagi, alarm yang terlewat menyusul.
 7. Band: menu Perangkat → Cari band → Pasangkan. Restart guardian, band tersambung sendiri.
-8. YOLO: buka aplikasi di hotspot, kartu Kamera menampilkan "oleh HP ...". Catat ms, suhu vest, dan suhu HP 15 menit dengan dan tanpa
+8. YOLO: buka aplikasi di hotspot, Detail Perangkat menampilkan Deteksi "oleh HP ...". Catat ms, suhu vest, dan suhu HP 15 menit dengan dan tanpa
    bantuan HP. Tunjukkan gunting, lalu matikan layar HP: deteksi harus lanjut di vest.
 9. YOLO di HP anak: sambungkan HP anak ke hotspot GUIDEO, kunci layarnya. Menu Perangkat harus menampilkan "sedang mendeteksi untuk vest".
    Catat **persen baterai per jam** dan suhu HP dengan dan tanpa bantuan, lalu putuskan batas baterai dan kinerjanya.

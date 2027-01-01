@@ -176,10 +176,15 @@ class Database:
         await self.conn.commit()
         return cur.rowcount > 0
 
-    async def ack_all(self) -> int:
-        cur = await self.conn.execute("UPDATE events SET acknowledged = 1 WHERE acknowledged = 0")
+    async def ack_all(self, keep: str | None = None, min_severity: int = 2, limit: int = 50) -> tuple[int, list[str]]:
+        """(jumlah yang baru ditandai, id alarm terbaru di antaranya); `keep` tidak disentuh."""
+        rest = "WHERE acknowledged = 0 AND id IS NOT ?"
+        async with self.conn.execute(f"SELECT id FROM events {rest} AND severity >= ? ORDER BY rowid DESC LIMIT ?",
+                                     (keep, min_severity, limit)) as cur:
+            alarms = [r[0] for r in await cur.fetchall()]
+        cur = await self.conn.execute(f"UPDATE events SET acknowledged = 1 {rest}", (keep,))
         await self.conn.commit()
-        return cur.rowcount
+        return cur.rowcount, alarms
 
     async def mark_notified(self, ev_id: str) -> None:
         await self.conn.execute("UPDATE events SET notified = 1 WHERE id = ?", (ev_id,))

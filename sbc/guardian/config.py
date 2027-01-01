@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -40,6 +41,9 @@ RANGES = {
     "power.capacity_mah": (0, 100000), "power.fake_voltage": (0, 30), "speaker.volume_pct": (0, 100),
     "camera.offline_timeout_s": (5, 600), "band.offline_timeout_s": (5, 600), "gps.stale_s": (5, 600),
 }
+# pasangan yang terbalik = alarm terus-menerus: (kecil, besar, boleh sama)
+ORDER = (("heart_rate.low_bpm", "heart_rate.high_bpm", False), ("power.critical_pct", "power.low_pct", False),
+         ("power.shutdown_pct", "power.critical_pct", True), ("vision.temporal_n", "vision.temporal_m", True))
 NULLABLE = ("power.fake_voltage", "speaker.volume_pct")     # null = tidak dipakai
 
 
@@ -154,7 +158,19 @@ class Config:
                     clean.setdefault(sec, {})[k] = self._check(name, v, self.get(name), bad)
                 except (TypeError, ValueError, OverflowError):
                     bad.append(name)
+        for pair in ORDER:
+            bad += self._check_order(clean, *pair)
         return {sec: v for sec, v in clean.items() if v}, bad
+
+    def _check_order(self, clean: dict, small: str, big: str, equal: bool) -> list[str]:
+        """Kolom kiriman yang membuat `small` melewati `big`, dibuang dari `clean`."""
+        sent = [n for n in (small, big) if n.split(".")[1] in clean.get(n.split(".")[0], {})]
+        a, b = (clean[n.split(".")[0]][n.split(".")[1]] if n in sent else self.get(n) for n in (small, big))
+        if not sent or a is None or b is None or a < b or (equal and a == b):
+            return []
+        for n in sent:
+            del clean[n.split(".")[0]][n.split(".")[1]]
+        return sent
 
     def _check(self, name: str, v: Any, old: Any, bad: list[str]) -> Any:
         if isinstance(old, dict) and isinstance(v, dict):
@@ -173,6 +189,10 @@ class Config:
             raise ValueError("kosong")
         if name in CHOICES and v not in CHOICES[name]:
             raise ValueError("bukan pilihan yang ada")
+        if name == "child.parent_phone":
+            v = str(v).strip()
+            if v and not re.fullmatch(r"\+?\d{6,15}", re.sub(r"[\s().-]", "", v)):       # tombol telepon di HP anak
+                raise ValueError("bukan nomor telepon")
         v = _coerce(float(v) if name in RANGES and old is None else v, old)
         if name == "vision.classes" and (names := self.get("vision.names")):
             known = {str(n).lower(): n for n in names}
