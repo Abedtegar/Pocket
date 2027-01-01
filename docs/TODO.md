@@ -43,3 +43,13 @@ Urutan uji di perangkat:
 3. Dengar langsung, lalu teriak dari pemakai vest di kelas dan di tempat ramai. Catat yang terdeteksi dan alarm palsu per jam.
 4. Pasangkan HP anak. Lihat "Di dekat vest" dengan Bluetooth saja (di luar hotspot), dan band tidak ikut terputus.
 5. Kunci HP anak 2 jam, periksa jeda laporan di dashboard. Coba tombol darurat dari dekat dan dari jauh.
+
+## F. Aplikasi: beranda saat offline dan menu Pairing
+Keputusan user 01-01-2027, **belum ada kode** (menunggu persetujuan mulai).
+- [ ] F1. Beranda tiap peran langsung tampil walau vest mati. File dashboard ikut di APK, diganti versi dari vest bila tersambung.
+- [ ] F2. Titik hijau/merah di atas = HP tersambung ke vest atau tidak; diketuk → sebabnya. Fitur yang butuh vest abu-abu saat merah.
+- [ ] F3. HP orang tua, offline: lokasi dan riwayat **terakhir** beserta jamnya. Disimpan di HP, hanya bila sudah login, dihapus saat keluar.
+- [ ] F4. Pilihan jaringan (Otomatis/Lokal/Internet) pindah ke sidebar dan titik status; bilah biru dihapus. HP anak: **otomatis saja**.
+- [ ] F5. Menu Pairing di sidebar. HP orang tua: vest, peran HP, HP anak, dan **band**. HP anak: hanya memasangkan HP itu ke vest.
+- [ ] F6. Vest: cari dan pasangkan band dari aplikasi (pengganti `tools/pair_band.py` + mengisi `band.address`). Perlu band asli untuk diuji.
+- [ ] F7. HP anak: tombol darurat tampil abu-abu "belum dipasangkan" sebelum pairing.
