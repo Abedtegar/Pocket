@@ -79,7 +79,7 @@
     ["battery", "range", 20, 80, 5], ["heat", "range", 35, 45, 1],
   ];
   const yoloState = (p) => !p.settings.on ? "dimatikan" : p.state === "active" ? "sedang mendeteksi untuk vest" : p.state === "trial" ? "sedang diuji vest"
-    : p.state === "ready" ? "siap, menunggu giliran" : p.note ? `tidak membantu: ${p.note}` : "belum tersambung lewat hotspot";
+    : p.state === "ready" ? "siap, menunggu giliran" : p.note ? `tidak membantu: ${p.note}` : "belum siap. HP harus di hotspot dan memenuhi pengaturannya";
   const yoloKey = (d) => JSON.stringify([d.prefer, isMonitor(), d.phones.map((p) => [p.id, p.name, p.settings])]);
   const editing = new Set();                  // HP yang pengaturannya sedang digeser atau dikirim
   let drawn = "";
