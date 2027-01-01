@@ -53,9 +53,9 @@ Satu paket, angka little-endian:
 |---|---|---|
 | `01` frame | XIAO → Pi | satu JPEG |
 | `02` status | XIAO → Pi, 2 s | `{"uptime","heap","cam_ok","fps","dropped","mic_ok","mic_dropped","fw"}` |
-| `03` camera state | XIAO → Pi | sama dengan `glasses/camera/state` lama, termasuk `errors` |
+| `03` camera state | XIAO → Pi | sama dengan `glasses/camera/state` lama, termasuk `errors`, ditambah `fps` (firmware 3.2.0) |
 | `04` log | XIAO → Pi | teks |
-| `10` camera set | Pi → XIAO | sama dengan `glasses/camera/set` lama |
+| `10` camera set | Pi → XIAO | sama dengan `glasses/camera/set` lama, ditambah `fps` 1–25: laju kirim paling tinggi, bawaan 15 |
 | `05` audio | XIAO → Pi | u32 nomor sampel pertama + 512 sampel PCM16 mono 16 kHz. Diam sampai diminta |
 | `11` cmd | Pi → XIAO | `{"hello":true}`, `{"stream":bool}`, `{"mic":bool}`, `{"reboot":true}` |
 
@@ -137,7 +137,8 @@ Setiap HP login sendiri dengan nama dan bisa dicabut di menu **Perangkat** (`gua
 |---|---|---|---|
 | Masuk dengan | password dashboard | kode undangan | password pengelola, sekali |
 | Melihat, menerima alarm, menjawab panggilan | ya | ya | tidak |
-| Mengubah pengaturan, mencabut HP, pairing, membantu YOLO | ya | tidak | tidak |
+| Mengubah pengaturan, mencabut HP, pairing | ya | tidak | tidak |
+| Membantu YOLO (hanya lewat APK di hotspot) | ya | ya | ya, didahulukan |
 
 Mencabut HP pengelola tidak mengganti password: bila HP itu hilang, ganti juga `WEB_PASSWORD_HASH`.
 
@@ -151,17 +152,37 @@ Mencabut HP pengelola tidak mengganti password: bila HP itu hilang, ganti juga `
 
 ### 7.3 YOLO dibantu HP (`vision/assist.py`, `/ws/assist`)
 ```
-VEST PENUH --HP pengelola siap di hotspot--> UJI COBA --5 hasil bagus--> HP MEMBANTU (HP 3 fps, vest 0,5 fps)
-    ^------------------- ada masalah -----------------------------------------'
+VEST PENUH --ada HP siap di hotspot--> UJI COBA --5 hasil bagus--> HP MEMBANTU (HP 2, 3, atau 5 fps, vest 0,5 fps)
+    ^------------------- ada masalah ------------------------------------'
 ```
+- Semua HP yang memakai APK boleh membantu, tetapi **hanya satu yang dipakai**: HP pilihan pengelola, lalu HP anak, lalu yang lebih dulu
+  tersambung. HP yang dipakai berhenti atau gagal → HP berikutnya diuji, vest bekerja penuh selama itu.
+- Pengaturan per HP di menu Perangkat, disimpan di vest dan hanya diubah pengelola (`/api/assist`, kontrak di `api/assist.py`):
+
+| Pengaturan | Pilihan | Bawaan HP orang tua | Bawaan HP anak |
+|---|---|---|---|
+| Boleh membantu | ya/tidak | ya | ya |
+| Kinerja | Hemat (2 fps, 1 thread), Seimbang (3, 2), Cepat (5, 4) | Seimbang | Seimbang |
+| Kapan | aplikasi terbuka, juga layar mati, hanya saat dicas | aplikasi terbuka | juga layar mati |
+| Batas baterai (tanpa dicas) | 20–80 % | 20 % | 50 %, sisanya untuk panggilan darurat |
+| Batas suhu baterai | 35–45 °C | 43 °C | 43 °C |
+
+- Ambang keyakinan dan jenis benda sengaja bukan pengaturan HP: hasilnya harus sama dengan detektor vest.
+- HP anak berhenti membantu selama panggilan darurat menyala. HP di latar belakang mengetahui pengaturannya lewat `/ws/alarm` (tipe `yolo`)
+  atau balasan `/api/child/location`.
 - HP mengunduh model vest (`GET /api/model`, dikenali dari hash), menerima JPEG, dan membalas kotak deteksi. Filter temporal dan alarm tetap
   di vest.
-- Kembali ke vest penuh: langsung saat aplikasi ditutup, baterai HP < 20 % tanpa dicas, atau HP panas; paling lama ±3 s saat HP hilang atau terus
+- Kembali ke vest penuh: langsung saat salah satu batas di atas terlewati, aplikasi ditutup, atau HP panas menurut Android; paling lama ±3 s saat HP hilang atau terus
   terlambat; langsung saat vest melihat benda yang tidak dilaporkan HP (diuji lagi setelah 60 s).
 - Tidak dipakai lewat internet (kuota 4G), saat preset kamera memakai pengolahan gambar yang tidak ditiru HP, atau saat HP terlalu lambat
   (tidak lulus uji dalam 20 s; dicoba lagi setelah 10 menit).
 
-### 7.4 Perubahan dari sistem kacamata
+### 7.4 Stream kamera
+Halaman Tuning Kamera, kartu Stream kamera: resolusi (160×120 sampai 800×600, bawaan 320×240) dan fps (1–25, bawaan 15). Ikut tersimpan
+dalam preset. YOLO selalu memakai 320×256, jadi resolusi lebih besar hanya untuk tampilan dan foto. Saat CPU panas, preview tetap turun sampai
+`api.stream_hot_fps`. Resolusi besar dengan fps tinggi bisa melebihi kemampuan USB XIAO; tandanya `dropped` terus bertambah. **Batasnya belum diukur.**
+
+### 7.5 Perubahan dari sistem kacamata
 
 - Status `glasses` dipecah menjadi `camera` dan `band`.
 - Event baru `camera_offline` dan `band_offline`. Label `glasses_offline` tetap ada supaya riwayat lama terbaca,
@@ -184,7 +205,8 @@ VEST PENUH --HP pengelola siap di hotspot--> UJI COBA --5 hasil bagus--> HP MEMB
 | 8 | Skrip AP, audio, udev | Ditulis, belum pernah dijalankan di Orange Pi. Overlay I2S belum (bagian 5) |
 | 9 | Mikrofon, deteksi teriakan, lokasi HP anak ([rancangan](RANCANGAN_HP_ANAK_DAN_SUARA.md), fw kamera 3.1.0) | Kode jadi, diuji dengan simulator |
 | 10 | Aplikasi 1.0.3: offline penuh, login per HP, panggilan darurat, pairing band, YOLO dibantu HP (bagian 7) | Kode jadi, diuji dengan simulator |
-| 11 | Uji hardware | Menunggu hardware |
+| 11 | Aplikasi 1.0.4 dan fw kamera 3.2.0: YOLO di semua HP dengan pengaturan, stream kamera dari aplikasi (7.3, 7.4) | Kode jadi, diuji dengan simulator |
+| 12 | Uji hardware | Menunggu hardware |
 
 ## 9. Urutan uji hardware
 
@@ -193,7 +215,7 @@ VEST PENUH --HP pengelola siap di hotspot--> UJI COBA --5 hasil bagus--> HP MEMB
 3. Upload firmware kamera, colok ke hub, cek `/dev/guardian-cam`, fps dan `dropped` di layar Detail Perangkat.
 4. Upload firmware band, pasangkan dari aplikasi (menu Perangkat), kalibrasi IR di pergelangan.
 5. `setup_ap.sh`, uji internet dari HP di hotspot, baru `--matikan-wifi-internal`. Lalu `setup_https.sh`, dan uji bicara langsung dengan 4G dimatikan.
-6. Mikrofon dan HP anak: daftar uji di [TODO.md](TODO.md) bagian E. Aplikasi 1.0.3: bagian H.
+6. Mikrofon dan HP anak: daftar uji di [TODO.md](TODO.md) bagian E. Aplikasi 1.0.4: bagian H.
 7. Cabut-colok kamera, matikan band, tekan panic, lalu uji 1 jam.
 
 Kembali ke sistem lama: pakai branch `final` dan jalankan ulang `deploy/setup_arch.sh` miliknya (memasang Mosquitto lagi).

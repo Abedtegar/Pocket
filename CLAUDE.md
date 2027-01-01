@@ -9,11 +9,12 @@ Isi folder:
 **Baca `docs/SMART_VEST.md` dulu**: keputusan, kontrak data, status tiap langkah. Bila bertentangan dengan `plan.md` atau
 dokumen lain, `SMART_VEST.md` yang berlaku. Kontrak ada di dua sisi dan harus diubah bersama:
 `kamera esp32s3/include/packet.h` ↔ `sbc/guardian/ingest/usb_protocol.py`, dan
+`SPECS` di `kamera esp32s3/src/camera_tuning.cpp` ↔ `vision/camera_presets.py` (dicek `test_firmware_packet.py`), dan
 `band esp32c3/src/main.cpp` ↔ `sbc/guardian/sensors/band.py`, dan
 `/ws/alarm` di `sbc/guardian/api/ws.py` ↔ `android/core/.../AlarmClient.kt`, dan
 `/api/child/*` di `api/child.py` + `COMPANY`/`MAGIC` di `sensors/beacon.py` ↔ `android/core/.../ChildClient.kt`, dan
 `/ws/child/call` di `api/call.py` ↔ `PanicLine.kt`, `TYPES` di `emergency.py` ↔ `Alarm.isCall`, dan
-`/ws/assist` di `api/assist.py` ↔ `AssistClient.kt`, `vision/detector.py` ↔ `Yolo.kt` (dicek `YoloTest`), dan
+`/ws/assist` di `api/assist.py` + `for_phone` di `vision/assist.py` ↔ `AssistClient.kt` (`AssistSettings`), `vision/detector.py` ↔ `Yolo.kt` (dicek `YoloTest`), dan
 `App.send` di `web/app.js` ↔ `MainActivity.command`.
 `audio/mel.py` adalah masukan model di `model/suara/`: mengubahnya berarti model dibuat ulang.
 
@@ -55,7 +56,7 @@ Kamera memakai USB dan band memakai BLE, jadi keduanya tidak butuh jaringan.
   `child.py` token dan bukti dekat HP anak; `sensors/beacon.py` memancarkan kode BLE acak.
 - `devices.py` login per HP (pengelola/pemantau, undangan, cabut); `api/devices.py`. Rute yang mengubah data hanya untuk pengelola.
 - `emergency.py` panggilan darurat (toggle, suara dua arah, rekaman, `unanswered`) + `api/call.py`. Vest diam saat darurat; sirene di HP.
-- `vision/assist.py` YOLO dibantu HP di hotspot + `api/assist.py`. `sensors/band.py` `BandClient` juga mencari/memasangkan band (`api/band.py`).
+- `vision/assist.py` YOLO dibantu HP di hotspot (satu HP dipakai: pilihan pengelola → HP anak → urutan) + `api/assist.py` (pengaturan per HP). `sensors/band.py` `BandClient` juga mencari/memasangkan band (`api/band.py`).
 - `engine/` rules (HR sustain, baterai, offline, GPS), zones, event_engine (cooldown, simpan, dispatch).
 - `outputs/` telegram (+outbox), speaker (aplay prioritas), sound_library (WAV bawaan +
   kustom `data/sounds/`, konversi ffmpeg + penguatan ke `sound_target_lufs`), talk (bicara langsung: WebSocket

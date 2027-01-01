@@ -41,9 +41,11 @@ Titik di kanan atas: hijau = tersambung ke vest, merah = tidak. Ketuk titik itu,
 - Tidak dijawab siapa pun → rekamannya disimpan di HP orang tua (paling banyak 100, dihapus saat keluar).
 
 ## YOLO di HP
-Selama dashboard terbuka di hotspot, HP pengelola menjalankan deteksi untuk vest (SMART_VEST.md bagian 7.3). Berhenti sendiri saat aplikasi
-ditutup, baterai < 20 % tanpa dicas, atau HP panas. Kartu Kamera menampilkan siapa yang mendeteksi. Dimatikan lewat
-`vision.assist.enabled` di `config.yaml` vest.
+Selama di hotspot, HP menjalankan deteksi untuk vest (SMART_VEST.md bagian 7.3): HP orang tua selama aplikasinya terbuka, HP anak juga saat
+layar mati. Pengelola mengatur tiap HP di menu Perangkat → **Bantuan YOLO dari HP**: nyala/mati, kinerja, kapan, batas baterai, batas suhu, dan HP
+mana yang dipakai. Kartu Kamera menampilkan siapa yang mendeteksi. Dimatikan seluruhnya lewat `vision.assist.enabled` di `config.yaml` vest.
+
+Membantu saat layar mati butuh **Alarm latar belakang** (HP orang tua) atau HP anak yang sudah dipasangkan, karena jalurnya dipegang layanan itu.
 
 ## HP anak
 Pilih **HP anak** saat pertama dibuka, lalu menu ☰ → **Pairing ke vest** → password dashboard dan nomor orang tua. Yang ada hanya status dan

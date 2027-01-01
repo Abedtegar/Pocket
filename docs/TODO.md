@@ -28,8 +28,8 @@ Diperbarui 01-01-2027. B, C1–C4, D1, D2, dan E1–E3 sudah ditulis dan lulus t
 ## D. Satu aplikasi untuk lokal dan internet
 - [x] D1. HTTPS lokal dengan alamat Tailscale yang sama (`deploy/setup_https.sh`). Butuh hotspot Tenda.
 - [x] D2. APK Android (`android/`, tahap A dan B): dashboard, tombol jalur, mikrofon, alarm latar belakang. **Belum diuji di HP.**
-- [x] D3. Deteksi dibantu HP pengelola selama aplikasi terbuka di hotspot (`vision/assist.py`, SMART_VEST.md bagian 7.3). Vest tetap
-  mengawasi 0,5 fps dan memutuskan alarm. **Belum diukur di Orange Pi dan HP asli.**
+- [x] D3. Deteksi dibantu HP di hotspot: pengelola, pemantau, atau HP anak, dengan pengaturan per HP (`vision/assist.py`, SMART_VEST.md
+  bagian 7.3). Vest tetap mengawasi 0,5 fps dan memutuskan alarm. **Belum diukur di Orange Pi dan HP asli.**
 
 ## E. Lokasi HP anak dan deteksi suara
 Rancangan: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md). **Belum diuji di perangkat.**
@@ -39,7 +39,7 @@ Rancangan: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md). **B
 - [ ] E4. Deteksi "tolong": alat rekam dan skrip latih jadi, **menunggu rekaman ±30 orang** (`model/suara/README.md`).
 
 Urutan uji di perangkat:
-1. `.venv/bin/python tools/make_sounds.py listen.wav` (bunyi pembuka dengar langsung), upload firmware kamera 3.1.0.
+1. `.venv/bin/python tools/make_sounds.py listen.wav` (bunyi pembuka dengar langsung), upload firmware kamera 3.2.0.
 2. Detail Perangkat → kartu Mikrofon: naik saat bertepuk tangan, `mic_dropped` tidak terus bertambah, fps video tidak turun.
 3. Dengar langsung, lalu teriak dari pemakai vest di kelas dan di tempat ramai. Catat yang terdeteksi dan alarm palsu per jam.
 4. Pasangkan HP anak. Lihat "Di dekat vest" dengan Bluetooth saja (di luar hotspot), dan band tidak ikut terputus.
@@ -70,8 +70,8 @@ Keputusan user 01-01-2027. **Kode jadi, belum diuji di perangkat.**
 - [x] G6. Menu **Perangkat** (menggantikan Pairing di F5): HP yang memantau, HP anak, perangkat vest. Login per HP dengan nama,
   bisa dicabut satu per satu. Dua tingkat: **pengelola** dan **pemantau** (melihat, menerima alarm, menjawab). Semua HP login ulang sekali.
 
-## H. Urutan uji APK 1.0.3 di perangkat
-Vest dan semua HP diperbarui **bersama**. Semua HP login ulang sekali; yang memakai password dashboard menjadi pengelola.
+## H. Urutan uji APK 1.0.4 di perangkat
+Vest, firmware kamera (3.2.0), dan semua HP diperbarui **bersama**. Semua HP login ulang sekali; yang memakai password dashboard menjadi pengelola.
 1. Tanpa vest: pilih "HP orang tua", buka semua halaman. Titik merah, tidak ada permintaan password.
 2. Dengan vest: login, titik hijau. Menu Perangkat → undang pemantau dengan kode di HP kedua, lalu cabut.
 3. HP anak: pasangkan, tahan tombol darurat 2 s. HP orang tua berbunyi sirene walau terkunci, Jawab, bicara dua arah. Dengarkan gema:
@@ -83,3 +83,8 @@ Vest dan semua HP diperbarui **bersama**. Semua HP login ulang sekali; yang mema
 7. Band: menu Perangkat → Cari band → Pasangkan. Restart guardian, band tersambung sendiri.
 8. YOLO: buka aplikasi di hotspot, kartu Kamera menampilkan "oleh HP ...". Catat ms, suhu vest, dan suhu HP 15 menit dengan dan tanpa
    bantuan HP. Tunjukkan gunting, lalu matikan layar HP: deteksi harus lanjut di vest.
+9. YOLO di HP anak: sambungkan HP anak ke hotspot GUIDEO, kunci layarnya. Menu Perangkat harus menampilkan "sedang mendeteksi untuk vest".
+   Catat **persen baterai per jam** dan suhu HP dengan dan tanpa bantuan, lalu putuskan batas baterai dan kinerjanya.
+   Bila HP sering "terputus" saat layar mati, Wi-Fi HP tertidur: catat merek HP-nya (WifiLock belum dipakai).
+10. Pindahkan HP yang membantu secara manual, lalu matikan HP itu: HP lain atau vest harus menggantikan paling lama ±3 detik.
+11. Stream kamera: naikkan fps lalu resolusi satu per satu. Catat kombinasi tertinggi yang `dropped`-nya tidak terus bertambah, dan suhu vest.
