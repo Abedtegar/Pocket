@@ -1,8 +1,8 @@
-"""Penyimpanan foto dan rekaman suara kejadian + retensi.
+"""Penyimpanan foto, rekaman suara, dan klip video kejadian + retensi.
 
 File: <root>/YYYY-MM-DD/HHMMSS_<id>.<ext>
-Nilai di DB/event: "snapshots/YYYY-MM-DD/HHMMSS_<id>.jpg" dan "audio/YYYY-MM-DD/HHMMSS_<id>.ogg"
-(disajikan di URL /snapshots/... dan /audio/..., hanya setelah login).
+Nilai di DB/event: "snapshots/YYYY-MM-DD/HHMMSS_<id>.jpg" dan "audio/YYYY-MM-DD/HHMMSS_<id>.ogg",
+"clips/YYYY-MM-DD/HHMMSS_<id>.mp4" (disajikan di URL /snapshots/..., /audio/..., dan /clips/..., hanya setelah login).
 """
 from __future__ import annotations
 
@@ -55,3 +55,7 @@ class SnapshotStore(MediaStore):
 
 class AudioStore(MediaStore):
     prefix, ext = "audio", "ogg"
+
+
+class ClipStore(MediaStore):
+    prefix, ext = "clips", "mp4"

@@ -53,6 +53,7 @@
   window.loadDevices = async () => {
     renderVestParts(online ? lastStatus : null);
     loadYolo();
+    loadFight();
     try {
       const d = await api("/api/devices");
       phones = d.phones; oldPush = d.old_push;
@@ -131,6 +132,59 @@
     await act(() => api("/api/assist", { method: "PUT", body: { prefer: e.target.value || null } }), "Tersimpan");
     drawn = "";
     loadYolo();
+  });
+
+  // ---------------- deteksi perkelahian ----------------
+  const FIGHT = {
+    mati: ["Mati", "Tidak ada yang dideteksi"],
+    vest: ["Vest", "Dihitung di vest. Berhenti sementara bila vest panas"],
+    hp: ["HP", "Dihitung di HP yang tersambung ke hotspot GUIDEO"],
+    gabungan: ["Gabungan", "HP dulu, vest menggantikan bila HP tidak siap"],
+  };
+  const fightBtns = () => $$("#fight-modes button");
+  let fight = null, fightSaves = 0;           // jawaban terakhir vest; nomor penyimpanan, supaya jawaban GET yang lebih lama dibuang
+
+  // vest dengan program lama belum mengenal fitur ini; dashboard di APK bisa lebih baru daripada vest
+  const oldVest = (s) => !!s && !s.fight;
+  async function loadFight() {
+    if (oldVest(lastStatus)) return;
+    const n = fightSaves, d = await api("/api/fight").catch(() => null);
+    if (n === fightSaves) drawFight(d);
+  }
+  function drawFight(d) {
+    const box = $("#fight-modes");
+    if (!d || !fight || JSON.stringify(d.modes) !== JSON.stringify(fight.modes))
+      box.innerHTML = d ? d.modes.map(({ id, ok, why }) => {
+        const [name, text] = FIGHT[id] || [id, ""];
+        return `<button type="button" role="radio" data-fight="${esc(id)}" class="${ok ? "" : "is-off"}"><b>${esc(name)}</b><span>${esc(ok ? text : why || "Belum bisa dipilih")}</span></button>`;
+      }).join("") : `<p class="empty">Pilihan tampil setelah vest tersambung.</p>`;
+    fight = d;
+    $("#fight-note").textContent = d && isMonitor() ? "Hanya pengelola yang bisa mengubahnya." : "";
+    if (d) fightBtns().forEach((b, i) => {
+      b.setAttribute("aria-checked", b.dataset.fight === d.mode);
+      b.disabled = isMonitor() || !d.modes[i].ok;
+    });
+    renderFight(online ? lastStatus : null);
+  }
+  function renderFight(s) {
+    if (s) $("#fight-card").classList.toggle("hidden", oldVest(s));
+    const f = s && s.fight, el = $("#fight-problem");
+    const text = f && f.why && !f.active && f.mode !== "mati" && fight && fight.mode === f.mode ? f.why : "";
+    if (el.textContent !== text) el.textContent = text;       // hanya saat berubah, supaya pembaca layar tidak mengulang tiap detik
+  }
+  $("#fight-modes").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-fight]");
+    if (!b || b.disabled || b.dataset.fight === fight.mode) return;
+    const before = fight, n = ++fightSaves;
+    fightBtns().forEach((x) => { x.disabled = true; x.setAttribute("aria-checked", x === b); });
+    let now = null;
+    await act(async () => { now = await api("/api/fight", { method: "PUT", body: { mode: b.dataset.fight } }); }, "Tersimpan");
+    if (n !== fightSaves) return;
+    fightSaves++;                             // GET yang dikirim selama menyimpan bisa membawa nilai lama
+    drawFight(now || before);
+    const again = $(`#fight-modes [data-fight="${CSS.escape(fight.mode)}"]`);
+    if (again) again.focus({ preventScroll: true });
+    if (!now && online) loadFight();          // tidak dijawab: bisa saja sudah tersimpan
   });
 
   setInterval(() => { if (online && currentTab === "devices" && !document.hidden) loadDevices(); }, 5000);
@@ -225,6 +279,7 @@
   // ---------------- perangkat vest ----------------
   window.renderVestParts = (s) => {
     if (currentTab !== "devices") return;
+    renderFight(s);
     const rows = s ? vestParts(s) : PARTS.map((n) => [n, "", "vest offline"]);
     $("#band-remove").classList.toggle("hidden", !s || !s.band.enabled);
     $("#band-search").textContent = s && s.band.enabled ? "Ganti band" : "Cari band";

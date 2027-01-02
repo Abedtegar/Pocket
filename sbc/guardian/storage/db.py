@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, ts TEXT NOT NULL, type TEXT NOT NULL,
   severity INTEGER NOT NULL, data TEXT, lat REAL, lon REAL,
   loc_src TEXT, snapshot TEXT, notified INTEGER DEFAULT 0,
-  acknowledged INTEGER DEFAULT 0, audio TEXT
+  acknowledged INTEGER DEFAULT 0, audio TEXT, video TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS hr_samples (ts TEXT, bpm INTEGER, finger INTEGER);
@@ -45,8 +45,8 @@ CREATE TABLE IF NOT EXISTS push_subs (
 """
 
 # kolom yang ditambahkan setelah database di lapangan dibuat: (tabel, kolom, tipe)
-NEW_COLUMNS = (("events", "audio", "TEXT"), ("gps_track", "src", "TEXT"), ("gps_track", "acc_m", "REAL"),
-               ("push_subs", "device", "TEXT"))
+NEW_COLUMNS = (("events", "audio", "TEXT"), ("events", "video", "TEXT"), ("gps_track", "src", "TEXT"),
+               ("gps_track", "acc_m", "REAL"), ("push_subs", "device", "TEXT"))
 
 ALARM_TYPES = ("panic", "weapon", "hr_high", "hr_low", "help_call", "distress")
 
@@ -192,6 +192,10 @@ class Database:
 
     async def set_event_audio(self, ev_id: str, rel: str) -> None:
         await self.conn.execute("UPDATE events SET audio = ? WHERE id = ?", (rel, ev_id))
+        await self.conn.commit()
+
+    async def set_event_video(self, ev_id: str, rel: str) -> None:
+        await self.conn.execute("UPDATE events SET video = ? WHERE id = ?", (rel, ev_id))
         await self.conn.commit()
 
     async def get_event(self, ev_id: str) -> dict | None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 import uuid
 from collections import deque
@@ -17,8 +18,9 @@ SEVERITY = {
     "panic": 3,
     "weapon": 2, "hr_high": 2, "hr_low": 2, "camera_offline": 2, "band_offline": 2,
     "battery_critical": 2, "fault": 2,      # fault: bagian vest yang melindungi anak tidak bekerja
-    "help_call": 2, "distress": 2,   # suara: "tolong" berulang / teriakan + tanda bahaya lain
+    "help_call": 2, "distress": 2,   # suara: "tolong" berulang / teriakan atau perkelahian + tanda bahaya lain
     "scream": 1, "listen": 1,        # suara: teriakan atau tangisan saja; catatan dengar langsung dipakai
+    "fight": 1,                      # perkelahian orang lain di depan kamera (fight/monitor.py)
     "zone_enter": 1, "gps_lost": 1, "battery_low": 1, "child_battery": 1,
     "custom": 1,  # dicatat oleh aturan otomasi (blok "catat event"); tingkat bisa diatur per blok
 }
@@ -27,8 +29,8 @@ SOUNDS = {
     "zone_enter": "zone.wav", "camera_offline": "offline.wav", "band_offline": "offline.wav",
     "battery_low": "battery.wav", "battery_critical": "battery.wav",
 }  # panic, help_call, distress: vest diam; sirenenya di HP orang tua. Bunyi di vest diatur lewat Otomasi
-NO_TELEGRAM = {"gps_lost", "scream", "listen"}  # di web saja
-SNAPSHOT_TYPES = {"panic", "weapon", "scream", "help_call", "distress"}  # foto diambil dari kamera
+NO_TELEGRAM = {"gps_lost", "scream", "listen", "fight"}  # di web saja
+SNAPSHOT_TYPES = {"panic", "weapon", "scream", "help_call", "distress", "fight"}  # foto diambil dari kamera
 ALARM_TYPES = {"panic", "weapon", "hr_high", "hr_low", "help_call", "distress"}  # alarm aktif sampai ditandai ditangani
 
 
@@ -87,6 +89,10 @@ class EventEngine:
     def sent_to_telegram(self, ev_id: str) -> bool:
         return ev_id in self._to_telegram
 
+    def started_at(self, *types: str) -> float:
+        """Kapan (monotonic) salah satu event ini terakhir diterima `emit`, juga bila belum selesai disimpan dan disebarkan."""
+        return max(self._last.get(t, -math.inf) for t in types)
+
     # ---- inti ----
     async def emit(self, type_: str, data: dict | None = None, snapshot: bytes | None = None,
                    cooldown_key: str | None = None, force: bool = False, severity: int | None = None,
@@ -113,7 +119,7 @@ class EventEngine:
             "id": ev_id, "ts": when.isoformat(timespec="seconds"), "type": type_,
             "severity": severity if severity is not None else SEVERITY.get(type_, 1), "data": data,
             "lat": loc["lat"], "lon": loc["lon"], "loc_src": loc["loc_src"],
-            "snapshot": None, "audio": None, "notified": False, "acknowledged": False,
+            "snapshot": None, "audio": None, "video": None, "notified": False, "acknowledged": False,
         }
         if snapshot is None and type_ in SNAPSHOT_TYPES:
             snapshot = self.frame_source()

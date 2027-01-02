@@ -121,6 +121,25 @@ mic:                       # mikrofon XIAO lewat USB kamera (docs/RANCANGAN_HP_A
   cpus: []                 # [] = semua core
   threads: 1
 
+fight:                     # perkelahian orang lain di depan kamera (model/perkelahian/KONTRAK.md). Nyala/mati dari menu Perangkat,
+                           # bawaan mati. Semua angka nilai awal, diatur setelah diukur
+  model: ../model/perkelahian/perkelahian.onnx
+  fps: 5                   # gambar per detik untuk model
+  gap_s: 1                 # jeda gambar lebih lama dari ini: ingatan model mulai dari nol
+  warmup_s: 2              # hasil model selama ini setelah mulai tidak dipakai
+  threshold: 0.5           # skor satu detik dihitung tinggi mulai nilai ini
+  need: 3                  # tinggi pada 3 ...
+  window: 5                # ... dari 5 detik terakhir = perkelahian
+  window_s: 30             # + teriakan, detak tinggi, atau benda tajam dalam sekian detik = alarm
+  clip_before_s: 5         # klip alarm, dihitung dari awal perkelahian
+  clip_after_s: 5
+  hold_s: 30               # calon klip ditahan di RAM selama ini, dibuang bila tidak menjadi alarm
+  stop_c: 68               # CPU sepanas ini: berhenti, supaya deteksi benda tajam tidak ikut melambat
+  resume_c: 64             # mulai lagi
+  nice: 15                 # prioritas di bawah vision (10)
+  cpus: [2, 3]
+  threads: 1
+
 heart_rate:
   high_bpm: 120            # K5: tebakan awal
   low_bpm: 45
@@ -202,7 +221,8 @@ alerts:
     child_battery: 3600    # baterai HP anak hampir habis
     scream: 60             # teriakan / tangisan saja: dashboard + rekaman
     help_call: 30          # "tolong" diteriakkan berulang
-    distress: 60           # teriakan + detak tinggi atau benda tajam
+    distress: 60           # teriakan atau perkelahian + tanda bahaya lain
+    fight: 60              # perkelahian di depan kamera: dashboard + foto
     listen: 0              # catatan dengar langsung dipakai
     custom: 10             # event dari blok 'catat event' (per judul)
 
@@ -263,6 +283,7 @@ storage:
   db: data/guardian.db
   snapshot_dir: data/snapshots
   audio_dir: data/audio    # rekaman kejadian (Ogg Opus), dihapus bersama foto
+  clip_dir: data/clips     # klip alarm perkelahian (MP4), dihapus bersama foto
   retention_days: 7        # K8
 
 recorder:

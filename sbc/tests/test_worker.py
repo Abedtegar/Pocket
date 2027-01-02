@@ -80,6 +80,6 @@ def test_worker_exits_when_parent_closes_pipe(client):
 def test_main_process_does_not_load_vision_libraries():
     """RAM: cv2/onnxruntime hanya dimuat di proses vision."""
     import subprocess
-    code = ("import sys, guardian.__main__, guardian.vision.worker, guardian.audio.worker, guardian.api.main;"
-            "print([m for m in ('cv2', 'onnxruntime', 'guardian.audio.detector') if m in sys.modules])")
+    code = ("import sys, guardian.__main__, guardian.vision.worker, guardian.audio.worker, guardian.fight.monitor, guardian.api.main;"
+            "print([m for m in ('cv2', 'onnxruntime', 'guardian.audio.detector', 'guardian.fight.detector') if m in sys.modules])")
     assert subprocess.run([sys.executable, "-c", code], cwd=BASE_DIR, capture_output=True, text=True).stdout.strip() == "[]"

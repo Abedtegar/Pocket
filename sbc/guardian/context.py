@@ -29,12 +29,14 @@ class AppContext:
     automation: Any = None
     talk: Any = None
     audio: Any = None      # AudioStore
+    clips: Any = None      # ClipStore
     mic: Any = None
     listen: Any = None
     child: Any = None
     emergency: Any = None  # panggilan darurat
     band: Any = None       # BandClient
     assist: Any = None     # PhoneAssist
+    fight: Any = None      # FightMonitor
     devices: Any = None    # HP yang memantau (login)
     speedtest: Any = None
     extra: dict = field(default_factory=dict)

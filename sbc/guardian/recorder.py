@@ -1,7 +1,7 @@
 """Mode rekam dataset (plan.md 9A.7).
 
 Menyimpan frame MENTAH dari ESP32 (sebelum preprocess lapis 2) sebagai JPEG berurutan,
-plus meta.json dan satu baris di dataset_log.csv.
+plus meta.json, times.csv (waktu tiap gambar), dan satu baris di dataset_log.csv.
 """
 from __future__ import annotations
 
@@ -39,6 +39,8 @@ class DatasetRecorder:
         self.frames = 0
         self.t_start = 0.0
         self.t_last = 0.0
+        self._times = None              # times.csv yang sedang ditulis
+        self._t0: float | None = None   # monotonic gambar pertama: jam vest bisa melompat
 
     def _next_id(self) -> str:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -62,6 +64,9 @@ class DatasetRecorder:
             self.frames = 0
             self.t_start = time.time()
             self.t_last = 0.0
+            self._t0 = None
+            self._times = open(self.session_dir / "times.csv", "w", encoding="utf-8", buffering=1)   # per baris
+            self._times.write("frame,t\n")
             self.active = True
         self.state.update("recorder", active=True, session=self.session_dir.name, frames=0, fps=0.0)
         log.info("rekam dataset dimulai: %s", self.session_dir)
@@ -74,8 +79,11 @@ class DatasetRecorder:
         with self._lock:
             if not self.active or self.session_dir is None:
                 return
+            now = time.monotonic()
+            self._t0 = now if self._t0 is None else self._t0
             self.frames += 1
             (self.session_dir / "frames" / f"{self.frames:06d}.jpg").write_bytes(jpeg)
+            self._times.write(f"{self.frames},{now - self._t0:.3f}\n")
             self.t_last = ts
             n = self.frames
         if n % 15 == 0:
@@ -96,6 +104,7 @@ class DatasetRecorder:
             if not self.active:
                 raise RuntimeError("tidak ada perekaman aktif")
             self.active = False
+            self._times.close()
             duration = round(time.time() - self.t_start, 1)
             fps = self._fps()
             self.meta.update({"end": datetime.now(self.tz).isoformat(timespec="seconds"),
@@ -126,4 +135,5 @@ class DatasetRecorder:
     def status(self) -> dict:
         return {"active": self.active, "session": self.session_dir.name if self.session_dir else None,
                 "frames": self.frames, "fps": self._fps() if self.active else self.state.value("recorder", "fps"),
-                "elapsed_s": round(time.time() - self.t_start, 1) if self.active else 0}
+                "elapsed_s": round(time.time() - self.t_start, 1) if self.active else 0,
+                "t": round(time.monotonic() - self._t0, 3) if self.active and self._t0 is not None else None}   # jam times.csv

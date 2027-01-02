@@ -10,10 +10,16 @@ const TYPE_LABEL = {
   hr_low: "Detak jantung rendah", zone_enter: "Masuk zona rawan", camera_offline: "Kamera terputus",
   band_offline: "Band terputus", glasses_offline: "Kacamata terputus (lama)",
   gps_lost: "GPS hilang", battery_low: "Baterai rendah", battery_critical: "Baterai kritis",
-  scream: "Teriakan atau tangisan terdengar", help_call: "Teriakan minta tolong", distress: "Teriakan + tanda bahaya lain",
+  scream: "Teriakan atau tangisan terdengar", help_call: "Teriakan minta tolong", distress: "Teriakan atau perkelahian + tanda bahaya lain",
+  fight: "Perkelahian terlihat di kamera",
   listen: "Dengar langsung dipakai", fault: "Bagian vest tidak bekerja", child_battery: "Baterai HP anak hampir habis", custom: "Aturan kustom",
 };
-const evLabel = (ev) => (ev.type === "custom" && ev.data && ev.data.title) ? ev.data.title : (TYPE_LABEL[ev.type] || ev.type);
+const evLabel = (ev) => {
+  const d = ev.data || {};
+  if (ev.type === "custom" && d.title) return d.title;
+  if (ev.type === "distress") return `${d.cause === "fight" ? "Perkelahian" : "Teriakan"} + tanda bahaya lain`;
+  return TYPE_LABEL[ev.type] || ev.type;
+};
 // alasan offline dari server (engine/rules.py)
 const OFFLINE_LABEL = { starting: "menunggu tersambung", usb: "kabel USB kamera terputus", sensor: "sensor kamera rusak",
   no_frame: "tidak ada gambar", ble: "di luar jangkauan atau mati", no_data: "tidak mengirim data" };
@@ -211,8 +217,8 @@ const keepHistory = soon(async () => {
   if (evs) remember({ events: evs });
 });
 const reloadHistory = soon(() => {
-  // jangan memuat ulang daftar saat orang tua sedang memutar rekaman di sana
-  if (currentTab === "history" && !$$("#hist-list audio").some((a) => !a.paused)) loadHistory();
+  // jangan memuat ulang daftar saat orang tua sedang memutar rekaman atau klip di sana
+  if (currentTab === "history" && !$$("#hist-list audio, #hist-list video").some((a) => !a.paused)) loadHistory();
 });
 
 // ---------------- Sambungan ----------------
@@ -416,7 +422,7 @@ function connectWs() {
     else if (msg.type === "event_update") {
       if (!msg.data.notified) keepHistory();
       if (msg.data.acknowledged) dropAlarm(msg.data.id); // ditangani, mungkin dari HP lain
-      if (msg.data.audio) onClip(msg.data.id, msg.data.audio);
+      if (msg.data.audio || msg.data.video) onClip(msg.data);
       reloadHistory();
     }
   };
@@ -491,7 +497,7 @@ const upper = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 /** Bagian vest untuk halaman Detail dan Perangkat: [nama, titik ("on" | "off" | ""), keterangan]. Kalimat gangguan datang dari
  *  vest (`faults` di engine/rules.py); sebab teknisnya hanya ada di Diagnostik. */
 function vestParts(s) {
-  const f = s.faults || {}, cam = s.camera, band = s.band, mic = s.mic, p = s.power, g = s.gps, c = s.child, m = s.net.modem, h = s.host || {};
+  const f = s.faults || {}, cam = s.camera, band = s.band, mic = s.mic, p = s.power, g = s.gps, c = s.child, m = s.net.modem, h = s.host || {}, fight = s.fight;
   const lostPart = (d) => d.offline_reason === "starting" ? ["", "menunggu tersambung"]
     : ["off", upper(OFFLINE_LABEL[d.offline_reason] || "tidak terhubung") + "."];
   const seen = c.seen_age_s != null && c.seen_age_s < CHILD_SEEN_S;
@@ -511,6 +517,7 @@ function vestParts(s) {
     ["Modem 4G", ...(s.internet ? ["on", m.ok && m.signal_dbm != null ? [m.carrier, `sinyal ${SIGNAL[m.bars]}`].filter(Boolean).join(", ") : "tersambung"]
       : ["off", (m.ok && !m.sim_ok ? "Kartu SIM tidak terbaca." : "Internet putus.") + " HP di luar hotspot GUIDEO tidak bisa tersambung ke vest."])],
     f.vision ? ["Deteksi benda tajam", "off", f.vision] : null,
+    fight && fight.mode !== "mati" ? ["Deteksi perkelahian", ...(fight.active ? ["on", "aktif"] : fight.why ? ["off", fight.why] : ["", "sedang dimulai"])] : null,
     s.vision.thermal_throttled || h.cpu_temp_c >= 80 ? ["Suhu vest", "off", `${num(h.cpu_temp_c)} °C. ${s.vision.thermal_throttled ? "Deteksi diperlambat supaya vest tidak makin panas." : "Terlalu panas."}`] : null,
   ].filter(Boolean);
 }
@@ -623,7 +630,7 @@ function onEvent(ev) {
 function evInfo(ev) {
   const d = ev.data || {}, out = [];
   if (d.label) out.push(`${d.label}${d.conf != null ? ` ${(d.conf * 100).toFixed(0)}%` : ""}`);
-  if (d.with) out.push(d.with === "hr" ? "detak jantung tinggi" : "benda tajam terlihat");
+  if (d.with) out.push({ hr: "detak jantung tinggi", scream: "teriakan atau tangisan terdengar" }[d.with] || "benda tajam terlihat");
   if (d.source === "phone") out.push("dari HP anak" + (d.near === false ? ", tidak di dekat vest" : ""));
   if (d.via) out.push("lewat " + d.via);
   if (d.bpm) out.push(`${d.bpm} bpm`);
@@ -643,24 +650,41 @@ function pushAlarm(ev) {
   alarms.sort((a, b) => isCall(b) - isCall(a) || b.severity - a.severity || Date.parse(b.ts) - Date.parse(a.ts));
   renderAlarm();
 }
-// rekaman kejadian selesai ±10 detik setelah alarm
+// rekaman suara dan klip video kejadian selesai ±10 detik setelah alarm
 function setClip(el, path) {
   el.classList.toggle("hidden", !path);
   if (path) { if (!el.src.endsWith("/" + path)) el.src = "/" + path; }
   else { el.pause(); el.removeAttribute("src"); }
 }
-function onClip(id, path) {
+function onClip({ id, audio, video }) {
   const ev = alarms.find((a) => a.id === id);
   if (!ev) return;
-  ev.audio = path;
-  if (alarms[0] === ev) setClip($("#alarm-audio"), path);
+  if (audio) ev.audio = audio;
+  if (video) ev.video = video;
+  if (alarms[0] === ev) showClips(ev);
 }
+const videoGone = () => online ? "Klip tidak bisa diputar. Mungkin sudah dihapus dari vest." : "Klip ada di vest. Bisa diputar setelah vest tersambung.";
+/** Klip menggantikan foto di pop-up; fotonya menjadi gambar sampul klip. */
+function showClips(ev) {
+  const el = $("#alarm-video"), photo = ev && ev.snapshot;
+  setClip($("#alarm-audio"), ev && ev.audio);
+  if (photo) el.poster = "/" + photo; else el.removeAttribute("poster");
+  setClip(el, ev && ev.video);
+  $("#alarm-photo").classList.toggle("hidden", !photo || !!ev.video);
+  $("#alarm-video-msg").textContent = "";
+}
+$("#alarm-video").addEventListener("error", (e) => {
+  if (!e.target.hasAttribute("src")) return;
+  e.target.classList.add("hidden");
+  $("#alarm-photo").classList.toggle("hidden", !$("#alarm-photo").hasAttribute("src"));
+  $("#alarm-video-msg").textContent = videoGone();
+});
 function dropAlarm(id) { alarms = id === "*" ? [] : alarms.filter((a) => a.id !== id); renderAlarm(); }
 function renderAlarm() {
   const ev = alarms[0], box = $("#alarm");
   box.classList.toggle("hidden", !ev);
   syncModal();
-  if (!ev) { box.dataset.id = ""; setClip($("#alarm-audio"), null); return; }
+  if (!ev) { box.dataset.id = ""; showClips(null); return; }
   $("#alarm-more").classList.toggle("hidden", alarms.length < 2);
   $("#alarm-more").textContent = `${alarms.length - 1} kejadian lain menunggu`;
   if (box.dataset.id === ev.id) return;
@@ -674,9 +698,8 @@ function renderAlarm() {
   $("#alarm-detail").textContent = [info.join(" · "),
     hasLoc ? `Lokasi: ${ev.lat.toFixed(5)}, ${ev.lon.toFixed(5)}` : "Lokasi tidak tersedia"].filter(Boolean).join("\n");
   const img = $("#alarm-photo");
-  img.classList.toggle("hidden", !ev.snapshot);
   if (ev.snapshot) img.src = "/" + ev.snapshot; else img.removeAttribute("src");
-  setClip($("#alarm-audio"), ev.audio);
+  showClips(ev);
   $("#alarm-maps").classList.toggle("hidden", !hasLoc);
   if (hasLoc) $("#alarm-maps").href = mapsUrl(ev.lat, ev.lon);
   $("#alarm-ack").focus({ preventScroll: true });
@@ -849,7 +872,7 @@ function drawHistory(type, evs) {
   const saved = !evs;
   if (saved) evs = ((last && last.events) || []).filter((ev) => !type || ev.type === type);
   $("#hist-saved").classList.toggle("hidden", !saved || !evs.length);
-  if (saved && last) $("#hist-saved").textContent = `${evs.length} kejadian terakhir yang tersimpan di HP ini. Foto tampil setelah vest tersambung.`;
+  if (saved && last) $("#hist-saved").textContent = `${evs.length} kejadian terakhir yang tersimpan di HP ini. Foto dan klip tampil setelah vest tersambung.`;
   $("#hist-list").innerHTML = evs.length ? evs.map((ev) => {
     const hasLoc = ev.lat != null;
     return `<article class="event sev${Number(ev.severity)}">
@@ -866,6 +889,7 @@ function drawHistory(type, evs) {
             <p class="event__coord">${hasLoc ? `${ev.lat.toFixed(5)}, ${ev.lon.toFixed(5)} (${esc(ev.loc_src)})` : "lokasi tidak ada"}</p>
           </div>
         </div>
+        ${ev.video && !saved ? `<video class="clip clip--video" controls preload="none" playsinline aria-label="Klip kejadian" src="/${esc(ev.video)}"${ev.snapshot ? ` poster="/${esc(ev.snapshot)}"` : ""}></video>` : ""}
         <div class="event__foot">
           ${ev.notified ? `<span class="pill pill--tele">Telegram ${icon("check", "ic-13")}</span>` : ""}
           ${ev.acknowledged ? "" : `<button type="button" class="btn btn--sm" data-ack="${esc(ev.id)}">Tandai ditangani</button>`}
@@ -878,7 +902,8 @@ function drawHistory(type, evs) {
 $("#hist-type").addEventListener("change", loadHistory);
 // rekaman yang tidak tersimpan di HP ini hanya bisa diputar saat vest tersambung
 $("#hist-list").addEventListener("error", (e) => {
-  if (e.target.tagName === "AUDIO") e.target.replaceWith(Object.assign(document.createElement("p"), { className: "note", textContent: online ? "Rekaman sudah dihapus dari vest." : "Rekaman ada di vest." }));
+  const why = { AUDIO: online ? "Rekaman sudah dihapus dari vest." : "Rekaman ada di vest.", VIDEO: videoGone() }[e.target.tagName];
+  if (why) e.target.replaceWith(Object.assign(document.createElement("p"), { className: "note", textContent: why }));
 }, true);
 $("#hist-refresh").addEventListener("click", async () => { await loadHistory(); toast("Riwayat dimuat ulang"); });
 $("#hist-ackall").addEventListener("click", () => once($("#hist-ackall"), async () => {

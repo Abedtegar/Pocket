@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#08366a">
-  <meta name="guideo-web" content="27"> <!-- naik bersama CACHE di sw.js: APK memakai versi yang lebih baru antara miliknya dan milik vest -->
+  <meta name="guideo-web" content="28"> <!-- naik bersama CACHE di sw.js: APK memakai versi yang lebih baru antara miliknya dan milik vest -->
   <title>GUIDEO</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
-  <link rel="stylesheet" href="/style.css?v=17">
+  <link rel="stylesheet" href="/style.css?v=18">
 </head>
 <body>
 <!-- Pustaka ikon: dipakai lewat elemen use di bawah -->
@@ -154,7 +154,8 @@
           <option value="">Semua jenis</option>
           <option value="panic">Panic</option>
           <option value="weapon">Senjata</option>
-          <option value="distress">Teriakan + tanda bahaya</option><option value="help_call">Minta tolong</option>
+          <option value="distress">Teriakan / perkelahian + tanda bahaya</option><option value="help_call">Minta tolong</option>
+          <option value="fight">Perkelahian</option>
           <option value="scream">Teriakan / tangisan</option><option value="listen">Dengar langsung</option>
           <option value="fault">Bagian vest rusak</option><option value="child_battery">Baterai HP anak</option>
           <option value="hr_high">Detak tinggi</option>
@@ -340,6 +341,7 @@
           <select id="test-event">
             <option value="panic">Panic</option><option value="weapon">Senjata</option>
             <option value="distress">Teriakan + tanda bahaya</option><option value="help_call">Minta tolong</option>
+            <option value="fight">Perkelahian</option>
             <option value="scream">Teriakan / tangisan</option>
             <option value="hr_high">Detak tinggi</option><option value="hr_low">Detak rendah</option>
             <option value="zone_enter">Zona rawan</option><option value="camera_offline">Kamera terputus</option><option value="band_offline">Band terputus</option>
@@ -385,6 +387,13 @@
         <div class="field field--gap"><label for="yolo-prefer">HP yang membantu</label><select id="yolo-prefer"><option value="">Otomatis, HP anak didahulukan</option></select></div>
         <div id="yolo-list" class="dev-list"></div>
         <p class="note">Bila HP yang dipilih tidak siap, vest memilih HP lain.</p></div>
+
+      <div class="card" id="fight-card"><h3 class="card__title card__title--dark" id="fight-title">Deteksi perkelahian</h3>
+        <p class="note">Fitur tambahan untuk mengenali orang yang memukul, mendorong, atau menarik orang lain. Hanya yang terlihat di depan kamera vest.</p>
+        <p class="note">Kejadiannya dicatat di Riwayat. Bila ada juga teriakan, detak jantung tinggi, atau benda tajam, sirene di HP orang tua berbunyi.</p>
+        <p class="note yolo__problem" id="fight-problem" role="status"></p>
+        <div id="fight-modes" class="modes modes--card" role="radiogroup" aria-labelledby="fight-title"><p class="empty">Pilihan tampil setelah vest tersambung.</p></div>
+        <p class="note" id="fight-note"></p></div>
 
       <div id="invite" class="card invite hidden"><h3 class="card__title card__title--dark" id="invite-title"></h3>
         <p class="invite__code" id="invite-code"></p><p class="note" id="invite-how"></p>
@@ -463,6 +472,8 @@
       <div class="alarm__head"><span class="alarm__icon"><svg class="ic ic-34"><use href="#i-alert"/></svg></span>
         <div><h2 class="alarm__title" id="alarm-title">Alarm</h2><p class="alarm__time" id="alarm-time"></p></div></div>
       <img id="alarm-photo" class="alarm__photo hidden" alt="Foto saat kejadian">
+      <video id="alarm-video" class="clip clip--video hidden" controls preload="none" playsinline aria-label="Klip kejadian"></video>
+      <p id="alarm-video-msg" class="note" role="status"></p>
       <p class="alarm__detail" id="alarm-detail"></p>
       <div id="call" class="call hidden">
         <p class="call__text" id="call-text" aria-live="polite"></p>
@@ -499,12 +510,12 @@
 </div>
 
   <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
-  <script src="/app.js?v=23"></script>
+  <script src="/app.js?v=24"></script>
   <script src="/automation.js?v=13"></script>
   <script src="/voice.js?v=1"></script>
   <script src="/talk.js?v=11"></script>
   <script src="/listen.js?v=3"></script>
   <script src="/call.js?v=2"></script>
-  <script src="/devices.js?v=4"></script>
+  <script src="/devices.js?v=5"></script>
 </body>
 </html>

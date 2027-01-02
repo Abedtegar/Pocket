@@ -47,6 +47,10 @@ class FakeCamera(threading.Thread):
         self.mic_pos = 0
         self.mic_t0 = 0.0
         self.cap = cv2.VideoCapture(video) if video else None
+        self.clock = time.time
+        self.video_t0: float | None = None
+        self.video_pos = 0                  # gambar video yang sudah lewat
+        self.video_img = None
         self.params = {"framesize": "QVGA", "fps": fps, "quality": 12, "brightness": 0, "contrast": 0, "hmirror": 0, "vflip": 0}
         self.received: list[tuple[int, dict]] = []
         self.on = True
@@ -102,15 +106,31 @@ class FakeCamera(threading.Thread):
                     return
                 time.sleep(0.002)
 
+    def _video(self):
+        """Gambar video untuk saat ini: dilewati atau diulang mengikuti fps videonya, jadi gerakannya tidak melambat."""
+        fps = self.cap.get(cv2.CAP_PROP_FPS) or 25
+        now = self.clock()
+        if self.video_t0 is None:
+            self.video_t0 = now
+        while self.video_pos <= (now - self.video_t0) * fps:
+            if not self.cap.grab():
+                if self.video_pos == 0:     # tidak terbaca sama sekali
+                    return None
+                self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                self.video_t0, self.video_pos = now, 0
+                continue
+            self.video_pos += 1
+            self.video_img = None
+        if self.video_img is None:
+            ok, self.video_img = self.cap.retrieve()
+        return self.video_img
+
     def _image(self) -> bytes:
         w, h = FRAMESIZES.get(self.params["framesize"], (320, 240))
         img = None
         if self.cap is not None:
-            ok, img = self.cap.read()
-            if not ok:
-                self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                ok, img = self.cap.read()
-            img = cv2.resize(img, (w, h)) if ok else None
+            img = self._video()
+            img = cv2.resize(img, (w, h)) if img is not None else None
         if img is None:
             img = np.full((h, w, 3), 60, np.uint8)
             x = int((np.sin(time.time()) * 0.4 + 0.5) * w)

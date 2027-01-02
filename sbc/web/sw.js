@@ -1,6 +1,6 @@
-/* Service worker: cache aset statis + notifikasi HP (Web Push). Data (/api, /ws, /snapshots, /audio) selalu live. */
-const CACHE = "guideo-v27";
-const ASSETS = ["/", "/index.html", "/app.js?v=23", "/style.css?v=17", "/manifest.webmanifest", "/automation.js?v=13", "/voice.js?v=1", "/talk.js?v=11", "/listen.js?v=3", "/call.js?v=2", "/devices.js?v=4", "/automation-default.json", "/talk-worklet.js",
+/* Service worker: cache aset statis + notifikasi HP (Web Push). Data (/api, /ws, /snapshots, /audio, /clips) selalu live. */
+const CACHE = "guideo-v28";
+const ASSETS = ["/", "/index.html", "/app.js?v=24", "/style.css?v=18", "/manifest.webmanifest", "/automation.js?v=13", "/voice.js?v=1", "/talk.js?v=11", "/listen.js?v=3", "/call.js?v=2", "/devices.js?v=5", "/automation-default.json", "/talk-worklet.js",
   "/vendor/leaflet-1.9.4/leaflet.js", "/vendor/leaflet-1.9.4/leaflet.css", "/fonts/inter-latin.woff2",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -18,7 +18,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api") || url.pathname.startsWith("/ws")
-    || url.pathname.startsWith("/snapshots") || url.pathname.startsWith("/audio")) return;
+    || url.pathname.startsWith("/snapshots") || url.pathname.startsWith("/audio") || url.pathname.startsWith("/clips")) return;
   // pustaka: versi ada di nama folder, isinya tidak pernah berubah -> cache dulu (Orange Pi tidak perlu mengirim ulang)
   if (url.pathname.startsWith("/vendor/")) {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {

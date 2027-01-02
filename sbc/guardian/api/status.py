@@ -36,6 +36,7 @@ def build_status(ctx) -> dict:
                    "latency_ms": v["latency_ms"], "detections": v["detections"], "paused": v["paused"],
                    "error": v["error"], "thermal_throttled": v["thermal_throttled"], "saving": v["saving"],
                    "assist": v["assist"]},
+        "fight": st["fight"],
         "panic": {"enabled": ctx.cfg.get("panic.enabled", True), "ok": st["panic"]["ok"],
                   "pressed": st["panic"]["pressed"], "type": st["panic"]["type"],
                   "noise_count": st["panic"]["noise_count"], "press_count": st["panic"]["press_count"],

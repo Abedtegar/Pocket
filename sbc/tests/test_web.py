@@ -126,3 +126,16 @@ def test_status_lists_broken_parts(tmp_path):
     ctx.state.update("panic", ok=True)
     ctx.state.update("power", level="normal", pct=80)
     assert not {"button", "power"} & set(build_status(ctx)["faults"])
+
+
+def test_fight_choices_match_contract():
+    """Nama mode di kartu Perangkat = mode di model/perkelahian/KONTRAK.md bagian 4."""
+    table = re.search(r"const FIGHT = \{(.*?)\n  \};", read("devices.js"), re.S)[1]
+    assert re.findall(r"^    (\w+): \[", table, re.M) == ["mati", "vest", "hp", "gabungan"]
+
+
+def test_service_worker_leaves_recordings_alone():
+    """Klip dan rekaman diminta sepotong-sepotong (206) dan tidak boleh tersimpan di cache browser."""
+    sw = read("sw.js")
+    for path in ("/api", "/ws", "/snapshots", "/audio", "/clips"):
+        assert f'startsWith("{path}")' in sw, path

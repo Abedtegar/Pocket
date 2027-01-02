@@ -100,7 +100,7 @@ skor di atas ambang pada ≥ 3 dari 5 detik terakhir (awal)
 ## 6. Klip
 - "5 sebelum, 5 sesudah" dihitung dari **awal perkelahian** (detik pertama skornya tinggi), bukan dari alarm.
 - Penyangga RAM 10 s: 5 s sebelum kejadian ditambah waktu saringan "3 dari 5 detik". Ukurannya ±1–1,5 MB (perkiraan dari 100–150 KB/s).
-- Begitu `fight` tercatat, potongannya dilengkapi sampai 5 s sesudah awal perkelahian, lalu ditahan sebagai calon klip (±1–1,5 MB lagi) paling lama 30 s. Hanya calon terbaru yang disimpan di RAM.
+- Begitu `fight` tercatat, potongannya dilengkapi sampai 5 s sesudah awal perkelahian, lalu ditahan sebagai calon klip (±1–1,5 MB lagi) paling lama 30 s sejak perkelahiannya terakhir terlihat. Hanya calon terbaru yang disimpan di RAM.
 - Menjadi alarm: dijadikan MP4 dengan `ffmpeg`, disimpan di `data/clips/`, dihapus bersama foto dan rekaman suara setelah 7 hari. Tidak menjadi
   alarm: dibuang, tidak pernah ditulis ke kartu SD.
 - Klip menyusul lewat `event_update`, jadi alarm tidak menunggu klip. Hanya bisa dibuka setelah login.

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
@@ -11,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from ..automation import blocks as automation_blocks
 from ..engine.event_engine import SEVERITY
+from ..fight.monitor import MODE_KEY, MODES
 from ..outputs.sound_library import SoundError
 from ..devices import ADMIN, MONITOR, guess_name
 from .auth import COOKIE, MAX_AGE, require_auth
@@ -390,6 +392,39 @@ async def audio_file(path: str, request: Request):
     return FileResponse(p, media_type="audio/ogg")
 
 
+@router.get("/clips/{path:path}")
+async def clip_file(path: str, request: Request):
+    p = ctx_of(request).clips.resolve(path)
+    if p is None:
+        raise HTTPException(404, "klip tidak ditemukan (dihapus setelah beberapa hari)")
+    return FileResponse(p, media_type="video/mp4")
+
+
+# ---------------- deteksi perkelahian ----------------
+class FightBody(BaseModel):
+    mode: Literal["mati", "vest", "hp", "gabungan"]
+
+
+@router.get("/api/fight")
+async def fight(request: Request):
+    f = ctx_of(request).fight
+    if f is None:
+        raise HTTPException(404, "tidak didukung vest ini")
+    return f.view()
+
+
+@router.put("/api/fight")
+async def set_fight(body: FightBody, request: Request):
+    ctx = ctx_of(request)
+    if ctx.fight is None:
+        raise HTTPException(404, "tidak didukung vest ini")
+    if why := MODES[body.mode]:
+        raise HTTPException(409, why)
+    await ctx.db.set_setting(MODE_KEY, body.mode)
+    ctx.fight.set_mode(body.mode)
+    return ctx.fight.view()
+
+
 # ---------------- uji ----------------
 @router.post("/api/test/speaker")
 async def test_speaker(request: Request, body: dict = Body(default={})):
@@ -515,6 +550,8 @@ async def record_start(request: Request, body: dict = Body(default={})):
     ctx = ctx_of(request)
     info = {k: str(body.get(k, ""))[:200] for k in
             ("nama", "lokasi", "cahaya", "jarak", "gerak", "benda", "relawan_id", "catatan")}
+    if body.get("bagian"):                       # adegan perkelahian (tools/record_fight.py)
+        info.update(bagian=str(body["bagian"])[:20], pemeran=[str(p)[:30] for p in body.get("pemeran") or []][:20])
     gps = ctx.state.get("gps")
     extra = {
         "preset_name": ctx.camera.active_preset,

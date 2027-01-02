@@ -23,7 +23,8 @@ TITLES = {
     "gps_lost": "🛰️ [GPS] Sinyal GPS hilang",
     "scream": "🔊 [SUARA] Terdengar teriakan atau tangisan",
     "help_call": "🆘 [SUARA] Terdengar teriakan minta tolong",
-    "distress": "🆘 [BAHAYA] Teriakan disertai tanda bahaya lain",
+    "distress": "🆘 [BAHAYA] Teriakan atau perkelahian disertai tanda bahaya lain",
+    "fight": "👀 [KAMERA] Terlihat perkelahian",
     "listen": "👂 [DENGAR] Dengar langsung dipakai",
     "fault": "🛠️ [PERIKSA] Ada bagian vest yang tidak bekerja",
     "child_battery": "🪫 [HP ANAK] Baterai HP anak hampir habis",
@@ -32,7 +33,7 @@ TITLES = {
 }
 OFFLINE_REASON = {"usb": "kabel USB kamera terputus", "sensor": "sensor kamera rusak", "no_frame": "tidak ada gambar",
                   "ble": "di luar jangkauan atau mati", "no_data": "tidak mengirim data"}
-DISTRESS_WITH = {"hr": "detak jantung tinggi", "weapon": "benda tajam terlihat"}
+DISTRESS_WITH = {"hr": "detak jantung tinggi", "weapon": "benda tajam terlihat", "scream": "teriakan atau tangisan"}
 LOC_SRC = {"gps": "GPS vest", "phone": "HP anak", "last_known": "lokasi terakhir", "none": "tidak ada"}
 
 
@@ -60,6 +61,7 @@ def format_message(ev: dict, now_tz) -> str:
     if ev["type"] == "panic" and data.get("source") == "phone":
         lines.append("Dari: HP anak")
     if ev["type"] == "distress" and data.get("with"):
+        lines.append("Perkelahian terlihat di kamera" if data.get("cause") == "fight" else "Teriakan atau tangisan terdengar")
         lines.append(f"Bersama: {DISTRESS_WITH.get(data['with'], data['with'])}")
     if ev["type"] == "zone_enter" and data.get("zone"):
         lines.append(f"Zona: {data['zone']} (radius {data.get('radius_m')} m)")

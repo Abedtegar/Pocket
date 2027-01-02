@@ -27,6 +27,7 @@ from .audio.mic import MicHub
 from .audio.monitor import SoundMonitor
 from .engine.event_engine import EventEngine
 from .engine.rules import RuleRunner
+from .fight.monitor import FightMonitor
 from .ingest.usb_camera import UsbCamera
 from .location import LocationPicker
 from .automation.runner import AutomationRunner
@@ -43,7 +44,7 @@ from .sensors.speedtest import SpeedTest
 from . import sysinfo
 from .state import State
 from .storage.db import Database
-from .storage.snapshots import AudioStore, SnapshotStore
+from .storage.snapshots import AudioStore, ClipStore, SnapshotStore
 from .vision.assist import PREFER_KEY, PhoneAssist
 from .vision.camera_presets import CameraManager
 from .vision.pipeline import VisionPipeline
@@ -82,7 +83,7 @@ async def retention_task(ctx: AppContext) -> None:
     while True:
         days = int(ctx.cfg.get("storage.retention_days", 7))
         try:
-            for store in (ctx.snapshots, ctx.audio):
+            for store in (ctx.snapshots, ctx.audio, ctx.clips):
                 await asyncio.to_thread(store.purge, days, ctx.cfg.now())
             await ctx.db.purge_samples(days)
         except Exception:
@@ -129,7 +130,8 @@ async def amain() -> None:
         log.info("pengaturan dari web dimuat: %s", list(overrides))
     snapshots = SnapshotStore(cfg.path(cfg.get("storage.snapshot_dir", "data/snapshots")))
     audio = AudioStore(cfg.path(cfg.get("storage.audio_dir", "data/audio")))
-    ctx = AppContext(cfg=cfg, state=state, bus=bus, db=db, snapshots=snapshots, audio=audio)
+    video = ClipStore(cfg.path(cfg.get("storage.clip_dir", "data/clips")))
+    ctx = AppContext(cfg=cfg, state=state, bus=bus, db=db, snapshots=snapshots, audio=audio, clips=video)
     ctx.devices = Devices(db)
     await ctx.devices.load()
 
@@ -209,7 +211,14 @@ async def amain() -> None:
     bus.on("camera_online", lambda _msg: ctx.mic.apply())
     tasks.append(asyncio.create_task(ctx.mic.watch(), name="mic"))
 
+    # ---- deteksi perkelahian (fitur tambahan, bawaan mati) ----
+    ctx.fight = FightMonitor(cfg, state, bus, db, ctx.reader, ctx.engine, ctx.emergency, video, lambda: ctx.pipeline.candidate_at)
+    await ctx.fight.load()
+    ctx.fight.start()
+    tasks.append(asyncio.create_task(ctx.fight.watch(), name="perkelahian"))
+
     def sound_event(type_: str, data: dict) -> None:
+        loop.call_soon_threadsafe(ctx.fight.on_sound, type_)
         if not ctx.emergency.on:    # selama menyala, suaranya sudah didengar atau direkam
             ctx.engine.emit_threadsafe(type_, data)
     sound = SoundMonitor(cfg, state, ctx.mic, sound_event, lambda: ctx.pipeline.candidate_at)
@@ -313,6 +322,7 @@ async def amain() -> None:
         if ctx.recorder.active:
             ctx.recorder.stop()
         ctx.pipeline.stop()
+        ctx.fight.stop()
         ctx.reader.stop()
         ctx.speaker.stop()
         await ctx.telegram.close()
