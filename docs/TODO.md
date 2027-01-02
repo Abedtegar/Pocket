@@ -104,10 +104,11 @@ Vest, firmware kamera (3.2.0), dan semua HP diperbarui **bersama**. Semua HP log
 
 ## I. Deteksi perkelahian (branch `fitur-perkelahian`)
 Rancangan: [RANCANGAN_PERKELAHIAN_DAN_TOLONG.md](RANCANGAN_PERKELAHIAN_DAN_TOLONG.md). **Belum ada kode.**
-- [ ] P1. MoViNet-A0 ke ONNX, ukur kecepatan dan suhu di Orange Pi bersama YOLO. Didahulukan karena menentukan apakah vest sanggup.
+- [ ] P1. MoViNet-A0-Stream ke ONNX. Di Orange Pi: ukur YOLO saja sebagai dasar, lalu YOLO + MoViNet (kecepatan, RAM, suhu).
+- [ ] P1b. Rekam 2–3 orang dewasa lewat kamera vest: gerakannya terlihat jelas atau tidak?
 - [ ] P2. Rekam percobaan "tolong" 5–8 orang.
 - [ ] P3. Cek lisensi data publik, rekam adegan peran dengan izin.
 - [ ] P4. Latih MoViNet dan YOLO pembanding, bandingkan pada data uji yang sama.
 - [ ] P5. Vest: event `fight`, gabungan tanda, klip, sakelar. Alarmnya (`distress`) ikut membuka panggilan darurat dengan sirene (keputusan user).
 - [ ] P6. APK: mode HP dan Gabungan.
-- [ ] P7. Uji di vest: ≥ 70% adegan terdeteksi, ≤ 1 catatan salah per jam.
+- [ ] P7. Uji di vest: ≥ 70% adegan terdeteksi, ≤ 1 catatan salah per jam, ≤ 1 sirene palsu per hari.
