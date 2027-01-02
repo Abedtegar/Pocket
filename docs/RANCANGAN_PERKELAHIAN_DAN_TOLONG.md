@@ -14,6 +14,7 @@ Status: **rancangan disetujui user 02-01-2027, belum ada kode.** Branch: `fitur-
 | Gabungan | HP dulu, vest cadangan saat HP hilang, panas, atau baterainya rendah |
 | Prioritas | Pisau dan gunting didahulukan. Saat vest panas, deteksi perkelahian berhenti lebih dulu dan dashboard memberi tahu |
 | Alarm | Perkelahian saja = catatan. Menjadi alarm bila dalam 30 s ada teriakan atau tangisan, detak tinggi, atau kandidat benda tajam |
+| Sirene | Alarm perkelahian memakai `distress`, jadi ikut membuka **panggilan darurat dengan sirene** di HP orang tua. Vest tetap diam |
 | Bukti | Catatan: satu foto. Alarm: klip 10 s (5 sebelum, 5 sesudah), 7 hari, hanya di dashboard. Klip **tidak** dikirim ke Telegram |
 | Data latih | Data publik untuk latihan awal, lalu adegan peran lewat kamera vest |
 | Pemeran | Remaja dan dewasa dengan izin tertulis. Mulai 6–8 orang di 3 tempat; 2 orang dan 1 tempat hanya untuk uji |
