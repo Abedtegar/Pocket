@@ -24,3 +24,8 @@ dataset_raw/
 model/suara/rekaman/
 model/suara/*.wav
 model/suara/work/
+
+# deteksi perkelahian: rekaman orang dan hasil sementara, jangan pernah masuk repo publik
+model/perkelahian/rekaman/
+model/perkelahian/work/
+model/perkelahian/*.mp4
