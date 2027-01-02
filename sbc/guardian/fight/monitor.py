@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import tempfile
 import threading
 import time
@@ -32,6 +33,7 @@ MODES = {"mati": None, "vest": None, "hp": NO_PHONE, "gabungan": NO_PHONE}      
 TEMP_EVERY_S = 5.0
 CAMERA_S = 3.0          # tanpa gambar selama ini = kamera mati
 CLIP_FPS = 15
+SAME_S = 10.0           # tidak terlihat selama ini = perkelahian berikutnya adalah kejadian baru
 
 
 @dataclass
@@ -69,13 +71,26 @@ class FrameRing:
             self._open.append(clip)
             return clip
 
+    def waiting(self, now: float) -> bool:
+        """Masih ada potongan yang menunggu gambar sesudahnya."""
+        with self._lock:
+            return any(now <= c.end for c in self._open)
+
     def clear(self) -> None:
         with self._lock:
             self.frames.clear()
             self._open = []
 
 
-async def encode_mp4(frames: list[tuple[float, bytes]]) -> bytes:
+def turn_filter(pre) -> str:
+    """Filter ffmpeg yang memutar dan membalik klip seperti gambar di dashboard (Preprocessor.apply)."""
+    if pre is None or not pre.enabled:
+        return "null"
+    turn = {90: ["transpose=clock"], 180: ["hflip", "vflip"], 270: ["transpose=cclock"]}.get(pre.rotate, [])
+    return ",".join(turn + {"h": ["hflip"], "v": ["vflip"]}.get(pre.flip, [])) or "null"
+
+
+async def encode_mp4(frames: list[tuple[float, bytes]], turn: str = "null") -> bytes:
     """H.264 dengan waktu sebenarnya: tiap 1/15 s memakai gambar terakhir yang sudah datang saat itu."""
     t0, n, steady = frames[0][0], 0, []
     for k in range(round((frames[-1][0] - t0) * CLIP_FPS) + 1):
@@ -86,7 +101,7 @@ async def encode_mp4(frames: list[tuple[float, bytes]]) -> bytes:
         out = Path(d) / "klip.mp4"
         proc = await asyncio.create_subprocess_exec(
             "nice", "-n", "15", "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg",
-            "-framerate", str(CLIP_FPS), "-i", "pipe:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+            "-framerate", str(CLIP_FPS), "-i", "pipe:0", "-vf", turn, "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
             "-pix_fmt", "yuv420p", "-threads", "1", "-movflags", "+faststart", str(out),
             stdin=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
@@ -102,11 +117,11 @@ async def encode_mp4(frames: list[tuple[float, bytes]]) -> bytes:
 
 class FightMonitor(threading.Thread):
     def __init__(self, cfg, state, bus, db, reader, engine, emergency, store, weapon_at: Callable[[], float] = lambda: 0.0,
-                 worker=None, read_temp: Callable[[], float | None] = cpu_temp_c):
+                 preprocess: Callable = lambda: None, worker=None, read_temp: Callable[[], float | None] = cpu_temp_c):
         super().__init__(name="perkelahian", daemon=True)
         self.cfg, self.state, self.bus, self.db, self.reader = cfg, state, bus, db, reader
         self.engine, self.emergency, self.store = engine, emergency, store
-        self.weapon_at, self.read_temp = weapon_at, read_temp
+        self.weapon_at, self.preprocess, self.read_temp = weapon_at, preprocess, read_temp
         self.worker = worker or FightWorker(cfg.section("fight"), cfg.base_dir, self._ready)
         self.mode = "mati"
         # cukup untuk bagian "sebelum" ditambah waktu saringan; 1 s lagi untuk skor yang baru keluar setelah detiknya lewat
@@ -147,7 +162,9 @@ class FightMonitor(threading.Thread):
         self.ring.clear()
         self.filter, self.fusion = FightFilter(), FightFusion(self._num("window_s", 30))
         self.clip: Clip | None = None               # calon klip perkelahian terbaru
-        self._clip_at = 0.0
+        self._clip_at = 0.0                         # kapan perkelahian itu terakhir terlihat
+        self._seen = -math.inf                      # kapan perkelahian terakhir terlihat, juga yang sudah beralarm
+        self._alarmed = False                       # perkelahian yang sekarang sudah menjadi bagian alarm
         self._weapon = self.weapon_at()
 
     def stop(self) -> None:
@@ -196,7 +213,8 @@ class FightMonitor(threading.Thread):
     def _step(self) -> float:
         """Satu putaran; hasilnya lama menunggu sebelum putaran berikutnya."""
         now, off = time.monotonic(), self.mode == "mati"
-        self._attach(not off and not self.state.value("recorder", "active"))
+        # klip yang belum lengkap diselesaikan dulu sebelum kamera dipakai merekam data latih
+        self._attach(not off and (not self.state.value("recorder", "active") or self.ring.waiting(now)))
         why = None if off else self._blocked(now)
         if off or why:
             self.worker.close()
@@ -253,17 +271,21 @@ class FightMonitor(threading.Thread):
         if self.mode == "mati":
             return
         start = self.filter.add(t, score, self._num("threshold", 0.5), int(self._num("need", 3)), int(self._num("window", 5)))
-        if start is not None:
-            clip = self.ring.cut(start, self._num("clip_before_s", 5), self._num("clip_after_s", 5))
-            self._spawn(self._note(score, clip))
-
-    async def _note(self, score: float, clip: Clip) -> None:
-        noted = await self.engine.emit("fight", {"score": round(score, 2)})
-        # cooldown: masih perkelahian yang sama. Selama masih terlihat dan belum beralarm, tanda bahaya lain tetap ditunggu
-        if self.mode == "mati" or noted is None and self.fusion.fight_at is None:
+        if start is None:
             return
-        self.clip, self._clip_at = clip, time.monotonic()
-        self.fusion.fight(self._clip_at)
+        now = time.monotonic()
+        if now - self._seen > SAME_S:               # perkelahian baru: klipnya dihitung dari awalnya
+            self._alarmed = False
+            self.clip = self.ring.cut(start, self._num("clip_before_s", 5), self._num("clip_after_s", 5))
+        self._seen = now
+        if not self._alarmed:                       # selama masih terlihat, tanda bahaya lain tetap ditunggu
+            self._clip_at = now
+            self.fusion.fight(now)
+        self._spawn(self._note(score))
+
+    async def _note(self, score: float) -> None:
+        """Catatan di Riwayat. Cooldown-nya hanya menahan catatan ini, tidak menahan alarmnya."""
+        await self.engine.emit("fight", {"score": round(score, 2)})
         self.tick()
 
     async def watch(self) -> None:
@@ -293,7 +315,7 @@ class FightMonitor(threading.Thread):
         sign = self.fusion.update(now, now if self.emergency.on else alarm_at)
         if sign is None:
             return
-        clip, self.clip = self.clip, None
+        clip, self.clip, self._alarmed = self.clip, None, True
         if sign == "join":
             self._spawn(self._save(self.emergency.call.ev if self.emergency.on else self._alarm[1], clip))
         else:
@@ -313,7 +335,7 @@ class FightMonitor(threading.Thread):
         if len(frames) < 2 or ((await self.db.get_event(ev["id"])) or {}).get("video"):     # klip pertama yang disimpan
             return
         try:
-            mp4 = await encode_mp4(frames)
+            mp4 = await encode_mp4(frames, turn_filter(self.preprocess()))
             rel = await asyncio.to_thread(self.store.save, mp4, ev["id"], datetime.fromisoformat(ev["ts"]))
             await self.db.set_event_video(ev["id"], rel)
             self.bus.publish("event_update", {"id": ev["id"], "video": rel})

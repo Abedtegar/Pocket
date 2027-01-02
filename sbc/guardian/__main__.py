@@ -212,7 +212,8 @@ async def amain() -> None:
     tasks.append(asyncio.create_task(ctx.mic.watch(), name="mic"))
 
     # ---- deteksi perkelahian (fitur tambahan, bawaan mati) ----
-    ctx.fight = FightMonitor(cfg, state, bus, db, ctx.reader, ctx.engine, ctx.emergency, video, lambda: ctx.pipeline.candidate_at)
+    ctx.fight = FightMonitor(cfg, state, bus, db, ctx.reader, ctx.engine, ctx.emergency, video,
+                             lambda: ctx.pipeline.candidate_at, lambda: ctx.camera.pre.config)
     await ctx.fight.load()
     ctx.fight.start()
     tasks.append(asyncio.create_task(ctx.fight.watch(), name="perkelahian"))

@@ -54,6 +54,9 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > klip MP4, sakelar di menu Perangkat) selesai ditulis. 332 unit test lulus; alur kamera → `fight` → `distress` → klip jalan dengan `fake_vest.py` dan
 > model tiruan. **Belum ada model terlatih, belum diuji di Orange Pi, vest, atau HP.** Mode HP dan Gabungan belum bisa dipilih (menunggu P6).
 > Berikutnya: P1 di Orange Pi dan P1b. Lisensi data publik pengganti RWF-2000 belum terverifikasi.
+> 02-01-2027, `fitur-perkelahian`: delapan bug hasil pemeriksaan diperbaiki, 349 unit test lulus. Yang terpenting: jeda catatan `fight` (60 s, bisa diubah di
+> dashboard) tidak lagi membisukan sirene. Perkelahian yang tidak terlihat selama 10 s (`SAME_S`, awal) lalu muncul lagi dihitung kejadian baru; satu kejadian
+> beralarm sekali. Lainnya: klip panjang memuat awalnya dan searah dengan dashboard, adegan tanpa gambar tidak dihitung terlewat.
 
 ---
 

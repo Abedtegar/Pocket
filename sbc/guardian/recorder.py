@@ -17,6 +17,8 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
+SILENT_S = 2.0      # tanpa gambar selama ini = kamera berhenti mengirim
+
 LOG_FIELDS = ["session_id", "tanggal", "lokasi", "cahaya", "jarak", "gerak", "benda", "relawan_id",
               "preset", "durasi_s", "jumlah_frame", "catatan"]
 
@@ -41,6 +43,7 @@ class DatasetRecorder:
         self.t_last = 0.0
         self._times = None              # times.csv yang sedang ditulis
         self._t0: float | None = None   # monotonic gambar pertama: jam vest bisa melompat
+        self._t_mono = 0.0              # monotonic gambar terakhir
 
     def _next_id(self) -> str:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -81,6 +84,7 @@ class DatasetRecorder:
                 return
             now = time.monotonic()
             self._t0 = now if self._t0 is None else self._t0
+            self._t_mono = now
             self.frames += 1
             (self.session_dir / "frames" / f"{self.frames:06d}.jpg").write_bytes(jpeg)
             self._times.write(f"{self.frames},{now - self._t0:.3f}\n")
@@ -136,4 +140,11 @@ class DatasetRecorder:
         return {"active": self.active, "session": self.session_dir.name if self.session_dir else None,
                 "frames": self.frames, "fps": self._fps() if self.active else self.state.value("recorder", "fps"),
                 "elapsed_s": round(time.time() - self.t_start, 1) if self.active else 0,
-                "t": round(time.monotonic() - self._t0, 3) if self.active and self._t0 is not None else None}   # jam times.csv
+                "t": self._clock()}
+
+    def _clock(self) -> float | None:
+        """Jam times.csv. None = tidak merekam, atau kamera tidak (lagi) mengirim gambar."""
+        now = time.monotonic()
+        if not self.active or self._t0 is None or now - self._t_mono > SILENT_S:
+            return None
+        return round(now - self._t0, 3)

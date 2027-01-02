@@ -3,6 +3,7 @@
     python latih_yolo.py siapkan --data ../../sbc/dataset_raw   # -> work/yolo/{latih,ambang}/images + perlu_dilabeli.txt
     # beri kotak pada gambar di perlu_dilabeli.txt (satu kotak mengelilingi semua yang berkelahi), format YOLO,
     # simpan di labels/ dengan nama yang sama. Gambar tanpa perkelahian sudah diberi label kosong.
+    # aksi.csv dibetulkan? Jalankan `siapkan` lagi: gambar perkelahian tanpa kotak diminta lagi.
     python latih_yolo.py latih                                  # butuh model/local/yolov5 seperti model pisau/gunting
     python skor.py work/yolo.onnx --keluar work/skor_yolo.csv   # lalu evaluasi.py
 
@@ -35,7 +36,8 @@ def prepare_images(a) -> None:
             label = WORK / s.part / "labels" / f"{name}.txt"
             if not s.is_fight(t):
                 label.write_text("")
-            elif not label.exists():
+            elif not label.exists() or not label.read_text().strip():      # kosong = dulu dianggap bukan perkelahian
+                label.unlink(missing_ok=True)
                 todo.append(f"{s.part}/images/{name}.jpg")
     (WORK / "perlu_dilabeli.txt").write_text("\n".join(todo) + "\n")
     print(f"{WORK}: {len(list(WORK.glob('*/images/*.jpg')))} gambar, {len(todo)} perlu diberi kotak")

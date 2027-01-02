@@ -60,7 +60,10 @@ def _load(folder: Path, meta: dict) -> Session:
                 raise ValueError(f"{folder.name}: jenis aksi '{kind}' tidak dikenal")
             if not 0 <= start < end:
                 raise ValueError(f"{folder.name}: waktu {kind} {start}-{end} tidak masuk akal")
-            actions.append((kind, start, end))
+            seen = [t for t in times if start <= t <= end]
+            if not seen:
+                raise ValueError(f"{folder.name}: {kind} {start}-{end} tidak punya gambar (kamera putus?). Hapus barisnya dari aksi.csv")
+            actions.append((kind, start, end if end - seen[-1] <= 1 else seen[-1]))      # kamera putus di tengah aksi
     return Session(meta["session_id"], folder, frames, times, sorted(actions, key=lambda a: a[1]), people, place, part)
 
 

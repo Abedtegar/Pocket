@@ -67,7 +67,7 @@ class Vest:
             return json.load(r)
 
     def t(self) -> float | None:
-        """Detik sejak gambar pertama, jam yang sama dengan times.csv. None = rekaman berhenti atau belum ada gambar."""
+        """Detik sejak gambar pertama, jam yang sama dengan times.csv. None = rekaman berhenti atau kamera tidak mengirim gambar."""
         return self.call("status")["t"]
 
 
@@ -81,7 +81,7 @@ def say(text: str, auto: float | None) -> str:
 
 
 def act(vest: Vest, a, kind: str, rows: list, save) -> bool:
-    """Satu adegan. False = rekaman sudah berhenti sendiri."""
+    """Satu adegan. False = rekaman sudah berhenti sendiri, atau kamera putus."""
     for n in (3, 2, 1):
         print(f"   {n}...", end="", flush=True)
         time.sleep(1)
@@ -140,7 +140,8 @@ def record(vest: Vest, a, todo: list | None, seconds: float = 0) -> bool:
                 finally:
                     done += [{"jenis": kind, "gerak": move, "jarak": dist, "mulai_s": r[1], "selesai_s": r[2]} for r in rows[n:]]
                 if not going:
-                    print("Rekaman berhenti sendiri (batas waktu, kartu SD penuh, atau dihentikan dari dashboard).")
+                    print("Rekaman berhenti: kamera putus, batas waktu, kartu SD penuh, atau dihentikan dari dashboard.\n"
+                          "Adegan terakhir mungkin tidak lengkap. Jalankan lagi untuk sisanya.")
                     return False
                 if not a.otomatis and say("   Enter = lanjut, u = ulangi:", None) == "u":
                     continue                     # yang gagal tetap dicatat, karena gerakannya sudah terekam
@@ -172,8 +173,13 @@ def clips(root: Path, sid: str, out: Path) -> None:
         times = [(folder / "frames" / f"{int(r['frame']):06d}.jpg", float(r["t"])) for r in csv.DictReader(f)]
     with open(folder / "aksi.csv", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
+    made = []
     for i, r in enumerate(rows, 1):
         part = [(p, t) for p, t in times if float(r["mulai_s"]) - 1 <= t <= float(r["selesai_s"]) + 1]
+        if len(part) < 2:
+            print(f"Adegan {i} ({r['jenis']}) dilewati: tidak ada gambarnya, kamera putus saat itu.")
+            continue
+        made.append((i, r["jenis"]))
         with tempfile.NamedTemporaryFile("w", suffix=".txt") as lst:
             for (p, t), (_, after) in zip(part, part[1:]):
                 lst.write(f"file '{p.resolve()}'\nduration {after - t:.3f}\n")
@@ -181,9 +187,9 @@ def clips(root: Path, sid: str, out: Path) -> None:
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst.name, "-vf", "fps=15",
                             "-pix_fmt", "yuv420p", str(out / f"{i:02d}.mp4")], check=True)
     with open(out / "kunci.csv", "w", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerows([("klip", "jenis", "jawaban"), *((f"{i:02d}", r["jenis"], "berkelahi" if r["jenis"] in FIGHT else "bukan")
-                                                                 for i, r in enumerate(rows, 1))])
-    print(f"{len(rows)} klip di {out}. Jangan perlihatkan kunci.csv ke penonton.")
+        csv.writer(f).writerows([("klip", "jenis", "jawaban"), *((f"{i:02d}", kind, "berkelahi" if kind in FIGHT else "bukan")
+                                                                 for i, kind in made)])
+    print(f"{len(made)} klip di {out}. Jangan perlihatkan kunci.csv ke penonton.")
 
 
 def main() -> None:

@@ -23,7 +23,7 @@ from guardian.devices import Devices
 from guardian.emergency import Emergency
 from guardian.engine.event_engine import EventEngine
 from guardian.fight.logic import FightFilter, FightFusion, SecondScore
-from guardian.fight.monitor import FightMonitor, FrameRing, encode_mp4
+from guardian.fight.monitor import FightMonitor, FrameRing, encode_mp4, turn_filter
 from guardian.outputs.telegram import TITLES, format_message
 from guardian.state import State
 from guardian.storage.db import Database
@@ -297,6 +297,71 @@ def test_long_fight_keeps_waiting_for_a_sign(tmp_path):
     run(test, tmp_path)
 
 
+async def later(r, s):
+    """Seolah `s` detik berlalu tanpa perkelahian."""
+    m = r.mon
+    for k in r.engine._last:
+        r.engine._last[k] -= s
+    m.fusion.signs = {k: v - s for k, v in m.fusion.signs.items()}
+    if m.fusion.fight_at is not None:
+        m.fusion.fight_at -= s
+    if m._alarm:
+        m._alarm = (m._alarm[0] - s, m._alarm[1])
+    m._clip_at -= s
+    m._seen -= s
+    m.filter.hits = []
+    m.tick()
+
+
+@pytest.mark.parametrize("wait,cooldown", [(45, 60), (65, 60), (300, 600)])
+def test_note_cooldown_never_mutes_the_alarm(tmp_path, wait, cooldown):
+    async def t(r):
+        r.cfg._data["alerts"]["cooldown_s"]["fight"] = cooldown     # bisa diubah dari dashboard
+        await r.fight()
+        await later(r, wait)
+        assert r.types() == ["fight"] and r.mon.clip is None
+        r.mon.on_sound("scream")
+        await r.fight()
+        assert r.types()[-1] == "distress" and r.types().count("distress") == 1
+    run(t, tmp_path)
+
+
+def test_simulated_note_does_not_mute_a_real_fight(tmp_path):
+    async def t(r):
+        await r.engine.emit("fight", {"test": True}, force=True)
+        r.mon.on_sound("scream")
+        await r.fight()
+        assert r.types() == ["fight", "distress"]
+    run(t, tmp_path)
+
+
+def test_clip_of_a_long_fight_shows_how_it_began(tmp_path):
+    async def t(r):
+        now = time.monotonic()
+        for i in range(81):                         # skor pertama yang cukup datang 3 detik setelah mulai
+            r.mon.ring.push(b"x", now - 8 + i / 10)
+        r.mon.ring.cut, cuts = (lambda f: lambda *a: cuts.append(a) or f(*a))(r.mon.ring.cut), []
+        for s in range(12):
+            r.mon.on_score(now - 3 + s, 0.9)
+            await asyncio.sleep(0)
+        assert [a[0] for a in cuts] == [now - 3] and r.mon.clip.frames[0][0] == pytest.approx(now - 8)
+    run(t, tmp_path, clip_before_s=5, clip_after_s=5)
+
+
+def test_recording_waits_for_an_unfinished_clip(tmp_path):
+    async def t(r):
+        r.mon._step()
+        r.reader.feed(jpeg())
+        await r.fight()
+        r.state.update("recorder", active=True)
+        r.mon._step()
+        assert r.reader.cbs and r.mon.ring.latest()                     # potongan "sesudah" belum lengkap
+        r.mon.ring._open[0].end = time.monotonic() - 1
+        r.mon._step()
+        assert r.reader.cbs == [] and r.mon.ring.latest() is None
+    run(t, tmp_path, clip_after_s=5)
+
+
 def test_candidate_clip_is_dropped_after_hold(tmp_path):
     async def t(r):
         r.mon.ring.push(jpeg(), time.monotonic() - 2.5)
@@ -418,6 +483,20 @@ def test_real_worker_reports_a_broken_model(tmp_path):
 
 
 # ---------------- klip ----------------
+@need_ffmpeg
+@pytest.mark.parametrize("turn", [{}, {"rotate": 90}, {"rotate": 180}, {"rotate": 270}, {"flip": "h"}, {"flip": "v"},
+                                  {"rotate": 90, "flip": "h"}, {"rotate": 180, "enabled": False}])
+def test_clip_is_turned_like_the_dashboard(tmp_path, turn):
+    from guardian.vision.preprocess import PreprocessConfig, Preprocessor
+    img = np.zeros((240, 320, 3), np.uint8)
+    img[:120, :160] = 255                           # satu sudut putih
+    pre = PreprocessConfig.from_dict(turn)
+    data = cv2.imencode(".jpg", img)[1].tobytes()
+    (tmp_path / "k.mp4").write_bytes(asyncio.run(encode_mp4([(0.0, data), (0.5, data)], turn_filter(pre))))
+    clip, want = cv2.VideoCapture(str(tmp_path / "k.mp4")).read()[1], Preprocessor(pre).apply(img)
+    assert clip.shape == want.shape and np.abs(clip.astype(int) - want).mean() < 10
+
+
 @need_ffmpeg
 def test_mp4_keeps_real_time(tmp_path):
     """Gambar datang tidak teratur: gelap 2 s (rapat), lalu terang 3 s (jarang)."""

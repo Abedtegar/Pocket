@@ -1,8 +1,10 @@
 """Data rekaman perkelahian: waktu gambar, label, kebocoran latih-uji, alat rekam, dan penilaian skor."""
 import csv
 import json
+import shutil
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -23,11 +25,13 @@ def _recorder(root):
     return DatasetRecorder(root, root / "dataset_log.csv", State(), Config({}, root).tz)
 
 
-def _session(root, sid, part, people, place, actions=()):
+def _session(root, sid, part, people, place, actions=(), last=None, frame=b"x"):
     d = root / f"{sid}_x"
     (d / "frames").mkdir(parents=True)
-    (d / "frames/000001.jpg").write_bytes(b"x")
-    (d / "times.csv").write_text("frame,t\n1,0.000\n")
+    last = int(max([b for _, _, b in actions], default=0)) + 1 if last is None else last
+    for i in range(last + 1):                       # satu gambar per detik
+        (d / f"frames/{i + 1:06d}.jpg").write_bytes(frame)
+    (d / "times.csv").write_text("frame,t\n" + "".join(f"{i + 1},{i}.000\n" for i in range(last + 1)))
     (d / "aksi.csv").write_text("jenis,mulai_s,selesai_s\n" + "".join(f"{k},{a},{b}\n" for k, a, b in actions))
     (d / "meta.json").write_text(json.dumps({"session_id": sid, "info": {"bagian": part, "pemeran": people, "lokasi": place}}))
 
@@ -43,6 +47,8 @@ def test_recorder_writes_times_and_old_log_still_works(tmp_path, monkeypatch):
         r.on_frame(b"jpg", 0.0)
     clock[0] = 107.0
     assert r.status()["t"] == 2.0                   # jam yang sama dengan times.csv
+    clock[0] = 109.0                                # kamera putus: alat rekam harus tahu
+    assert r.status()["t"] is None
     r.stop()
     assert (r.session_dir / "times.csv").read_text() == "frame,t\n1,0.000\n2,0.200\n3,1.500\n"
     with open(tmp_path / "dataset_log.csv", newline="") as f:
@@ -77,6 +83,40 @@ def test_unclear_labels_are_refused(tmp_path):
     (tmp_path / "S001_x/aksi.csv").unlink()         # hilang bukan berarti tidak ada perkelahian
     with pytest.raises(ValueError, match="aksi.csv tidak ada"):
         data.load_sessions(tmp_path)
+
+
+def test_actions_without_frames_are_refused_or_cut(tmp_path):
+    """Kamera putus di detik 20 sementara adegannya terus ditandai."""
+    _session(tmp_path / "a", "S001", "uji", ["a"], "aula", [("pukul", 5, 11), ("tarik", 18, 24)], last=20)
+    assert data.load_sessions(tmp_path / "a")[0].actions == [("pukul", 5, 11), ("tarik", 18, 20)]
+    _session(tmp_path / "b", "S001", "uji", ["a"], "aula", [("pukul", 40, 46)], last=20)
+    with pytest.raises(ValueError, match="tidak punya gambar"):
+        data.load_sessions(tmp_path / "b")
+
+
+def test_guess_clips_skip_a_scene_without_frames(tmp_path, capsys):
+    cv2, np = pytest.importorskip("cv2"), pytest.importorskip("numpy")
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg tidak ada")
+    img = cv2.imencode(".jpg", np.zeros((240, 320, 3), np.uint8))[1].tobytes()
+    _session(tmp_path, "S001", "latih", ["a"], "aula", [("pukul", 5, 11), ("tos", 40, 46), ("peluk", 12, 18)], last=20, frame=img)
+    rf.clips(tmp_path, "S001", tmp_path / "out")
+    assert "Adegan 2 (tos) dilewati" in capsys.readouterr().out
+    assert sorted(p.name for p in (tmp_path / "out/S001").iterdir()) == ["01.mp4", "03.mp4", "kunci.csv"]
+    assert "tos" not in (tmp_path / "out/S001/kunci.csv").read_text()
+
+
+def test_yolo_asks_for_boxes_again_after_labels_are_corrected(tmp_path, monkeypatch):
+    import latih_yolo as ly
+    monkeypatch.setattr(ly, "WORK", tmp_path / "yolo")
+    a = SimpleNamespace(data=tmp_path / "raw", jeda=1.0)
+    _session(a.data, "S001", "latih", ["a"], "aula", last=10)
+    todo = lambda: (ly.prepare_images(a), (ly.WORK / "perlu_dilabeli.txt").read_text().split())[1]
+    assert todo() == []
+    (a.data / "S001_x/aksi.csv").write_text("jenis,mulai_s,selesai_s\npukul,2,6\n")
+    assert len(todo()) == 5
+    (ly.WORK / "latih/labels" / (Path(todo()[0]).stem + ".txt")).write_text("0 0.5 0.5 0.4 0.4\n")
+    assert len(todo()) == 4                         # kotak buatan orang tidak dihapus
 
 
 def _scores(seconds, high, p=0.9):

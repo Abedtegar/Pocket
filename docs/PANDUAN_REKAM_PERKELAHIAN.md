@@ -109,6 +109,7 @@ python model/perkelahian/evaluasi.py skor.csv --data sbc/dataset_raw   # setelah
 ```
 Setiap sesi berisi gambar, `times.csv` (waktu gambar), `aksi.csv` (awal dan akhir aksi), dan `meta.json`. Bila waktu di `aksi.csv` salah, betulkan di
 file itu. Jangan menghapus barisnya kalau gerakannya memang terekam.
+Alat rekam berhenti sendiri bila kamera putus. Aksi yang tidak punya gambar sama sekali ditolak saat dibaca: hapus baris itu.
 
 ## 7. Formulir izin (cetak, satu per orang)
 

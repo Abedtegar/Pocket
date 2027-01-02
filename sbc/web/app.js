@@ -661,13 +661,19 @@ function onClip({ id, audio, video }) {
   if (!ev) return;
   if (audio) ev.audio = audio;
   if (video) ev.video = video;
-  if (alarms[0] === ev) showClips(ev);
+  if (alarms[0] !== ev) return;
+  // hanya yang baru datang: klip yang tadi gagal diputar jangan muncul lagi menutupi foto
+  if (audio) setClip($("#alarm-audio"), audio);
+  if (video) showVideo(ev);
 }
 const videoGone = () => online ? "Klip tidak bisa diputar. Mungkin sudah dihapus dari vest." : "Klip ada di vest. Bisa diputar setelah vest tersambung.";
-/** Klip menggantikan foto di pop-up; fotonya menjadi gambar sampul klip. */
 function showClips(ev) {
-  const el = $("#alarm-video"), photo = ev && ev.snapshot;
   setClip($("#alarm-audio"), ev && ev.audio);
+  showVideo(ev);
+}
+/** Klip menggantikan foto di pop-up; fotonya menjadi gambar sampul klip. */
+function showVideo(ev) {
+  const el = $("#alarm-video"), photo = ev && ev.snapshot;
   if (photo) el.poster = "/" + photo; else el.removeAttribute("poster");
   setClip(el, ev && ev.video);
   $("#alarm-photo").classList.toggle("hidden", !photo || !!ev.video);
