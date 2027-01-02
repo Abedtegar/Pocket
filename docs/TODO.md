@@ -36,7 +36,8 @@ Rancangan: [RANCANGAN_HP_ANAK_DAN_SUARA.md](RANCANGAN_HP_ANAK_DAN_SUARA.md). **B
 - [x] E1. Mikrofon XIAO: dengar langsung dan rekaman alarm (firmware 3.1.0).
 - [x] E2. Deteksi teriakan dan tangisan. Di tempat ramai masih sering terlewat (hasil ukur di rancangan 4.4).
 - [x] E3. Peran HP anak, lokasi dari HP, kode BLE, tombol darurat.
-- [ ] E4. Deteksi "tolong": alat rekam dan skrip latih jadi, **menunggu rekaman ±30 orang** (`model/suara/README.md`).
+- [ ] E4. Deteksi "tolong": alat rekam dan skrip latih jadi, **menunggu rekaman**: percobaan 5–8 orang dulu, lalu
+  ±30 orang (`model/suara/README.md`, [rancangan](RANCANGAN_PERKELAHIAN_DAN_TOLONG.md) bagian 8).
 
 Urutan uji di perangkat:
 1. Upload firmware kamera 3.2.0 (bunyi pembuka dengar langsung dibuat oleh `setup_arch.sh`).
@@ -100,3 +101,13 @@ Vest, firmware kamera (3.2.0), dan semua HP diperbarui **bersama**. Semua HP log
    Bila HP sering "terputus" saat layar mati, Wi-Fi HP tertidur: catat merek HP-nya (WifiLock belum dipakai).
 10. Pindahkan HP yang membantu secara manual, lalu matikan HP itu: HP lain atau vest harus menggantikan paling lama ±3 detik.
 11. Stream kamera: naikkan fps lalu resolusi satu per satu. Catat kombinasi tertinggi yang `dropped`-nya tidak terus bertambah, dan suhu vest.
+
+## I. Deteksi perkelahian (branch `fitur-perkelahian`)
+Rancangan: [RANCANGAN_PERKELAHIAN_DAN_TOLONG.md](RANCANGAN_PERKELAHIAN_DAN_TOLONG.md). **Belum ada kode.**
+- [ ] P1. MoViNet-A0 ke ONNX, ukur kecepatan dan suhu di Orange Pi bersama YOLO. Didahulukan karena menentukan apakah vest sanggup.
+- [ ] P2. Rekam percobaan "tolong" 5–8 orang.
+- [ ] P3. Cek lisensi data publik, rekam adegan peran dengan izin.
+- [ ] P4. Latih MoViNet dan YOLO pembanding, bandingkan pada data uji yang sama.
+- [ ] P5. Vest: event `fight`, gabungan tanda, klip, sakelar. Putuskan dulu: alarm perkelahian ikut membuka panggilan darurat atau tidak.
+- [ ] P6. APK: mode HP dan Gabungan.
+- [ ] P7. Uji di vest: ≥ 70% adegan terdeteksi, ≤ 1 catatan salah per jam.

@@ -1,6 +1,6 @@
 # Progres pengerjaan Guardian
 
-Terakhir diperbarui: 01-01-2027. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
+Terakhir diperbarui: 02-01-2027. Dokumen ini adalah titik lanjut kerja. Mulai sekarang pengembangan `sbc/`
 dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, aturan kerja di `../CLAUDE.md`.
 
 > **Branch `smart-vest` (mulai 01-01-2027):** kacamata + pocket device diganti smart vest + band. Rencana, kontrak data,
@@ -45,6 +45,9 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > 286 unit test vest + 16 test inti APK lulus. **Belum diuji di perangkat.** Peta belum bisa dilihat di sini karena alamat petanya diblokir.
 > 01-01-2027, keputusan user: celurit, parang, dan tongkat tidak dideteksi lagi; baterai vest 3000 mAh (`power.capacity_mah`); INA219 tetap di
 > sisi baterai (K11 selesai), akibatnya shunt-nya perlu diganti; token bot Telegram sudah diganti.
+> 02-01-2027, branch `fitur-perkelahian` (dari `smart-vest`, yang menjadi titik aman): rancangan deteksi perkelahian di depan kamera dan
+> perekaman "tolong" disetujui user, **belum ada kode**. Langkah pertama: ukur MoViNet-A0 di Orange Pi.
+> Rancangan: [RANCANGAN_PERKELAHIAN_DAN_TOLONG.md](RANCANGAN_PERKELAHIAN_DAN_TOLONG.md).
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
 
 ---

@@ -249,6 +249,7 @@ dalam preset. YOLO selalu memakai 320×256, jadi resolusi lebih besar hanya untu
 | 12 | Perbaikan hasil pemeriksaan menyeluruh, aplikasi 1.0.5 (7.2, 7.2b) | Kode jadi, diuji dengan simulator |
 | 13 | Perbaikan 13 temuan uji web dan tampilan halaman sementara, aplikasi 1.0.6 (7.2b) | Kode jadi, diuji dengan simulator |
 | 14 | Uji hardware | Menunggu hardware |
+| 15 | Deteksi perkelahian dan rekaman "tolong" ([rancangan](RANCANGAN_PERKELAHIAN_DAN_TOLONG.md), branch `fitur-perkelahian`) | Rancangan disetujui 02-01-2027, belum ada kode |
 
 ## 9. Urutan uji hardware
 Perintah lengkapnya di [PASANG.md](PASANG.md).
