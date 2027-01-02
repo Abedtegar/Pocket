@@ -52,7 +52,7 @@ kamera USB ─> frame terbaru ─┬─> YOLO pisau/gunting (tidak berubah)
                              └─> 5 fps ─> model perkelahian di VEST atau HP ─> skor
 skor tinggi ≥ 3 dari 5 detik terakhir (awal)
    ├─ tanpa tanda kedua dalam 30 s ─> `fight`    (tingkat 1: dashboard + foto)
-   └─ dengan tanda kedua           ─> `distress` (tingkat 2: alarm + klip 10 s)
+   └─ dengan tanda kedua           ─> `distress` (tingkat 2: alarm + panggilan darurat + klip 10 s)
 ```
 
 - Urutannya bebas: teriakan sebelum atau sesudah perkelahian sama-sama dihitung.
@@ -130,7 +130,6 @@ P1 didahulukan karena menentukan apakah vest sanggup. P5 bisa dikerjakan dengan 
 
 | Pertanyaan | Yang sudah diketahui |
 |---|---|
-| Alarm perkelahian ikut membuka panggilan darurat dan sirene? | `distress` sekarang selalu membukanya. Kalau tidak diinginkan, perkelahian perlu alarm sendiri tanpa panggilan. Putuskan sebelum P5 |
 | Siapa pemeran dan perekam "tolong", dan kapan? | Belum ditentukan |
 
 ## 12. Sumber

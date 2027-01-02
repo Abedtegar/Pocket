@@ -108,6 +108,6 @@ Rancangan: [RANCANGAN_PERKELAHIAN_DAN_TOLONG.md](RANCANGAN_PERKELAHIAN_DAN_TOLON
 - [ ] P2. Rekam percobaan "tolong" 5–8 orang.
 - [ ] P3. Cek lisensi data publik, rekam adegan peran dengan izin.
 - [ ] P4. Latih MoViNet dan YOLO pembanding, bandingkan pada data uji yang sama.
-- [ ] P5. Vest: event `fight`, gabungan tanda, klip, sakelar. Putuskan dulu: alarm perkelahian ikut membuka panggilan darurat atau tidak.
+- [ ] P5. Vest: event `fight`, gabungan tanda, klip, sakelar. Alarmnya (`distress`) ikut membuka panggilan darurat dengan sirene (keputusan user).
 - [ ] P6. APK: mode HP dan Gabungan.
 - [ ] P7. Uji di vest: ≥ 70% adegan terdeteksi, ≤ 1 catatan salah per jam.
