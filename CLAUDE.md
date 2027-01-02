@@ -16,6 +16,7 @@ dokumen lain, `SMART_VEST.md` yang berlaku. Kontrak ada di dua sisi dan harus di
 `/ws/child/call` di `api/call.py` ↔ `PanicLine.kt`, `TYPES` di `emergency.py` ↔ `Alarm.isCall`, dan
 `/ws/assist` di `api/assist.py` + `for_phone` di `vision/assist.py` ↔ `AssistClient.kt` (`AssistSettings`), `vision/detector.py` ↔ `Yolo.kt` (dicek `YoloTest`), dan
 `App.send` di `web/app.js` ↔ `MainActivity.command`.
+`model/perkelahian/KONTRAK.md` ↔ `sbc/guardian/fight/`, `/api/fight` di `web/devices.js`, dan rekaman `tools/record_fight.py`.
 `audio/mel.py` adalah masukan model di `model/suara/`: mengubahnya berarti model dibuat ulang.
 
 Sistem lama (kacamata, MQTT, LED, speaker Bluetooth) ada di branch `final`. **Jangan mengubah `final`.**
@@ -52,6 +53,8 @@ Kamera memakai USB dan band memakai BLE, jadi keduanya tidak butuh jaringan.
 - `sensors/` band BLE, GPS, panic button, INA219 power, netcheck. `hw_gpio.py` abstraksi libgpiod v1/v2.
 - `audio/` mikrofon XIAO: `mic.py` (penyangga RAM), `listen.py` (`/ws/listen`), `clips.py` (rekaman alarm `data/audio/`), `detector.py`
   + `worker.py` (proses terpisah; jangan diimpor di proses utama), `monitor.py` (event `scream`/`help_call`/`distress`).
+- `fight/` deteksi perkelahian (bawaan mati): `detector.py` + `worker.py` (proses terpisah; jangan diimpor di proses utama), `logic.py` (aturan murni, dipakai juga
+  `model/perkelahian/evaluasi.py`), `monitor.py` (event `fight`/`distress` + klip MP4 `data/clips/`).
 - `location.py` memilih lokasi: HP anak (`gps_phone`) selama dekat vest, selain itu GPS vest (`gps_vest`) → state `gps`.
   `child.py` token dan bukti dekat HP anak; `sensors/beacon.py` memancarkan kode BLE acak.
 - `api/guard.py` batas percobaan login dan ukuran kiriman. Kejadian diurutkan dengan `seq` (rowid), bukan jam: jam vest bisa mundur.

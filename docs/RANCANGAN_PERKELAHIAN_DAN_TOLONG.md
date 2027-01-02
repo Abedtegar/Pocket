@@ -36,7 +36,7 @@ YOLO menilai satu gambar. Memukul, tos, berpelukan, dan bercanda bisa terlihat s
 
 | | MoViNet-A0-Stream (utama) | YOLOv5n satu kelas (pembanding) |
 |---|---|---|
-| Masukan | 172×172, 5 gambar per detik, berurutan | 320×256, satu gambar, lalu saringan 3 dari 5 |
+| Masukan | 172×172, 5 gambar per detik, berurutan. Rata-rata ingatan dibatasi 25 gambar (5 s, awal): aslinya sejak model menyala, jadi makin lama makin tumpul | 320×256, satu gambar, lalu saringan 3 dari 5 |
 | Beban per gambar | ±54 MFLOPs (2,71 GFLOPs dibagi 50 gambar) | ±900 MFLOPs (perkiraan dari 4,5 GFLOPs pada 640×640) |
 | Label | Per potongan video | Kotak di setiap gambar |
 | Letak orang | Tidak diketahui | Diketahui |

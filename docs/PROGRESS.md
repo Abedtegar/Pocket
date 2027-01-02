@@ -50,6 +50,10 @@ dilakukan langsung di Orange Pi lewat SSH. Rencana lengkap ada di `../plan.md`, 
 > Empat pemeriksa mandiri menemukan tiga penghambat; ketiganya sudah diputuskan user dan masuk rancangan (bagian 13).
 > Rancangan: [RANCANGAN_PERKELAHIAN_DAN_TOLONG.md](RANCANGAN_PERKELAHIAN_DAN_TOLONG.md).
 > Daftar pekerjaan (panas CPU, web lancar, aplikasi HP): **[TODO.md](TODO.md)**.
+> 02-01-2027, `fitur-perkelahian`: P1a (ekspor + alat ukur), alat rekam dan evaluasi (P1b/P3), skrip latih (P4), dan P5 (event `fight`, alarm gabungan,
+> klip MP4, sakelar di menu Perangkat) selesai ditulis. 332 unit test lulus; alur kamera → `fight` → `distress` → klip jalan dengan `fake_vest.py` dan
+> model tiruan. **Belum ada model terlatih, belum diuji di Orange Pi, vest, atau HP.** Mode HP dan Gabungan belum bisa dipilih (menunggu P6).
+> Berikutnya: P1 di Orange Pi dan P1b. Lisensi data publik pengganti RWF-2000 belum terverifikasi.
 
 ---
 
